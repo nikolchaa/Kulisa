@@ -8,4 +8,4 @@ license.workspace = true
 publish = false
 
 [dependencies]
-kulisa-cli = { path = "../crates/kulisa-cli" }
+kulisa-cli.workspace = true
