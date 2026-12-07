@@ -924,9 +924,10 @@ Screenshots come from the headless tests (`KULISA_SHOTS`) into `docs/media/`.
 
 ## 12. Risks
 
-1. **Luau on web — resolved in M0.** Luau is C++, and `mlua` only documents
-   wasm through `wasm32-unknown-emscripten`, while `winit` and wgpu's WebGPU
-   backend need `wasm32-unknown-unknown`. Kulisa builds Luau for
+1. **Luau on web — resolved in M0.** Luau is C++, and `mlua` documented wasm
+   only through `wasm32-unknown-emscripten` at the time (0.12.3 added docs for
+   `wasm32-unknown-unknown` with a WASI C runtime, the same approach), while
+   `winit` and wgpu's WebGPU backend need `wasm32-unknown-unknown`. Kulisa builds Luau for
    `wasm32-unknown-unknown` directly, keeping one module and one stack:
    - Luau's C++ is compiled by clang with `--target=wasm32-wasip1` against a
      pinned wasi-sdk sysroot that ships libc++/libc++abi/libunwind built with
@@ -1054,3 +1055,4 @@ Screenshots come from the headless tests (`KULISA_SHOTS`) into `docs/media/`.
 | 2026-11-01 | One list of third-party licenses, committed and compiled into the tool, which writes it into every game on every target, as games ship the player. `cargo-about` makes it; CI fails when it is out of date. Where a crate offers a choice, the shortest license is taken. Luau and wasi-libc are added by hand, as Luau's crate is a build dependency and wasi-libc is no crate. |
 | 2026-11-01 | One-line install scripts are the main way to install: browsers' download marks are what SmartScreen and Gatekeeper act on, and files fetched by a script normally have none (checked on Windows: no mark on the installed program). Signing is left for later. Signing players would not help, since `kulisa build` changes the program. |
 | 2026-11-01 | The release workflow also runs, without publishing, when packaging code changes (`paths`), so those changes are checked without waiting for a tag or someone pressing the button. After publishing it installs from GitHub on all three desktops; a `-rc` tag makes a pre-release, the way to try that before a real version. |
+| 2026-12-07 | Back on the crates.io `mlua` (0.12.3, which ships the heap-dump fix); the git pin from 2026-10-25 is gone. |
