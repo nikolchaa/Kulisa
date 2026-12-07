@@ -940,8 +940,8 @@ Screenshots come from the headless tests (`KULISA_SHOTS`) into `docs/media/`.
      call; referencing it also stops wasm-ld from re-running them on every
      export, which otherwise loops forever in Luau's flag registration.
    - `mlua` needed one small patch (a heap-dump helper uses libc stdio). It was
-     vendored until upstream fixed it; Kulisa now pins an upstream `main` commit
-     (`[patch.crates-io]` in `Cargo.toml`) until a release includes the fix.
+     vendored, then pinned to an upstream commit, until mlua 0.12.3 shipped the
+     fix; Kulisa now uses the crates.io release.
    - **Cost:** browsers need wasm exception handling with exnref (Chrome/Edge
      and Firefox current releases, Safari 18.4+). Older browsers get a clear
      error page. Pinning exact minimum versions is an M9 task.
