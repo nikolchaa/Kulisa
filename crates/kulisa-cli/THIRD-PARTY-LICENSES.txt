@@ -31,7 +31,7 @@ Games made with Kulisa contain the software below. Each crate's source is at
 https://crates.io/crates/NAME/VERSION. Files under the MPL-2.0 can be had in source form there, and
 Kulisa uses them unchanged.
 
-MIT License: 310
+MIT License: 311
 BSD 3-Clause "New" or "Revised" License: 31
 Apache License 2.0: 12
 Mozilla Public License 2.0: 12
@@ -3287,14 +3287,14 @@ MIT License
 
 Used by:
   cfg-if 1.0.5
-  js-sys 0.3.106
+  js-sys 0.3.107
   scoped-tls 1.0.1
-  wasm-bindgen-futures 0.4.79
-  wasm-bindgen-macro-support 0.2.129
-  wasm-bindgen-macro 0.2.129
-  wasm-bindgen-shared 0.2.129
-  wasm-bindgen 0.2.129
-  web-sys 0.3.106
+  wasm-bindgen-futures 0.4.80
+  wasm-bindgen-macro-support 0.2.130
+  wasm-bindgen-macro 0.2.130
+  wasm-bindgen-shared 0.2.130
+  wasm-bindgen 0.2.130
+  web-sys 0.3.107
 
 Copyright (c) 2014 Alex Crichton
 
@@ -3327,7 +3327,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License
 
 Used by:
-  errno 0.3.14
+  errno 0.3.15
 
 Copyright (c) 2014 Chris Wong
 
@@ -3362,14 +3362,14 @@ MIT License
 Used by:
   bitflags 1.3.2
   bitflags 2.13.2
-  log 0.4.34
+  log 0.4.35
   num-complex 0.4.6
   num-derive 0.4.2
   num-traits 0.2.19
-  regex-automata 0.4.18
+  regex-automata 0.4.19
   regex-lite 0.1.9
-  regex-syntax 0.8.11
-  regex 1.13.1
+  regex-syntax 0.8.12
+  regex 1.13.2
 
 Copyright (c) 2014 The Rust Project Developers
 
@@ -3402,7 +3402,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License
 
 Used by:
-  uuid 1.26.1
+  uuid 1.29.3
 
 Copyright (c) 2014 The Rust Project Developers
 Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon
@@ -3436,7 +3436,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License
 
 Used by:
-  flate2 1.1.10
+  flate2 1.1.11
 
 Copyright (c) 2014-2026 Alex Crichton
 
@@ -3601,7 +3601,7 @@ Used by:
   heck 0.5.0
   unicode-bidi 0.3.18
   unicode-segmentation 1.13.3
-  unicode-width 0.2.2
+  unicode-width 0.2.3
   vec_map 0.8.2
 
 Copyright (c) 2015 The Rust Project Developers
@@ -3821,7 +3821,7 @@ MIT License
 Used by:
   hashbrown 0.14.5
   hashbrown 0.16.1
-  hashbrown 0.17.1
+  hashbrown 0.17.2
 
 Copyright (c) 2016 Amanieu d'Antras
 
@@ -4236,7 +4236,7 @@ SOFTWARE.
 MIT License
 
 Used by:
-  bytes 1.12.1
+  bytes 1.12.2
 
 Copyright (c) 2018 Carl Lerche
 
@@ -4329,7 +4329,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License
 
 Used by:
-  smallvec 1.16.3
+  smallvec 1.16.6
 
 Copyright (c) 2018 The Servo Project Developers
 
@@ -4362,7 +4362,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License
 
 Used by:
-  ahash 0.8.12
+  ahash 0.8.16
 
 Copyright (c) 2018 Tom Kaitchuck
 
@@ -4509,9 +4509,9 @@ DEALINGS IN THE SOFTWARE.
 MIT License
 
 Used by:
-  getrandom 0.3.4
+  getrandom 0.4.4
 
-Copyright (c) 2018-2025 The rust-random Project Developers
+Copyright (c) 2018-2026 The rust-random Project Developers
 Copyright (c) 2014 The Rust Project Developers
 
 Permission is hereby granted, free of charge, to any
@@ -4679,7 +4679,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License
 
 Used by:
-  bumpalo 3.20.3
+  bumpalo 3.20.4
 
 Copyright (c) 2019 Nick Fitzgerald
 
@@ -4877,7 +4877,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License
 
 Used by:
-  yazi 0.2.1
+  yazi 0.2.2
 
 Copyright (c) 2020 Chad Brokaw
 
@@ -4931,7 +4931,7 @@ SOFTWARE.
 MIT License
 
 Used by:
-  litrs 1.0.1
+  litrs 1.1.0
 
 Copyright (c) 2020 Project Developers
 
@@ -4964,7 +4964,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License
 
 Used by:
-  memmap2 0.9.11
+  memmap2 0.9.12
 
 Copyright (c) 2020 Yevhenii Reizner
 Copyright (c) 2015 Dan Burkert
@@ -4998,7 +4998,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License
 
 Used by:
-  pollster 1.0.1
+  pollster 1.0.3
 
 Copyright (c) 2020-2021 Joshua Barretto
 
@@ -5318,20 +5318,20 @@ DEALINGS IN THE SOFTWARE.
 MIT License
 
 Used by:
-  anstream 1.0.0
-  anstyle-parse 1.0.0
-  anstyle-query 1.1.5
-  anstyle-wincon 3.0.11
-  anstyle 1.0.14
-  colorchoice 1.0.5
+  anstream 1.0.1
+  anstyle-parse 1.0.1
+  anstyle-query 1.1.6
+  anstyle-wincon 3.0.12
+  anstyle 1.0.15
+  colorchoice 1.0.6
   env_filter 0.1.4
-  env_filter 2.0.0
-  env_logger 0.11.11
+  env_filter 2.1.0
+  env_logger 0.11.12
   is_terminal_polyfill 1.70.2
   once_cell_polyfill 1.70.2
-  toml_datetime 1.1.2+spec-1.1.0
-  toml_edit 0.25.17+spec-1.1.0
-  toml_parser 1.1.5+spec-1.1.0
+  toml_datetime 1.1.3+spec-1.1.0
+  toml_edit 0.25.21+spec-1.1.0
+  toml_parser 1.1.7+spec-1.1.0
 
 Copyright (c) Individual contributors
 
@@ -5391,7 +5391,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License
 
 Used by:
-  arrayvec 0.7.8
+  arrayvec 0.7.9
 
 Copyright (c) Ulrik Sverdrup "bluss" 2015-2023
 
@@ -5424,7 +5424,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License
 
 Used by:
-  rangemap 1.8.0
+  rangemap 1.9.0
 
 Copyright 2019 Jeffrey Parsons
 
@@ -5549,9 +5549,9 @@ MIT License
 
 Used by:
   zerocopy-derive 0.7.35
-  zerocopy-derive 0.8.63
+  zerocopy-derive 0.8.66
   zerocopy 0.7.35
-  zerocopy 0.8.63
+  zerocopy 0.8.66
 
 Copyright 2023 The Fuchsia Authors
 
@@ -5713,7 +5713,7 @@ SOFTWARE.
 MIT License
 
 Used by:
-  crc32fast 1.5.2
+  crc32fast 1.5.6
 
 MIT License
 
@@ -5906,7 +5906,7 @@ SOFTWARE.
 MIT License
 
 Used by:
-  xcursor 0.3.11
+  xcursor 0.3.12
 
 MIT License
 
@@ -5969,6 +5969,35 @@ Used by:
 MIT License
 
 Copyright (c) 2021 1Password
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+--------------------------------------------------------------------------------
+MIT License
+
+Used by:
+  fontconfig-parser 0.5.9
+
+MIT License
+
+Copyright (c) 2021 Riey
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -6137,16 +6166,16 @@ SOFTWARE.
 MIT License
 
 Used by:
-  naga-types 30.0.1
-  naga 30.0.1
-  wgpu-core-deps-apple 30.0.1
-  wgpu-core-deps-wasm 30.0.1
-  wgpu-core-deps-windows-linux-android 30.0.1
-  wgpu-core 30.0.1
-  wgpu-hal 30.0.1
-  wgpu-naga-bridge 30.0.1
-  wgpu-types 30.0.1
-  wgpu 30.0.1
+  naga-types 30.0.2
+  naga 30.0.2
+  wgpu-core-deps-apple 30.0.2
+  wgpu-core-deps-wasm 30.0.2
+  wgpu-core-deps-windows-linux-android 30.0.2
+  wgpu-core 30.0.2
+  wgpu-hal 30.0.2
+  wgpu-naga-bridge 30.0.2
+  wgpu-types 30.0.2
+  wgpu 30.0.2
 
 MIT License
 
@@ -6188,7 +6217,7 @@ Used by:
   jni-macros 0.22.4
   jni-sys-macros 0.4.1
   jni 0.22.4
-  kira 0.12.5
+  kira 0.12.6
   libm 0.2.16
   mlua-sys 0.14.0
   ndk-context 0.1.1
@@ -6218,10 +6247,12 @@ Used by:
   windows-future 0.3.2
   windows-implement 0.60.2
   windows-interface 0.59.3
+  windows-link 0.101.0
   windows-link 0.2.1
   windows-numerics 0.3.1
   windows-result 0.4.1
   windows-strings 0.5.1
+  windows-sys 0.101.0
   windows-sys 0.52.0
   windows-sys 0.59.0
   windows-sys 0.61.2
@@ -6284,7 +6315,7 @@ SOFTWARE.
 MIT License
 
 Used by:
-  zune-core 0.5.3
+  zune-core 0.5.4
   zune-jpeg 0.5.15
 
 MIT License
@@ -6382,7 +6413,7 @@ MIT License
 
 Used by:
   fdeflate 0.3.7
-  image-webp 0.2.4
+  image-webp 0.2.5
   image 0.25.10
 
 MIT License
@@ -6471,7 +6502,7 @@ SOFTWARE.
 MIT License
 
 Used by:
-  unicode-script 0.5.8
+  unicode-script 0.5.9
 
 MIT License
 
@@ -6506,35 +6537,6 @@ DEALINGS IN THE SOFTWARE.
 MIT License
 
 Used by:
-  fontconfig-parser 0.5.8
-
-MIT License
-
-Copyright (c) 2021 Riey
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-
---------------------------------------------------------------------------------
-MIT License
-
-Used by:
   wayland-protocols-plasma 0.3.12
 
 MIT License Copyright (c) <year> <copyright holders>
@@ -6562,7 +6564,7 @@ OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 MIT License
 
 Used by:
-  rustc-hash 2.1.3
+  rustc-hash 2.1.4
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -6594,8 +6596,7 @@ MIT License
 Used by:
   adler2 2.0.1
   concurrent-queue 2.5.0
-  glam 0.33.12
-  glam 0.34.1
+  glam 0.34.3
   khronos-egl 6.0.0
   lazy_static 1.5.1
   linux-raw-sys 0.12.1
@@ -6605,24 +6606,24 @@ Used by:
   once_cell 1.21.4
   paste 1.0.15
   pastey 0.2.3
-  pin-project-internal 1.1.13
-  pin-project-lite 0.2.17
-  pin-project 1.1.13
-  polling 3.11.0
+  pin-project-internal 1.2.0
+  pin-project-lite 0.2.19
+  pin-project 1.2.0
+  polling 3.12.0
   proc-macro-crate 3.5.0
   proc-macro2 1.0.107
   quote 1.0.47
-  rtrb 0.4.0
+  rtrb 0.4.1
   rustc-hash 1.1.0
   rustix 0.38.44
-  rustix 1.1.5
+  rustix 1.1.6
   rustversion 1.0.23
   send_wrapper 0.6.0
   simd_cesu8 1.2.0
   smol_str 0.2.2
-  smol_str 0.3.2
+  smol_str 0.3.7
   syn 2.0.119
-  syn 3.0.9
+  syn 3.0.10
   thiserror-impl 1.0.69
   thiserror-impl 2.0.21
   thiserror 1.0.69
@@ -6690,7 +6691,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License
 
 Used by:
-  allocator-api2 0.2.21
+  allocator-api2 0.2.22
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -6721,7 +6722,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License
 
 Used by:
-  winnow 1.0.4
+  winnow 1.0.5
 
 Permission is hereby granted, free of charge, to any person obtaining
 a copy of this software and associated documentation files (the
@@ -6785,7 +6786,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 MIT License
 
 Used by:
-  android_system_properties 0.1.6
+  android_system_properties 0.1.7
 
 The MIT License (MIT)
 
@@ -6873,10 +6874,10 @@ MIT License
 Used by:
   aho-corasick 1.1.5
   byteorder-lite 0.1.0
-  byteorder 1.5.0
-  jiff-core 0.1.1
-  jiff 0.2.38
-  memchr 2.8.3
+  byteorder 1.5.1
+  jiff-core 1.1.0
+  jiff 1.1.0
+  memchr 2.8.4
 
 The MIT License (MIT)
 
@@ -6905,7 +6906,7 @@ THE SOFTWARE.
 MIT License
 
 Used by:
-  nix 0.31.3
+  nix 0.31.4
 
 The MIT License (MIT)
 
@@ -6992,7 +6993,7 @@ THE SOFTWARE.
 MIT License
 
 Used by:
-  roxmltree 0.20.0
+  roxmltree 0.21.2
 
 The MIT License (MIT)
 
@@ -7021,7 +7022,7 @@ SOFTWARE.
 MIT License
 
 Used by:
-  bstr 1.13.1
+  bstr 1.14.0
 
 The MIT License (MIT)
 
@@ -7231,7 +7232,7 @@ THE SOFTWARE.
 Mozilla Public License 2.0
 
 Used by:
-  triple_buffer 9.0.0
+  triple_buffer 9.0.1
 
 Mozilla Public License Version 2.0
 ==================================

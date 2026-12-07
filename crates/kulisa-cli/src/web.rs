@@ -8,7 +8,7 @@ use std::process::Command;
 use crate::{Engine, Game, Options, Result, escape, fetch, icon, players, run, write};
 
 const WASI_SDK: &str = "34";
-const WASM_BINDGEN: &str = "0.2.129";
+const WASM_BINDGEN: &str = "0.2.130";
 
 /// The wasi sysroot provides libc, libc++ (with wasm exceptions) and libunwind for Luau.
 fn wasi_sdk(engine: &Path) -> Result<(PathBuf, PathBuf)> {
