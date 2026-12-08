@@ -27,6 +27,7 @@ const HELP: &str = "kulisa: make and build Kulisa games
                                                 --aab: an App Bundle for Google Play (android)
                                                 --universal: Apple silicon and Intel (macos)
                                                 --notarize: send to Apple's notary service (macos)
+  kulisa check [GAME] [--json]                  find errors in the story and language files
   kulisa pack [GAME] [--out FILE]               pack the game into a .kpak
   kulisa translate CODE [GAME]                  write or update lang/CODE.txt with the game's text
   kulisa serve [DIR] [--port N]                 serve a web build
@@ -37,7 +38,8 @@ them from where it was built, or from KULISA_ENGINE.";
 
 /// Options that take a value.
 const VALUED: &[&str] = &["--template", "--dir", "--port", "--abi", "--out", "--profile"];
-const SWITCHES: &[&str] = &["--release", "--web", "--android", "--sim", "--aab", "--universal", "--notarize"];
+const SWITCHES: &[&str] =
+    &["--release", "--web", "--android", "--sim", "--aab", "--universal", "--notarize", "--json"];
 
 struct Args {
     positional: Vec<String>,
@@ -105,6 +107,7 @@ fn main() {
         "run" => play(&a),
         "build" => build(&a),
         "pack" => pack(&a),
+        "check" => check(&a),
         "translate" => translate(&a),
         "serve" => {
             let dir = a.positional.first().map_or_else(|| PathBuf::from("dist/web"), PathBuf::from);
@@ -559,29 +562,25 @@ fn build(a: &Args) -> Result {
     }
 }
 
-/// Game files with `extension`, as (path relative to the game, source), sorted.
-fn game_sources(game: &Path, extension: &str) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    let mut stack = vec![game.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        for e in fs::read_dir(&dir).into_iter().flatten().flatten() {
-            let p = e.path();
-            let Ok(rel) = p.strip_prefix(game) else { continue };
-            let rel = rel.to_string_lossy().replace('\\', "/");
-            if !kulisa_platform::is_game_file(&rel) {
-                continue;
-            }
-            if p.is_dir() {
-                stack.push(p);
-            } else if p.extension().is_some_and(|x| x == extension)
-                && let Ok(src) = fs::read_to_string(&p)
-            {
-                out.push((rel, src));
-            }
+/// Prints every error in the game's stories and language files; fails when there are any.
+fn check(a: &Args) -> Result {
+    let game = a.game(0)?;
+    let report = kulisa_cli::check::check(&game.dir);
+    let n = report.errors.len();
+    let count = match n {
+        0 => "no errors".to_string(),
+        1 => "1 error".to_string(),
+        n => format!("{n} errors"),
+    };
+    if a.has("--json") {
+        println!("{}", report.to_json());
+    } else {
+        if n > 0 {
+            println!("{}\n", kulisa_story::Diagnostics(report.errors));
         }
+        println!("{} story files, {} language files, {count}.", report.stories, report.languages);
     }
-    out.sort();
-    out
+    if n > 0 { Err(format!("{count} in {}", game.dir.display())) } else { Ok(()) }
 }
 
 fn translate(a: &Args) -> Result {
@@ -596,11 +595,11 @@ fn translate(a: &Args) -> Result {
         place: kulisa_platform::CONFIG_FILE.to_string(),
     };
     let mut sources = vec![title];
-    for (path, src) in game_sources(&game.dir, "kulisa") {
+    for (path, src) in kulisa_cli::check::game_sources(&game.dir, "kulisa") {
         let file = kulisa_story::parse(&path, &src).map_err(|e| kulisa_story::Diagnostics(e).to_string())?;
         sources.extend(kulisa_story::story_strings(&file));
     }
-    for (path, src) in game_sources(&game.dir, "luau") {
+    for (path, src) in kulisa_cli::check::game_sources(&game.dir, "luau") {
         sources.extend(kulisa_story::script_strings(&path, &src));
     }
     let path = game.dir.join("lang").join(format!("{code}.txt"));

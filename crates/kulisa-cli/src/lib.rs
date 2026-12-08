@@ -11,6 +11,7 @@ use std::process::Command;
 use kulisa_platform::{CONFIG_FILE, GameConfig};
 
 pub mod android;
+pub mod check;
 pub mod desktop;
 pub mod icon;
 pub mod ios;
