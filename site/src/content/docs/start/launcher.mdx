@@ -7,7 +7,8 @@ import { Aside } from '@astrojs/starlight/components';
 
 The launcher does what the `kulisa` command does, with buttons. It sits next to `kulisa` in the
 download from the release after 0.1.1 on: start `kulisa-launcher` (`kulisa-launcher.exe` on
-Windows). From the engine's source, run `cargo run -p kulisa-launcher`.
+Windows). From the engine's source, build the command first so the launcher finds a current one
+beside it: `cargo build -p kulisa-cli`, then `cargo run -p kulisa-launcher`.
 
 - **Projects.** The list on the left is every game in your projects folder
   (`Documents\Kulisa` until you choose another with **Change folder** or **Settings**).
