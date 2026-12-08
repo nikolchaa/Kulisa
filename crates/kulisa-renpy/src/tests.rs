@@ -482,3 +482,16 @@ fn renpy_input_becomes_an_input_prompt() {
     }
     has_note(&c, "`renpy.input` options `length=` were left out");
 }
+
+#[test]
+fn flat_python_blocks_convert_line_by_line() {
+    let mut c = converter();
+    let src = "label start:\n    python:\n        name = renpy.input(\"Name?\")\n        name = name.strip() or \"Guy\"\n    python:\n        if x:\n            y = 1\n    return\n";
+    let out = c.convert("script.rpy", src);
+    assert!(
+        out.contains("    $ name = \"\"\n    input name \"Name?\"\n    # Ren'Py: name = name.strip()"),
+        "{out}"
+    );
+    // A block with statements inside stays whole, as a comment.
+    assert!(out.contains("    # Ren'Py: python:\n    #    if x:"), "{out}");
+}

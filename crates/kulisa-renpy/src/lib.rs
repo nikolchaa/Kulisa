@@ -1350,6 +1350,17 @@ impl Converter {
                 }
             }
         }
+        // A flat block (no `if`, `for` or `def` inside) is a run of `$` lines: what converts
+        // runs, the rest stays as comments.
+        let code: Vec<&Line> = lines[i + 1..next].iter().filter(|l| !l.is_comment()).collect();
+        let flat = !code.is_empty() && code.iter().all(|l| l.indent == base && !l.text.ends_with(':'));
+        if converted.is_empty() && flat {
+            let mut any = false;
+            for l in code {
+                any |= self.dollar(&l.text, l, indent);
+            }
+            return any;
+        }
         if converted.is_empty() {
             self.python_comment(lines, i, next, indent, "Python code is not converted");
             return false;
