@@ -66,6 +66,7 @@ line.
 | `$ name = renpy.input("Name?", default="Sam")` | `$ name = "Sam"` then `input name "Name?"`: the player types the answer |
 | `layeredimage` | the template's layer folders (see [Layered characters](#layered-characters)) |
 | `gui.main_menu_background` | the main menu's picture |
+| `screen main_menu()`, when it is not Ren'Py's stock layout | `ui/main_menu.luau` (see [The main menu](#the-main-menu)) |
 | `.opus` music and sounds | play as they are |
 
 Python expressions become Luau: `True`/`False`/`None`, `and`/`or`/`not`, `!=` as `~=`, `**`,
@@ -77,7 +78,8 @@ and dicts as tables, `len(x)` as `#x`, `_()` as the text itself, and a few built
 
 These are reported, never guessed:
 
-- **Screens** (`screen`, `call screen`, `show screen`) and **styles**. Kulisa templates draw
+- **Screens** other than the main menu (`screen`, `call screen`, `show screen`) and their
+  **styles**. Kulisa templates draw
   their interface in Luau; see the template's `ui/` folder and the
   [Luau API](https://github.com/nikolchaa/Kulisa/blob/main/docs/API.md).
 - **ATL**: `transform` blocks, animated `image`s, and blocks after `show x:`. The image still
@@ -201,6 +203,18 @@ stays serious, and `show annika eyes_closed` changes only the eyes. The import d
 attributes (`show annika -blush` becomes `show annika`), so the layer stays on. Where a script
 relies on that, give the layer a see-through picture (`no_blush.png` in its folder) and write
 `show annika no_blush`.
+
+### The main menu
+
+A game that kept Ren'Py's stock main menu (a column of plain text buttons on the left) gets
+the template's menu, which looks like it. A menu of its own is converted into
+`ui/main_menu.luau`, with its files in `menu/`: `hbox`, `vbox`, `frame`, `add`, `text`,
+`textbutton` and `imagebutton`, placed as Ren'Py places them, with the literal values of
+their styles (backgrounds, sizes, spacing, colors and fonts, `gui.*` defines included).
+`Start()`, `ShowMenu("load")`, `ShowMenu("preferences")` and `Quit()` call the template's
+actions. Other menus (`about`, say) open the nearest of the template's, and buttons that do
+something else are left out. `IMPORT.md` lists each of those, and anything else that was
+dropped. It is ordinary Luau: edit it as you like.
 
 ### Screens and Python
 

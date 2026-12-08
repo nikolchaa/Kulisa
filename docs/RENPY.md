@@ -63,6 +63,15 @@ counts before and after):
 | A converted line that was not valid Luau showed only when the game ran | (none found) | `kulisa import` compiles every condition, `$` line and `lua:` block and reports Luau errors with the story line |
 | The template's main menu art and sample images came along | all | the game's `gui.main_menu_background` is the menu, and the sample images go (those a template's own code shows stay) |
 
+A third change brought over the screen players see first. `screen main_menu()` and the
+screens it uses become `ui/main_menu.luau` (boxes, frames, images, text and buttons, with
+the literal values of their styles) unless the menu is Ren'Py's stock layout, which the
+template's already matches. The SDK games keep the template's menu; their imports are the
+same as before. Learn to Code RPG's row of sticky-note buttons stands where Ren'Py draws it
+(compared at 1280x720 with a screenshot of the original), and Start, load, settings and quit
+work. Its About and Bonus buttons open the preferences, which the report says, as it says
+that underlining on hover was dropped.
+
 ## How they play now
 
 All three import, compile and start in the real window on Windows (the benchmarks below).
@@ -120,9 +129,8 @@ is in brackets.
 What a port needs most, judging by these games:
 
 1. **Screens** are in every game, and the generated ones (`screens.rpy`) are what the template
-   already replaces. The rest are game-specific interfaces. The one most players see first is
-   the main menu: the SDK games use Ren'Py's stock layout, which the template matches, while
-   Learn to Code RPG has its own (a row of sticky-note buttons).
+   already replaces. The rest are game-specific interfaces. Of those, only a game's own main
+   menu is converted (above).
 2. **Python methods on the game's own objects** dominate Learn to Code RPG (141 of 240 lines).
    They need the classes ported to Luau first; converting the calls alone would not help.
 3. **`persistent`** (done): 16 conditions in Learn to Code RPG read Ren'Py's data kept across
