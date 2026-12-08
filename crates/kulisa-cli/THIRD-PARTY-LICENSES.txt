@@ -8539,7 +8539,7 @@ Also inside Kulisa, without a crate of their own in the list above
 ==================================================================
 
 --------------------------------------------------------------------------------
-Luau and Lua, compiled into every player (MIT)
+Luau and Lua, compiled into every player and the kulisa tool (MIT)
 
 MIT License
 

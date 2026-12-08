@@ -18,4 +18,5 @@ image.workspace = true
 kulisa-platform.workspace = true
 kulisa-renpy.workspace = true
 kulisa-story.workspace = true
+mlua.workspace = true
 sha2 = "0.10"

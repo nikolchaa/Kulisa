@@ -300,7 +300,7 @@ fn import(a: &Args) -> Result {
 
     let sources = stories(&dest);
     let refs: Vec<(&str, &str)> = sources.iter().map(|(p, s)| (p.as_str(), s.as_str())).collect();
-    let compiled = kulisa_story::compile(&refs).map(|_| ()).map_err(|e| e.to_string());
+    let compiled = kulisa_story::compile(&refs).map_err(|e| e.to_string()).and_then(|p| luau_syntax(&p));
     let report = import_report(&src, &imported, copied, &missing, &compiled);
     fs::write(dest.join("IMPORT.md"), report).map_err(|e| e.to_string())?;
 
@@ -316,6 +316,42 @@ fn import(a: &Args) -> Result {
         Err(e) => println!("The story does not compile yet (also in IMPORT.md):\n{e}"),
     }
     Ok(())
+}
+
+/// Compiles (without running) the story's Luau: conditions, `$` lines, `lua:` blocks, defines
+/// and defaults. A converted line that is not valid Luau would otherwise only show up when the
+/// game starts.
+fn luau_syntax(program: &kulisa_story::Program) -> std::result::Result<(), String> {
+    use kulisa_story::{ChunkKind, Diagnostic, Diagnostics, Loc};
+    let lua = mlua::Lua::new();
+    let mut errors = Vec::new();
+    for chunk in &program.chunks {
+        let src = match chunk.kind {
+            ChunkKind::Expr => format!("return ({})", chunk.source),
+            ChunkKind::Stmt => chunk.source.clone(),
+        };
+        let Err(e) = lua.load(&src).set_name("=chunk").into_function() else { continue };
+        let text = match &e {
+            mlua::Error::SyntaxError { message, .. } => message.clone(),
+            e => e.to_string(),
+        };
+        // "chunk:3: message": line 3 of the chunk.
+        let first = text.lines().next().unwrap_or(&text);
+        let (n, msg) = first
+            .strip_prefix("chunk:")
+            .and_then(|r| r.split_once(':'))
+            .and_then(|(n, m)| Some((n.parse::<usize>().ok()?, m.trim())))
+            .unwrap_or((1, first.trim()));
+        let line = chunk.loc.line + n.saturating_sub(1);
+        let col = if n <= 1 { chunk.loc.col } else { 1 };
+        let line_text = chunk.source.lines().nth(n.saturating_sub(1)).unwrap_or(&chunk.source);
+        errors.push(Diagnostic::new(
+            Loc { line, col, ..chunk.loc.clone() },
+            format!("Luau: {msg}"),
+            line_text,
+        ));
+    }
+    if errors.is_empty() { Ok(()) } else { Err(Diagnostics(errors).to_string()) }
 }
 
 fn import_report(
@@ -521,6 +557,20 @@ fn pack(a: &Args) -> Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn luau_syntax_errors_point_at_the_story() {
+        let ok = kulisa_story::compile(&[(
+            "a.kulisa",
+            "label start:\n    $ x = 1\n    if x > 0:\n        \"hi\"\n",
+        )]);
+        assert_eq!(luau_syntax(&ok.unwrap()), Ok(()));
+        let src = "label start:\n    \"hi\"\n    lua:\n        x = 1\n        y = = 2\n    if x >>> 1:\n        \"no\"\n";
+        let err = luau_syntax(&kulisa_story::compile(&[("a.kulisa", src)]).unwrap()).unwrap_err();
+        assert!(err.contains("a.kulisa:5"), "{err}");
+        assert!(err.contains("y = = 2"), "{err}");
+        assert!(err.contains("a.kulisa:6"), "{err}");
+    }
 
     #[test]
     fn ids_from_names() {

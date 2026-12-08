@@ -1332,6 +1332,7 @@ dependencies = [
  "kulisa-platform",
  "kulisa-renpy",
  "kulisa-story",
+ "mlua",
  "sha2",
 ]
 
