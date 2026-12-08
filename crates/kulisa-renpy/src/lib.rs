@@ -287,6 +287,21 @@ fn custom_note(kw: &str) -> String {
     )
 }
 
+/// `["a b", 'c d']`: the strings of a list that holds nothing else.
+fn string_list(value: &str) -> Option<Vec<String>> {
+    let toks = expr::tokenize(value).ok()?;
+    let [expr::Tok::Open('['), inner @ .., expr::Tok::Close(']')] = toks.as_slice() else { return None };
+    let mut out = Vec::new();
+    for t in inner {
+        match t {
+            expr::Tok::Str(s) => out.push(s.clone()),
+            expr::Tok::Comma => {}
+            _ => return None,
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
 /// Ren'Py's positions as classic-vn's (left, center, right).
 fn position(at: &str) -> Option<&'static str> {
     Some(match at {
@@ -327,6 +342,8 @@ pub struct Converter {
     bound: BTreeSet<String>,
     /// Transitions the game defines: name -> (the template's transition, Ren'Py's class).
     game_transitions: BTreeMap<String, (String, String)>,
+    /// `define`s whose value is a list of plain strings: name -> the strings.
+    string_lists: BTreeMap<String, Vec<String>>,
     /// Speakers the say lines use: name -> (file, line) of the first use.
     used_speakers: BTreeMap<String, (String, usize)>,
     /// Notes that repeat in one file, given once with a count: message -> (first line, count).
@@ -394,6 +411,11 @@ impl Converter {
                         t.into_iter().find_map(|t| if let expr::Tok::Str(s) = t { Some(s) } else { None })
                     })
                 };
+                if let Some(list) = string_list(value)
+                    && is_ident(name)
+                {
+                    self.string_lists.insert(name.to_string(), list);
+                }
                 match name {
                     "config.name" => self.info.title = string(),
                     "config.version" => self.info.version = string(),
@@ -741,6 +763,17 @@ impl Converter {
         let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
         match expr::tokenize(value.trim()).as_deref() {
             Ok([expr::Tok::Str(path)]) => {
+                self.images.push((name, path.clone(), self.file.clone(), line.no));
+            }
+            // `Blink("open.png", "closed.png")` and other displayables made from files: the
+            // first file stands still in their place.
+            Ok([expr::Tok::Ident(f), expr::Tok::Open('('), expr::Tok::Str(path), ..])
+                if IMAGE_EXTENSIONS.iter().any(|e| path.to_lowercase().ends_with(&format!(".{e}"))) =>
+            {
+                self.note(
+                    line.no,
+                    format!("image `{name}` = `{f}(...)` became its first image `{path}`, still"),
+                );
                 self.images.push((name, path.clone(), self.file.clone(), line.no));
             }
             _ => self.note(line.no, format!("image `{name}` is not a plain file and was left out")),
@@ -1695,6 +1728,8 @@ pub struct Import {
     pub menu_background: Option<String>,
     /// The game's own main menu, when it is not Ren'Py's stock layout.
     pub main_menu: Option<MainMenu>,
+    /// `config.looks` lines for game/config.luau (layered images' expressions and defaults).
+    pub looks: Vec<String>,
 }
 
 fn walk(dir: &Path, base: &Path, out: &mut Vec<String>) {
@@ -1762,13 +1797,15 @@ fn lay_out(
     files: &[String],
     game: &Path,
     parts: &mut BTreeSet<String>,
-) -> (Vec<(PathBuf, String)>, String) {
+    expressions: Option<&Vec<String>>,
+) -> (Vec<(PathBuf, String)>, String, Option<String>) {
     let tag = &li.tag;
     let png = |f: &str| f.to_lowercase().ends_with(".png");
     if tag.contains(' ') || !is_ident(tag) {
         return (
             Vec::new(),
             format!("layeredimage `{tag}` was left out: the template's layered images are named by one word"),
+            None,
         );
     }
     let base = li.layers.first().filter(|l| l.fixed).and_then(|l| {
@@ -1781,6 +1818,7 @@ fn lay_out(
             format!(
                 "layeredimage `{tag}` was left out: it starts with no `always` png to be its base (images/{tag}/base.png)"
             ),
+            None,
         );
     };
     let mut copies = vec![(game.join(&base), format!("images/{tag}/base.png"))];
@@ -1849,7 +1887,61 @@ fn lay_out(
     if !missing.is_empty() {
         note.push_str(&format!("; images not found: {}", missing.join(", ")));
     }
-    (copies, note)
+    let looks = looks_line(li, &copies, expressions, &mut note);
+    (copies, note, looks)
+}
+
+/// The `config.looks` line of a layered image: its `attribute_function`'s list
+/// (`"laugh eyes_laugh mouth_laugh"`, a `null` attribute and the looks it stands for) and its
+/// `null` default. Words no layer has are named in `note`.
+fn looks_line(
+    li: &layered::Layered,
+    copies: &[(PathBuf, String)],
+    expressions: Option<&Vec<String>>,
+    note: &mut String,
+) -> Option<String> {
+    let tag = &li.tag;
+    let have: BTreeSet<&str> = copies
+        .iter()
+        .filter_map(|(_, to)| to.strip_prefix(&format!("images/{tag}/"))?.split_once('/'))
+        .filter_map(|(_, file)| file.strip_suffix(".png"))
+        .collect();
+    let mut entries = Vec::new();
+    let mut unknown = BTreeSet::new();
+    for e in expressions.into_iter().flatten() {
+        let mut words = e.split_whitespace();
+        let Some(name) = words.next().filter(|w| li.bare.iter().any(|b| b == w)) else { continue };
+        let looks: Vec<&str> = words.collect();
+        for w in &looks {
+            if !have.contains(w) {
+                unknown.insert(w.to_string());
+            }
+        }
+        entries.push((name.to_string(), looks.join(" ")));
+    }
+    if let Some(d) = &li.bare_default {
+        entries.insert(0, ("default".into(), d.clone()));
+    }
+    if entries.is_empty() {
+        return None;
+    }
+    if expressions.is_some() {
+        note.push_str(&format!(
+            "; its `attribute_function` list became `config.looks.{tag}` in game/config.luau (Python code itself is not run)"
+        ));
+    }
+    if !unknown.is_empty() {
+        let list: Vec<String> = unknown.iter().map(|w| format!("`{w}`")).collect();
+        note.push_str(&format!(
+            "; looks with no image show nothing until images/{tag}/<layer>/<look>.png exists: {}",
+            list.join(", ")
+        ));
+    }
+    let fields: Vec<String> = entries
+        .iter()
+        .map(|(k, v)| if is_ident(k) { format!("{k} = {v:?}") } else { format!("[{k:?}] = {v:?}") })
+        .collect();
+    Some(format!("config.looks.{tag} = {{ {} }}", fields.join(", ")))
 }
 
 /// Reads a Ren'Py project (the folder with `game/`, or `game/` itself).
@@ -1935,8 +2027,11 @@ pub fn import(project: &Path) -> Result<Import, String> {
     let mut parts = BTreeSet::new();
     for li in std::mem::take(&mut conv.layered) {
         conv.file = li.file.clone();
-        let (copies, note) = lay_out(&li, &taken, &statements, &files, &game, &mut parts);
+        let expressions = li.function_arg.as_ref().and_then(|a| conv.string_lists.get(a)).cloned();
+        let (copies, note, looks) =
+            lay_out(&li, &taken, &statements, &files, &game, &mut parts, expressions.as_ref());
         out.copies.extend(copies);
+        out.looks.extend(looks);
         conv.note(li.line, note);
     }
     let shown_by_name = |name: &str| out.stories.iter().any(|(_, s)| s.contains(name));

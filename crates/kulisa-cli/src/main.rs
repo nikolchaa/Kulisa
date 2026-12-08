@@ -291,6 +291,9 @@ fn import(a: &Args) -> Result {
             .map(|l| {
                 if l.starts_with("config.menu_background =") {
                     format!("config.menu_background = {menu}")
+                } else if l == "config.looks = {}" && !imported.looks.is_empty() {
+                    // The imported layered images' looks (from Ren'Py's attribute lists).
+                    format!("{l}\n{}", imported.looks.join("\n"))
                 } else {
                     l.to_string()
                 }

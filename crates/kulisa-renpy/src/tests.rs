@@ -403,6 +403,7 @@ fn layered_images_become_layer_folders() {
     std::fs::write(dir.join("game/gui/main_menu.png"), b"png").unwrap();
     let script = r#"
 define gui.main_menu_background = "gui/main_menu.png"
+define moods = ["calm eyes_open smile", "cross eyes_shut wink", "unrelated words"]
 
 layeredimage kid:
     always "kid_base"
@@ -449,7 +450,7 @@ label start:
     assert!(to.contains(&"images/main menu.png"), "{to:#?}");
     assert_eq!(out.menu_background.as_deref(), Some("main menu"));
     let note = out.notes.iter().find(|n| n.message.starts_with("layeredimage `kid`")).unwrap();
-    assert_eq!(note.line, 4);
+    assert_eq!(note.line, 5);
     for part in [
         "a base, 4 layers and 4 looks",
         "(calm, cross) can stand for other looks with `config.looks`",
@@ -460,6 +461,17 @@ label start:
     ] {
         assert!(note.message.contains(part), "`{part}` not in: {}", note.message);
     }
+    // The `attribute_function` list (a `null` attribute, then its looks) and the `null` default
+    // become config.looks; looks without an image are named.
+    assert_eq!(
+        out.looks,
+        ["config.looks.kid = { default = \"calm\", calm = \"eyes_open smile\", cross = \"eyes_shut wink\" }"]
+    );
+    assert!(
+        note.message.contains("no image show nothing until images/kid/<layer>/<look>.png exists: `wink`"),
+        "{}",
+        note.message
+    );
 }
 
 #[test]
@@ -523,4 +535,17 @@ fn persistent_data_converts() {
     assert_eq!(stories[0].1, out, "{notes:?}");
     let program = kulisa_story::compile(&[("t.kulisa", &out)]);
     assert!(program.is_ok(), "{}", program.err().unwrap());
+}
+
+#[test]
+fn images_made_from_files_keep_their_first_file() {
+    let mut c = converter();
+    let src = "image goro_eyes_narrowblink = DynamicBlink(\"images/goro_narrow.png\", \"images/goro_shut.png\")\n\
+               image wave = Animation(\"images/wave1.webp\", 0.5, \"images/wave2.webp\")\n\
+               image sky = Solid(\"#000\")\n";
+    c.convert("script.rpy", src);
+    let names: Vec<(&str, &str)> = c.images.iter().map(|(n, p, ..)| (n.as_str(), p.as_str())).collect();
+    assert_eq!(names, [("goro_eyes_narrowblink", "images/goro_narrow.png"), ("wave", "images/wave1.webp")]);
+    assert!(c.notes.iter().any(|n| n.message.contains("`DynamicBlink(...)` became its first image")));
+    assert!(c.notes.iter().any(|n| n.message.contains("image `sky` is not a plain file")));
 }

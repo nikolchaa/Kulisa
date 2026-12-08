@@ -57,7 +57,7 @@ counts before and after):
 | The SDK games' music is Ogg Opus, which did not play | The Question, Tutorial | **engine**: Opus plays (a small Ogg reader feeding `opus-rs`) |
 | Tapping Space or Enter through lines picked the first choice of a menu, or Start after the ending | all | **engine**: Enter, Space and A no longer start keyboard focus; a direction does, as in Ren'Py |
 | `x in c` and `x not in c` (15 conditions) | Learn to Code RPG | become `renpy_in(x, c)`, a helper the import writes into the game; **engine**: top-level `lua:` blocks run before `define`s, so constants can call helpers |
-| `layeredimage` characters showed as gray boxes | Learn to Code RPG (16) | `always`, groups (`auto`, `prefix`, `variant`, `multiple`) and attributes become the template's layer folders in Ren'Py's stacking order; `if` layers take their first choice; **template**: `config.looks` lets one look stand for several, which is how a person ports an `attribute_function` |
+| `layeredimage` characters showed as gray boxes | Learn to Code RPG (16) | `always`, groups (`auto`, `prefix`, `variant`, `multiple`) and attributes become the template's layer folders in Ren'Py's stacking order; `if` layers take their first choice; an `attribute_function` over a `define`d list of looks becomes `config.looks`; **template**: `config.looks` lets one look stand for several |
 | `renpy.input` (the player's name) | Learn to Code RPG (4), Tutorial | **engine**: an `input name "Prompt"` statement; the template shows a field that takes typing at once. The answer is text, never code |
 | A `python:` block with one line that does not convert was left out whole | Tutorial, Learn to Code RPG | flat blocks convert line by line, like `$` lines |
 | A converted line that was not valid Luau showed only when the game ran | (none found) | `kulisa import` compiles every condition, `$` line and `lua:` block and reports Luau errors with the story line |
@@ -84,10 +84,11 @@ Question also played through in the window:
   through the whole story to the developer ending: seeded runs reached it in 789 to 893 lines
   and 36 to 72 choices, with no runtime errors. Backgrounds, music and sounds work, and the
   characters stand as their layered sprites (base, eyes, brows, mouth). Their expressions
-  (`show annika serious`) were picked by a Python `attribute_function`, and its face layers
-  have no default, so until someone fills in `config.looks` (a line per character, like
-  `annika = { default = "neutral", neutral = "eyes_open brows_neutral mouth_smile", ... }`)
-  the characters stand without faces. With it, they look as in Ren'Py.
+  (`show annika serious`) are picked by a Python `attribute_function` from lists of plain
+  strings (`"serious eyes_blink brows_neutral mouth_frown"`); the import turns those lists and
+  the `null` default into `config.looks` lines, so faces show as in Ren'Py. One look has no
+  image: `eyes_blink` is a blinking displayable the game registers in a Python loop, so the
+  eyes stay empty until `images/<tag>/<layer>/eyes_blink.png` exists (IMPORT.md names it).
   The quizzes, phone, to-do list and rhythm minigame are screens and Python, so those scenes
   play only their dialogue.
 - **The Tutorial** shows its introduction and closing lines from `start`; its menu of lessons
@@ -139,8 +140,9 @@ What a port needs most, judging by these games:
    `persistent.achievements.add(...)`, a method call that stays left out, so those conditions
    read "not unlocked yet". Conditions on `persistent` inside `while` loops, screens and Python
    blocks are left out with them.
-4. **Expressions picked in Python** (`attribute_function`): the layers import, the choice of
-   layers per expression is a `config.looks` table a person writes.
+4. **Expressions picked in Python** (`attribute_function`): when the function is called with a
+   `define`d list of strings whose first words are the image's `null` attributes, the list
+   becomes `config.looks`; other functions are left for a person to port as `config.looks`.
 5. **ATL** is everywhere in the Tutorial, which demonstrates it, and rare in the games.
 
 Smaller differences found on the way:

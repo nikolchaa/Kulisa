@@ -41,6 +41,11 @@ pub(crate) struct Layered {
     pub layers: Vec<Layer>,
     /// Attributes without an image (`null`): only `config.looks` can give them layers.
     pub bare: Vec<String>,
+    /// A `null` attribute marked `default` (`attribute neutral default null`).
+    pub bare_default: Option<String>,
+    /// The name `attribute_function` is called with (`Picker(expressions)` gives
+    /// `expressions`), when it is one plain name.
+    pub function_arg: Option<String>,
     /// What was left out, for the note.
     pub left_out: BTreeSet<String>,
 }
@@ -123,6 +128,13 @@ pub(crate) fn parse(tag: &str, file: &str, line: usize, body: &[Line]) -> Layere
                 }
             }
             "attribute_function" => {
+                // `F(name)`: the import reads `name` if it is a list of looks (see `lay_out`).
+                li.function_arg = match expr::tokenize(rest).ok().as_deref() {
+                    Some([Tok::Ident(_), Tok::Open('('), Tok::Ident(arg), Tok::Close(')')]) => {
+                        Some(arg.clone())
+                    }
+                    _ => None,
+                };
                 li.left_out.insert("`attribute_function` (Python)".into());
             }
             other => {
@@ -217,6 +229,9 @@ impl Layered {
             }
         }
         if null {
+            if default && self.bare_default.is_none() {
+                self.bare_default = Some(look.clone());
+            }
             self.bare.push(look);
             return None;
         }
