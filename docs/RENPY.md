@@ -164,9 +164,9 @@ Same machine, same games, one after the other, nothing else running:
   takes the first choice of every menu, and records the time between frames until the
   ending; outside, the same program samples memory and CPU time every 250 ms. Ren'Py only
   draws when something changes, so its script also shows a one-pixel displayable that asks
-  for a redraw every frame, as Kulisa draws every frame anyway. Both run with vsync, so a
-  frame takes at least 6.06 ms at 165 Hz; what differs is how often frames run late. Five
-  runs each.
+  for a redraw every frame, as Kulisa then drew every frame (it now skips unchanged ones; a
+  rerun is below). Both run with vsync, so a frame takes at least 6.06 ms at 165 Hz; what
+  differs is how often frames run late. Five runs each.
 
 The scripts were kept outside the repository with the games. To repeat this: import the
 games, add the bench scripts, then run the startup and play modes for each engine.
@@ -193,6 +193,10 @@ five runs):
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | Kulisa | 6.66 s | **1.95 s** | 330 MB | 375 MB | 6.04 ms | **6.97 ms** | 14.4 ms | **46 ms** |
 | Ren'Py | 7.81 s | **5.52 s** | 245 MB | 461 MB | 6.08 ms | **11.4 ms** | 16.6 ms | **94 ms** |
+
+Rerun on Kulisa after it began skipping unchanged frames (five runs): 1.73 s of CPU, frames
+at p50 6.04 ms, p95 6.93 ms, p99 15.1 ms, worst 38 ms (the median run), and 669 frames in
+4.09 s, so the frames it does draw keep pace with the display.
 
 First runs: the first launch of a freshly built Kulisa player took 4.3 s to its window (the
 program, its files and the driver's caches were all cold); afterwards its first run of each
