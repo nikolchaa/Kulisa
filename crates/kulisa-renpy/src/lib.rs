@@ -1664,6 +1664,22 @@ pub struct MainMenu {
     pub luau: String,
     /// Files to copy: from the Ren'Py game, to a path in the new game.
     pub copies: Vec<(PathBuf, String)>,
+    /// The screens that went into it.
+    screens: BTreeSet<String>,
+    notes: Vec<Note>,
+}
+
+impl Import {
+    /// For a caller that writes the main menu: its screens are no longer noted as left out,
+    /// and what the conversion changed is.
+    pub fn use_main_menu(&mut self) {
+        let Some(menu) = &mut self.main_menu else { return };
+        self.notes.retain(|n| {
+            !menu.screens.iter().any(|s| n.message.starts_with(&format!("screen `{s}` was left out")))
+        });
+        self.notes.append(&mut menu.notes);
+        self.notes.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
+    }
 }
 
 /// A converted project.
@@ -1961,15 +1977,16 @@ pub fn import(project: &Path) -> Result<Import, String> {
         out.copies.push((game.join(a), a.clone()));
     }
     let menu = menu::convert(&sources, &conv.files, conv.info.size.unwrap_or((1920, 1080)));
-    if let Some(m) = menu.menu {
-        // Its screens were not left out after all.
-        conv.notes.retain(|n| {
-            !menu.screens.iter().any(|s| n.message.starts_with(&format!("screen `{s}` was left out")))
-        });
-        let copies = m.files.into_iter().map(|(from, to)| (game.join(from), to)).collect();
-        out.main_menu = Some(MainMenu { luau: m.luau, copies });
+    match menu.menu {
+        // What it says holds once someone writes the menu: see `Import::use_main_menu`.
+        Some(m) => {
+            let copies = m.files.into_iter().map(|(from, to)| (game.join(from), to)).collect();
+            let (screens, notes) = (menu.screens, menu.notes);
+            out.main_menu = Some(MainMenu { luau: m.luau, copies, screens, notes });
+        }
+        // Why the template's menu stays.
+        None => conv.notes.extend(menu.notes),
     }
-    conv.notes.extend(menu.notes);
     out.info = conv.info.clone();
     out.notes = std::mem::take(&mut conv.notes);
     out.notes.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));

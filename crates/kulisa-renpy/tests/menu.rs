@@ -55,8 +55,14 @@ fn import(name: &str, screens: &str) -> Import {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, text).unwrap();
     }
-    let imported = kulisa_renpy::import(&dir).unwrap();
+    let mut imported = kulisa_renpy::import(&dir).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
+    // Until the menu is written, its screens count as left out.
+    if imported.main_menu.is_some() {
+        assert!(noted(&imported, "screen `main_menu` was left out"), "{:?}", imported.notes);
+        assert!(!noted(&imported, "main menu:"), "{:?}", imported.notes);
+    }
+    imported.use_main_menu();
     imported
 }
 

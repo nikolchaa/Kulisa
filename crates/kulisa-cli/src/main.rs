@@ -258,7 +258,7 @@ fn stories(game: &Path) -> Vec<(String, String)> {
 fn import(a: &Args) -> Result {
     let src = a.positional.first().ok_or("kulisa import RENPY_PROJECT [--template T] [--dir DIR]")?;
     let src = strip_verbatim(fs::canonicalize(src).map_err(|e| format!("{src}: {e}"))?);
-    let imported = kulisa_renpy::import(&src)?;
+    let mut imported = kulisa_renpy::import(&src)?;
     let project =
         if src.file_name().is_some_and(|n| n == "game") { src.parent().unwrap_or(&src) } else { &src };
     let folder = project.file_name().map_or("renpy-game".into(), |n| n.to_string_lossy().into_owned());
@@ -323,12 +323,13 @@ fn import(a: &Args) -> Result {
     })?;
 
     // The game's own main menu, in a template that has a menu to replace.
+    let replaces =
+        ["ui/main_menu.luau", "game/actions.luau", "game/config.luau"].iter().all(|f| dest.join(f).is_file());
+    if replaces {
+        imported.use_main_menu();
+    }
     let menu = match &imported.main_menu {
-        Some(menu)
-            if ["ui/main_menu.luau", "game/actions.luau", "game/config.luau"]
-                .iter()
-                .all(|f| dest.join(f).is_file()) =>
-        {
+        Some(menu) if replaces => {
             for (from, to) in &menu.copies {
                 let p = dest.join(to);
                 fs::create_dir_all(p.parent().unwrap()).map_err(|e| e.to_string())?;

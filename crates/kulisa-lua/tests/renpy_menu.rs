@@ -27,7 +27,7 @@ screen main_menu():
             text_size 30
             text_bold True
         null width 40
-        textbutton "Options" action ShowMenu("preferences") xsize 200 ysize 100
+        textbutton "{i}Options{/i}" action ShowMenu("preferences") xsize 200 ysize 100
         if renpy.variant("pc"):
             textbutton "Leave" action Quit() xsize 200 ysize 100
     imagebutton:
@@ -40,7 +40,7 @@ screen main_menu():
         xsize 300
         background "#0008"
         has vbox xalign 0.5
-        text "[config.name!t] [config.version]" xalign 0.5
+        text "{b}[config.name!t]{/b} [config.version]" xalign 0.5
 "##;
 
 fn copy_dir(from: &Path, to: &Path) {
