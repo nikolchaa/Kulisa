@@ -25,11 +25,22 @@ pub(crate) fn say_text(s: &str) -> (String, Vec<String>) {
                 continue;
             };
             let inner: String = chars[i + 1..end].iter().collect();
-            // `[name!t]`, `[name!u]`, `[value:.2f]`: the expression only.
+            // `[name!t]`, `[name!u]`, `[value:.2f]`: the expression only, as Luau.
             let expr = inner.split(['!', ':']).next().unwrap_or("").trim();
-            out.push('[');
-            out.push_str(expr);
-            out.push(']');
+            match crate::expr::expr(expr) {
+                Ok(e) => {
+                    out.push('[');
+                    out.push_str(&e);
+                    out.push(']');
+                }
+                Err(e) => {
+                    // Shown as written, so the line still plays.
+                    notes.push(format!("`[{inner}]` in the text: {e}; it shows as plain text"));
+                    out.push_str("[[");
+                    out.push_str(&inner.replace('[', "[["));
+                    out.push(']');
+                }
+            }
             i = end + 1;
             continue;
         }

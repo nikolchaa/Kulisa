@@ -218,3 +218,145 @@ fn movie_cutscenes_become_movie_lines() {
     assert!(notes.iter().any(|n| n.contains("ffmpeg -i intro.webm")), "{notes:?}");
     assert!(notes.iter().any(|n| n.contains("`gone.mp4` was not found")), "{notes:?}");
 }
+
+fn notes(c: &Converter) -> Vec<String> {
+    c.notes.iter().map(|n| format!("{}: {}", n.line, n.message)).collect()
+}
+
+fn has_note(c: &Converter, part: &str) {
+    assert!(notes(c).iter().any(|n| n.contains(part)), "no note with `{part}` in {:#?}", notes(c));
+}
+
+#[test]
+fn labels_run_on_into_the_next_one() {
+    // A byte order mark, a comment at the left edge right after the label, and a label that
+    // ends without a jump: Ren'Py runs on into the next label.
+    let mut c = Converter::default();
+    let out = c.convert(
+        "t.rpy",
+        "\u{feff}label start:\n# the start\n    \"One.\"\n\nlabel two:\n    \"Two.\"\n    jump three\n\nlabel three:\n    return\n",
+    );
+    assert_eq!(
+        out,
+        "label start:\n    # the start\n    \"One.\"\n    jump two\n\nlabel two:\n    \"Two.\"\n    jump three\n\nlabel three:\n    return\n"
+    );
+}
+
+#[test]
+fn inner_labels_and_named_menus_become_labels() {
+    let mut c = Converter::default();
+    let out = c.convert(
+        "t.rpy",
+        "label start:\n    \"Before.\"\n    menu ask:\n        \"Again\":\n            jump ask\n        \"Go\":\n            pass\n    label inner:\n        \"Inside.\"\n    \"After.\"\n",
+    );
+    assert_eq!(
+        out,
+        "label start:\n    \"Before.\"\n    jump ask\n\nlabel ask:\n    menu:\n        \"Again\":\n            jump ask\n        \"Go\":\n            pass\n    jump inner\n\nlabel inner:\n    \"Inside.\"\n    \"After.\"\n"
+    );
+    let program = kulisa_story::compile(&[("t.kulisa", &out)]);
+    assert!(program.is_ok(), "{}", program.err().unwrap());
+}
+
+#[test]
+fn blocks_of_statements_the_game_defines_are_converted() {
+    let mut c = Converter::default();
+    let out = c.convert(
+        "t.rpy",
+        "showcase intro:\n    define guide = Character(\"Guide\")\n\nlabel start:\n    showcase:\n        guide \"Look.\"\n    showcase:\n        guide \"Again.\"\n",
+    );
+    assert_eq!(
+        out,
+        "define guide = Character(\"Guide\")\n\nlabel start:\n    guide \"Look.\"\n    guide \"Again.\"\n"
+    );
+    has_note(&c, "`showcase` is not a Ren'Py statement");
+    has_note(&c, "(3 times; this is the first)");
+}
+
+#[test]
+fn speakers_without_a_define_get_one() {
+    let mut c = Converter::default();
+    let script = "define base = Character(_(\"Robin\"), color=\"#fff\")\ndefine echo = Character(kind=base, what_italic=True)\ndefine menu = custom_menu\ndefine fancy = Character(\"Fancy\", what_outlines=[(1, \"#000\", 0, 0)], callback=beep(1))\n\nlabel start:\n    echo \"Hi.\"\n    fancy \"Hello.\"\n    $ guide = base\n    guide \"Who am I?\"\n";
+    c.prescan(script);
+    let out = c.convert("t.rpy", script);
+    assert!(out.contains("define echo = Character(base.name, { kind = base, what_italic = true })"), "{out}");
+    assert!(out.contains("# Ren'Py: define menu = custom_menu"), "{out}");
+    let speakers = c.speakers_file().unwrap();
+    assert!(speakers.contains("define fancy = Character(\"Fancy\")"), "{speakers}");
+    assert!(speakers.contains("define guide = Character(\"guide\")"), "{speakers}");
+    has_note(&c, "`menu` is a Kulisa statement keyword");
+    has_note(&c, "speaker `guide` has no `define`");
+    let program = kulisa_story::compile(&[("t.kulisa", &out), ("speakers.kulisa", &speakers)]);
+    assert!(program.is_ok(), "{}", program.err().unwrap());
+}
+
+#[test]
+fn init_python_constants_become_defines() {
+    let mut c = Converter::default();
+    let script = "default shelf = { HOME: 1 }\ninit python:\n    HOME = 'home'\n    guide = Character('Guide')\n    def helper():\n        pass\n    if HOME:\n        AWAY = 'away'\ninit python hide:\n    secret = 1\n";
+    c.prescan(script);
+    let out = c.convert("t.rpy", script);
+    assert!(
+        out.contains("\ndefine HOME = \"home\"\ndefine guide = Character(\"Guide\")\n#    def helper():"),
+        "{out}"
+    );
+    assert!(out.contains("#        AWAY = 'away'"), "{out}");
+    assert!(out.contains("#    secret = 1"), "{out}");
+    assert!(out.contains("default shelf = { [HOME] = 1 }"), "{out}");
+    has_note(&c, "2 assignments became `define`s; the other 4 lines are Python");
+}
+
+#[test]
+fn bindings_that_need_left_out_names_are_left_out() {
+    let mut stories = vec![
+        ("story/a.kulisa".to_string(), "default today = calendar.day\ndefine first = today.first\ndefine fine = missing\ndefine keyed = { [SLOT] = 1 }\ndefine ok = string.upper(\"x\")\n".to_string()),
+        ("story/b.kulisa".to_string(), "# Ren'Py: default calendar = Calendar()\n".to_string()),
+    ];
+    let mut notes = Vec::new();
+    drop_unresolved(&mut stories, &mut notes);
+    assert_eq!(
+        stories[0].1,
+        "# Ren'Py: default today = calendar.day\n# Ren'Py: define first = today.first\ndefine fine = missing\n# Ren'Py: define keyed = { [SLOT] = 1 }\ndefine ok = string.upper(\"x\")\n"
+    );
+    assert_eq!(notes.len(), 3, "{notes:?}");
+}
+
+#[test]
+fn audio_parts_formats_and_animation_blocks() {
+    let mut c =
+        Converter::new(["audio/ring.wav", "audio/theme.opus"].map(String::from).into_iter().collect());
+    let script = "define flash = Fade(0.1, 0.0, 0.5, color=\"#fff\")
+";
+    c.prescan(script);
+    let out = c.convert(
+        "t.rpy",
+        "define flash = Fade(0.1, 0.0, 0.5, color=\"#fff\")\nlabel start:\n    play sound \"<from 1 to 2.5>audio/ring.wav\"\n    play music theme\n    show hero happy:\n        xalign 0.2\n    with flash\n    $ award(name=\"First\", points=2)\n    \"[quiz.end] and [bad thing?]\"\n",
+    );
+    assert!(out.contains("play sound \"audio/ring.wav\""), "{out}");
+    assert!(out.contains("play music \"audio/theme.opus\""), "{out}");
+    assert!(out.contains("    show hero happy\n    with fade\n"), "{out}");
+    assert!(out.contains("# Ren'Py: $ award(name=\"First\", points=2)"), "{out}");
+    assert!(out.contains("\"[quiz[\\\"end\\\"]] and [[bad thing?]\""), "{out}");
+    has_note(&c, "partial playback `<from 1 to 2.5>` was dropped");
+    has_note(&c, "`.opus` audio does not play in Kulisa");
+    has_note(&c, "animation (ATL) blocks were dropped");
+    has_note(&c, "`award(...)` calls Python code");
+    has_note(&c, "transition `flash` (the game's `Fade`) became `fade`");
+    has_note(&c, "`[bad thing?]` in the text");
+}
+
+#[test]
+fn styles_are_one_note() {
+    let mut c = Converter::default();
+    c.convert("gui.rpy", "style a:\n    size 1\nstyle b is a\nstyle c:\n    size 2\n");
+    assert_eq!(
+        notes(&c),
+        [
+            "1: styles were left out: Kulisa templates style their screens in Luau (3 times; this is the first)"
+        ]
+    );
+}
+
+#[test]
+fn keywords_match_the_story_language() {
+    assert_eq!(KULISA_KEYWORDS, kulisa_story::ast::KEYWORDS);
+}

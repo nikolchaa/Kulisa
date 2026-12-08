@@ -49,6 +49,8 @@ impl Line {
 
 /// Splits source into logical lines (brackets and triple-quoted strings span lines).
 fn logical_lines(src: &str) -> Vec<Line> {
+    // Editors on Windows often save a byte order mark; it is not part of the first line.
+    let src = src.strip_prefix('\u{feff}').unwrap_or(src);
     let mut out = Vec::new();
     let mut buf = String::new();
     let (mut start, mut indent) = (0, 0);
@@ -151,6 +153,10 @@ fn logical_lines(src: &str) -> Vec<Line> {
 /// The end of the block that line `i` opens: the following lines indented further (comments
 /// count as part of it).
 fn block_end(lines: &[Line], i: usize, end: usize) -> usize {
+    // A comment opens nothing, whatever its indentation.
+    if lines[i].is_comment() {
+        return i + 1;
+    }
     let mut j = i + 1;
     while j < end && (lines[j].indent > lines[i].indent || lines[j].is_comment()) {
         j += 1;
@@ -182,7 +188,7 @@ fn words_until<'a>(s: &'a str, stops: &[&str]) -> (Vec<&'a str>, Vec<&'a str>) {
 
 /// Ren'Py's transitions as the ones Kulisa templates ship (fade, dissolve, wipes): the
 /// transition to use (none for `None` and screen shakes) and a note when it changed.
-fn transition(src: &str) -> (Option<String>, Option<String>) {
+fn transition(src: &str, defs: &BTreeMap<String, (String, String)>) -> (Option<String>, Option<String>) {
     let src = src.trim();
     let name = src.split('(').next().unwrap_or("").trim();
     match name {
@@ -210,10 +216,30 @@ fn transition(src: &str) -> (Option<String>, Option<String>) {
         {
             (Some("dissolve".into()), Some(format!("transition `{name}` became `dissolve`")))
         }
+        // The game's own: `define flash = Fade(0.1, 0, 0.5)`.
+        n if defs.contains_key(n) => {
+            let (to, from) = &defs[n];
+            (Some(to.clone()), Some(format!("transition `{n}` (the game's `{from}`) became `{to}`")))
+        }
         n if is_ident(n) => (Some(n.into()), None),
         _ => (None, Some(format!("transition `{src}` was dropped"))),
     }
 }
+
+/// Ren'Py's transition classes, for transitions games define (`define flash = Fade(...)`).
+const TRANSITION_CLASSES: &[&str] = &[
+    "Fade",
+    "Dissolve",
+    "ImageDissolve",
+    "AlphaDissolve",
+    "MultipleTransition",
+    "ComposeTransition",
+    "MoveTransition",
+    "Pixellate",
+    "CropMove",
+    "PushMove",
+    "Swing",
+];
 
 /// Ren'Py statement keywords: a line starting with one is never a say line.
 const STATEMENTS: &[&str] = &[
@@ -221,6 +247,40 @@ const STATEMENTS: &[&str] = &[
     "hide", "with", "play", "queue", "stop", "voice", "pause", "window", "nvl", "define", "default", "image",
     "python", "init",
 ];
+
+/// The story language's keywords, which cannot name anything (kept in step with
+/// `kulisa_story::ast::KEYWORDS` by a test; this crate has no engine dependencies).
+const KULISA_KEYWORDS: &[&str] = &[
+    "label",
+    "define",
+    "default",
+    "jump",
+    "call",
+    "return",
+    "menu",
+    "if",
+    "elif",
+    "else",
+    "scene",
+    "show",
+    "hide",
+    "with",
+    "play",
+    "stop",
+    "pause",
+    "lua",
+    "pass",
+    "animate",
+    "transform",
+    "movie",
+];
+
+fn custom_note(kw: &str) -> String {
+    format!(
+        "`{kw}` is not a Ren'Py statement (the game defines it in Python); the script inside its blocks \
+         was converted as if the line were not there"
+    )
+}
 
 /// Ren'Py's positions as classic-vn's (left, center, right).
 fn position(at: &str) -> Option<&'static str> {
@@ -250,6 +310,23 @@ pub struct Converter {
     nameless: BTreeSet<String>,
     /// Speakers given as strings (`"Sylvie" "Hi"`): display name -> generated character.
     speakers: BTreeMap<String, String>,
+    /// Characters' display names (`define e = Character("Eileen")`), with `kind=` followed.
+    char_names: BTreeMap<String, String>,
+    char_kinds: BTreeMap<String, String>,
+    /// Names the story defines (`define`) and keeps as variables (`default`).
+    defined: BTreeSet<String>,
+    defaulted: BTreeSet<String>,
+    /// Every name a `define` or `default` of the game binds (from the prescan).
+    bound: BTreeSet<String>,
+    /// Transitions the game defines: name -> (the template's transition, Ren'Py's class).
+    game_transitions: BTreeMap<String, (String, String)>,
+    /// Speakers the say lines use: name -> (file, line) of the first use.
+    used_speakers: BTreeMap<String, (String, usize)>,
+    /// Notes that repeat in one file, given once with a count: message -> (first line, count).
+    tallies: BTreeMap<String, (usize, usize)>,
+    /// The indentation of the current label's statements: labels and named menus found there
+    /// become labels of their own.
+    label_body: Option<usize>,
     file: String,
     out: Vec<String>,
     hoisted: Vec<String>,
@@ -263,6 +340,21 @@ impl Converter {
 
     fn note(&mut self, line: usize, message: impl Into<String>) {
         self.notes.push(Note { file: self.file.clone(), line, message: message.into() });
+    }
+
+    /// A note that may repeat many times in a file (every style of a generated `screens.rpy`):
+    /// reported once, with the count and the first line.
+    fn tally(&mut self, line: usize, message: impl Into<String>) {
+        let e = self.tallies.entry(message.into()).or_insert((line, 0));
+        e.1 += 1;
+    }
+
+    fn flush_tallies(&mut self) {
+        for (message, (line, count)) in std::mem::take(&mut self.tallies) {
+            let message =
+                if count > 1 { format!("{message} ({count} times; this is the first)") } else { message };
+            self.note(line, message);
+        }
     }
 
     fn push(&mut self, indent: usize, text: impl AsRef<str>) {
@@ -280,6 +372,12 @@ impl Converter {
     pub fn prescan(&mut self, src: &str) {
         for line in logical_lines(src) {
             let t = line.text.as_str();
+            if let Some(rest) = t.strip_prefix("define ").or_else(|| t.strip_prefix("default ")) {
+                let rest = rest.trim_start_matches(|c: char| c == '-' || c.is_ascii_digit()).trim();
+                if let Some((name, _)) = rest.split_once('=') {
+                    self.bound.insert(name.trim().to_string());
+                }
+            }
             if let Some(rest) = t.strip_prefix("define ") {
                 let rest = rest.trim_start_matches(|c: char| c == '-' || c.is_ascii_digit()).trim();
                 let Some((name, value)) = rest.split_once('=') else { continue };
@@ -293,6 +391,13 @@ impl Converter {
                     "config.name" => self.info.title = string(),
                     "config.version" => self.info.version = string(),
                     "config.window_icon" => self.info.icon = string(),
+                    n if is_ident(n)
+                        && TRANSITION_CLASSES.iter().any(|c| value.starts_with(&format!("{c}("))) =>
+                    {
+                        let class = value.split('(').next().unwrap_or("").to_string();
+                        let to = if class == "Fade" { "fade" } else { "dissolve" };
+                        self.game_transitions.insert(n.to_string(), (to.to_string(), class));
+                    }
                     n if n.starts_with("audio.") => {
                         if let Some(file) = string() {
                             self.audio_names.insert(n["audio.".len()..].to_string(), file);
@@ -304,12 +409,31 @@ impl Converter {
                         if toks.get(2) == Some(&expr::Tok::Ident("None".into())) {
                             self.nameless.insert(n.to_string());
                         }
+                        // The name: `Character("Eileen")` or `Character(_("Eileen"))`.
+                        let name = match &toks[..toks.len().min(6)] {
+                            [_, _, expr::Tok::Str(s), ..] => Some(s.clone()),
+                            [_, _, expr::Tok::Ident(u), expr::Tok::Open('('), expr::Tok::Str(s), ..]
+                                if u == "_" =>
+                            {
+                                Some(s.clone())
+                            }
+                            _ => None,
+                        };
+                        if let Some(name) = name {
+                            self.char_names.insert(n.to_string(), name);
+                        }
                         for w in toks.windows(3) {
                             if let [expr::Tok::Ident(k), expr::Tok::Op(eq), expr::Tok::Str(img)] = w
                                 && k == "image"
                                 && eq == "="
                             {
                                 self.char_images.insert(n.to_string(), img.clone());
+                            }
+                            if let [expr::Tok::Ident(k), expr::Tok::Op(eq), expr::Tok::Ident(kind)] = w
+                                && k == "kind"
+                                && eq == "="
+                            {
+                                self.char_kinds.insert(n.to_string(), kind.clone());
                             }
                         }
                     }
@@ -331,7 +455,9 @@ impl Converter {
         self.out.clear();
         self.hoisted.clear();
         let lines = logical_lines(src);
+        self.label_body = None;
         self.root(&lines, 0, lines.len(), 0);
+        self.flush_tallies();
         let mut out = std::mem::take(&mut self.hoisted);
         if !out.is_empty() {
             out.push(String::new());
@@ -342,24 +468,102 @@ impl Converter {
         text
     }
 
-    /// The characters for speakers named with strings, if any (a story file of their own).
-    pub fn speakers_file(&self) -> Option<String> {
-        if self.speakers.is_empty() {
-            return None;
+    /// A character's display name, following `kind=` to the character it copies.
+    fn display_name(&self, who: &str) -> Option<String> {
+        let mut who = who.to_string();
+        for _ in 0..8 {
+            if let Some(n) = self.char_names.get(&who) {
+                return Some(n.clone());
+            }
+            who = self.char_kinds.get(&who)?.clone();
         }
-        let mut out = String::from("# Speakers the Ren'Py script named with strings.\n");
-        for (name, id) in &self.speakers {
-            out.push_str(&format!("define {id} = Character({})\n", quote(name)));
+        None
+    }
+
+    /// The characters the story needs that no converted `define` gives (if any; a story file
+    /// of their own): speakers named with strings, and speakers whose `define` could not be
+    /// converted or that the game sets in Python.
+    pub fn speakers_file(&mut self) -> Option<String> {
+        let mut out = String::new();
+        if !self.speakers.is_empty() {
+            out.push_str("# Speakers the Ren'Py script named with strings.\n");
+            for (name, id) in &self.speakers {
+                out.push_str(&format!("define {id} = Character({})\n", quote(name)));
+            }
         }
-        Some(out)
+        let missing: Vec<(String, (String, usize))> = self
+            .used_speakers
+            .iter()
+            .filter(|(w, _)| !self.defined.contains(*w))
+            .map(|(w, at)| (w.clone(), at.clone()))
+            .collect();
+        let mut header = false;
+        for (who, (file, line)) in missing {
+            self.file = file;
+            if self.defaulted.contains(&who) {
+                self.note(
+                    line,
+                    format!(
+                        "speaker `{who}` is a variable; Kulisa speakers are `define`d characters, so pick one per line"
+                    ),
+                );
+                continue;
+            }
+            let name = self.display_name(&who);
+            let shown = name.clone().unwrap_or_else(|| who.clone());
+            self.note(
+                line,
+                format!(
+                    "speaker `{who}` has no `define` the import could convert (it may be set in Python); \
+                     it became `Character({})` in story/speakers.kulisa",
+                    quote(&shown)
+                ),
+            );
+            if !header {
+                out.push_str("# Speakers the import could not find a `define` for: check their names.\n");
+                header = true;
+            }
+            out.push_str(&format!("define {who} = Character({})\n", quote(&shown)));
+        }
+        (!out.is_empty()).then_some(out)
     }
 
     fn root(&mut self, lines: &[Line], start: usize, end: usize, indent: usize) {
+        // Ren'Py runs on from the end of a label into the next one; a Kulisa label returns.
+        // A label that ends without a `jump` or `return` gets a `jump` to the next label.
+        let mut open: Option<usize> = None;
         let mut i = start;
         while i < end {
             let next = block_end(lines, i, end);
+            let label = match first_word(&lines[i].text) {
+                ("label", rest) => Some(rest.split(['(', ':', ' ']).next().unwrap_or("").trim().to_string()),
+                _ => None,
+            }
+            .filter(|name| is_ident(name));
+            if let (Some(name), Some(at)) = (&label, open.take()) {
+                self.out.insert(at, format!("{}jump {name}", " ".repeat(indent + 4)));
+            }
             self.root_statement(lines, i, next, indent);
+            if label.is_some() && self.ends_open(indent + 4) {
+                open = Some(self.out.len());
+            }
             i = next;
+        }
+    }
+
+    /// Whether the label just converted can run off its end (its last statement at `indent`
+    /// is not a `jump` or `return`).
+    fn ends_open(&self, indent: usize) -> bool {
+        let last = self.out.iter().rev().find(|l| {
+            let t = l.trim_start();
+            !t.is_empty() && !t.starts_with('#') && l.len() - t.len() <= indent
+        });
+        match last {
+            Some(l) if l.len() - l.trim_start().len() == indent => {
+                let t = l.trim();
+                !(t == "return" || t.starts_with("jump "))
+            }
+            _ => true,
         }
     }
 
@@ -386,9 +590,11 @@ impl Converter {
                 }
                 self.push(indent, format!("label {name}:"));
                 self.last_speaker = None;
+                self.label_body = Some(indent + 4);
                 if !self.body(lines, i + 1, next, indent + 4) {
                     self.push(indent + 4, "pass");
                 }
+                self.label_body = None;
             }
             "define" | "default" => {
                 let stmt = self.binding(kw, rest, line);
@@ -399,14 +605,18 @@ impl Converter {
             "image" => self.image(lines, i, next, rest),
             "init" => {
                 if t.contains("python") {
-                    self.python_comment(lines, i, next, indent, "Python code is not converted");
+                    self.init_python(lines, i, next, indent);
                 } else if t.ends_with(':') {
                     // `init:` only orders definitions; its contents are ordinary statements.
                     self.root(lines, i + 1, next, indent);
                 }
             }
             "python" => self.python_comment(lines, i, next, indent, "Python code is not converted"),
-            "screen" | "transform" | "style" | "layeredimage" | "translate" | "testcase" => {
+            // Styles come by the hundred in Ren'Py's generated files: one note says it all.
+            "style" => {
+                self.tally(line.no, "styles were left out: Kulisa templates style their screens in Luau")
+            }
+            "screen" | "transform" | "layeredimage" | "translate" | "testcase" => {
                 let what = rest.split([':', '(', ' ']).next().unwrap_or("");
                 self.note(
                     line.no,
@@ -415,8 +625,25 @@ impl Converter {
                     ),
                 );
             }
+            _ if self.custom_block(lines, i, next) => {
+                self.tally(line.no, custom_note(kw));
+                self.root(lines, i + 1, next, indent);
+            }
             _ => self.comment_out(indent, line, "not converted at the top level"),
         }
+    }
+
+    /// A statement the game defines itself (a creator-defined statement, like the Ren'Py
+    /// tutorial's `example:`) that opens a block: the block is converted as ordinary script.
+    fn custom_block(&self, lines: &[Line], i: usize, next: usize) -> bool {
+        let t = lines[i].text.as_str();
+        let (kw, rest) = first_word(t);
+        next > i + 1
+            && t.ends_with(':')
+            && is_ident(kw)
+            && !rest.starts_with(['"', '\'', '=', '('])
+            && !STATEMENTS.contains(&kw)
+            && !["for", "try", "def", "class", "with", "screen", "transform", "style"].contains(&kw)
     }
 
     /// `define`/`default` lines; Ren'Py's own settings (`config.`, `gui.`, ...) are skipped.
@@ -440,8 +667,33 @@ impl Converter {
             self.comment_out(0, line, "not converted");
             return None;
         }
-        match expr::expr(value) {
-            Ok(v) => Some(format!("{kw} {name} = {v}")),
+        if KULISA_KEYWORDS.contains(&name) {
+            self.note(
+                line.no,
+                format!("`{kw} {name}` was left out: `{name}` is a Kulisa statement keyword (in Ren'Py it changes how `{name}` works)"),
+            );
+            return Some(format!("# Ren'Py: {}", line.text));
+        }
+        if kw == "default" {
+            self.defaulted.insert(name.to_string());
+        }
+        // `Character(kind=e)` copies another character, name included.
+        let value = match self.char_kinds.get(name).filter(|_| !self.char_names.contains_key(name)) {
+            Some(kind)
+                if value.starts_with("Character(")
+                    && value["Character(".len()..].trim_start().starts_with("kind") =>
+            {
+                format!("Character({kind}.name, {}", &value["Character(".len()..])
+            }
+            _ => value.to_string(),
+        };
+        match expr::expr(&value) {
+            Ok(v) => {
+                if kw == "define" {
+                    self.defined.insert(name.to_string());
+                }
+                Some(format!("{kw} {name} = {v}"))
+            }
             Err(e) => {
                 self.note(line.no, format!("`{kw} {name}`: {e}; it is left as a comment"));
                 Some(format!("# Ren'Py: {}", line.text))
@@ -470,6 +722,61 @@ impl Converter {
             }
             _ => self.note(line.no, format!("image `{name}` is not a plain file and was left out")),
         }
+    }
+
+    /// An `init python:` block: its top-level assignments of plain names (`WORK = "work"`,
+    /// `guide = eileen`) are the game's constants and become `define`s; everything else stays
+    /// as comments. `hide` blocks and other stores keep their names to themselves.
+    fn init_python(&mut self, lines: &[Line], i: usize, next: usize, indent: usize) {
+        let header = &lines[i].text;
+        let shared = !header.contains(" hide") && !header.contains(" in ") && !header.contains("early");
+        let base = lines[i + 1..next].iter().find(|l| !l.is_comment()).map_or(0, |l| l.indent);
+        let mut defines = 0;
+        let mut rest = 0;
+        self.push(indent, format!("# Ren'Py: {header}"));
+        for l in &lines[i + 1..next] {
+            if shared
+                && !l.is_comment()
+                && l.indent == base
+                && let Some(def) = self.python_constant(&l.text)
+            {
+                self.push(indent, def);
+                defines += 1;
+                continue;
+            }
+            if !l.is_comment() {
+                rest += 1;
+            }
+            let extra = l.indent.saturating_sub(lines[i].indent);
+            self.push(indent, format!("#{}{}", " ".repeat(extra), l.text.replace('\n', " ")));
+        }
+        if defines == 0 {
+            self.note(
+                lines[i].no,
+                format!("Python code is not converted: `{header}` ({} lines)", next - i - 1),
+            );
+        } else if rest > 0 {
+            self.note(
+                lines[i].no,
+                format!("`{header}`: {defines} assignments became `define`s; the other {rest} lines are Python, left as comments"),
+            );
+        }
+    }
+
+    /// `NAME = value` in an `init python:` block as a `define`, if it converts and nothing
+    /// else binds the name.
+    fn python_constant(&mut self, line: &str) -> Option<String> {
+        let luau = expr::statement(line).ok()?;
+        let (name, value) = luau.split_once(" = ")?;
+        if !is_ident(name)
+            || KULISA_KEYWORDS.contains(&name)
+            || self.bound.contains(name)
+            || self.defined.contains(name)
+        {
+            return None;
+        }
+        self.defined.insert(name.to_string());
+        Some(format!("define {name} = {value}"))
     }
 
     /// Keeps a Python block as comments.
@@ -510,6 +817,12 @@ impl Converter {
             match kw {
                 "label" => {
                     let name = rest.split(['(', ':', ' ']).next().unwrap_or("");
+                    if self.split_label(name, rest.contains('('), line, indent) {
+                        if !self.body(lines, i + 1, next, indent) {
+                            self.push(indent, "pass");
+                        }
+                        return true;
+                    }
                     self.note(
                         line.no,
                         format!(
@@ -560,9 +873,19 @@ impl Converter {
                     self.python_comment(lines, i, next, indent, "`while` loops are not converted");
                     return false;
                 }
-                "scene" | "show" | "hide" => return self.stage(kw, rest, line, indent),
+                "scene" | "show" | "hide" => {
+                    // `show eileen:` with an ATL block: the image shows, the animation is dropped.
+                    let rest = match rest.strip_suffix(':') {
+                        Some(r) => {
+                            self.tally(line.no, format!("`{kw} ...:` animation (ATL) blocks were dropped"));
+                            r.trim_end()
+                        }
+                        None => rest,
+                    };
+                    return self.stage(kw, rest, line, indent);
+                }
                 "with" => {
-                    let (tr, note) = transition(rest);
+                    let (tr, note) = transition(rest, &self.game_transitions);
                     if let Some(n) = note {
                         self.note(line.no, n);
                     }
@@ -601,6 +924,10 @@ impl Converter {
                 "python" | "init" => {
                     return self.python_block(lines, i, next, indent);
                 }
+                _ if self.custom_block(lines, i, next) => {
+                    self.tally(line.no, custom_note(kw));
+                    return self.body(lines, i + 1, next, indent);
+                }
                 _ => {}
             }
             if let Some(code) = t.strip_prefix('$') {
@@ -608,6 +935,24 @@ impl Converter {
             }
         }
         self.say(line, indent)
+    }
+
+    /// A label inside a label (or a named menu, which is a label too) at the label's own level
+    /// becomes a label of its own: the story falls into it as Ren'Py's does, and the statements
+    /// after it follow it, which is what they do in Ren'Py. Returns false where that cannot be
+    /// done (deeper in a block, or an unusual name).
+    fn split_label(&mut self, name: &str, args: bool, line: &Line, indent: usize) -> bool {
+        if self.label_body != Some(indent) || !is_ident(name) {
+            return false;
+        }
+        if args {
+            self.note(line.no, format!("label `{name}`: parameters were dropped"));
+        }
+        self.push(indent, format!("jump {name}"));
+        self.out.push(String::new());
+        self.push(indent - 4, format!("label {name}:"));
+        self.last_speaker = None;
+        true
     }
 
     fn jump(&mut self, kw: &str, rest: &str, line: &Line, indent: usize) -> bool {
@@ -632,10 +977,18 @@ impl Converter {
     fn menu(&mut self, lines: &[Line], i: usize, next: usize, indent: usize) -> bool {
         let line = &lines[i];
         let header = line.text.trim_end_matches(':').trim();
-        if header != "menu" {
-            self.note(line.no, format!("`{header}`: the menu's name and arguments were dropped"));
-        }
         let mark = self.out.len();
+        if header != "menu" {
+            // `menu name:` is also a label, so choices can jump back to it.
+            let rest = header["menu".len()..].trim();
+            let name = rest.split('(').next().unwrap_or("").trim();
+            let args = rest.contains('(');
+            if !self.split_label(name, false, line, indent) {
+                self.note(line.no, format!("`{header}`: the menu's name and arguments were dropped"));
+            } else if args {
+                self.note(line.no, format!("`{header}`: the menu's arguments were dropped"));
+            }
+        }
         self.push(indent, "menu:");
         let mut choices = 0;
         let mut j = i + 1;
@@ -725,7 +1078,7 @@ impl Converter {
                     }
                 }
                 "with" => {
-                    let (t, note) = transition(&value);
+                    let (t, note) = transition(&value, &self.game_transitions);
                     if let Some(n) = note {
                         self.note(line.no, n);
                     }
@@ -764,6 +1117,13 @@ impl Converter {
     /// The game path of an audio file named in a script: as written, under `audio/`, or a
     /// Ren'Py audio name (`define audio.x = "..."` or a file in `audio/`).
     fn audio_path(&mut self, name: &str, line: usize) -> Option<String> {
+        // `<from 1 to 2.0>file.ogg` plays part of a file: the whole file plays here.
+        if let Some(rest) = name.strip_prefix('<')
+            && let Some((spec, file)) = rest.split_once('>')
+        {
+            self.tally(line, format!("partial playback `<{spec}>` was dropped (the whole file plays)"));
+            return self.audio_path(file.trim(), line);
+        }
         if let Some(file) = self.audio_names.get(name).cloned() {
             return self.audio_path(&file, line);
         }
@@ -836,6 +1196,16 @@ impl Converter {
             self.push(indent, format!("# Ren'Py: {}", line.text));
             return false;
         };
+        let ext = path.rsplit_once('.').map_or(String::new(), |(_, e)| e.to_ascii_lowercase());
+        if !["ogg", "mp3", "wav", "flac"].contains(&ext.as_str()) {
+            self.tally(
+                line.no,
+                format!(
+                    "`.{ext}` audio does not play in Kulisa (Ogg Vorbis, MP3, WAV and FLAC do); convert it, \
+                     for example `ffmpeg -i music.{ext} -c:a libvorbis music.ogg`, and change the `play` lines"
+                ),
+            );
+        }
         let mut s = format!("play {channel} {}", quote(&path));
         let mut words = after.split_whitespace();
         while let Some(w) = words.next() {
@@ -998,7 +1368,7 @@ impl Converter {
                 self.speakers.entry(name).or_insert(id).clone().into()
             }
             (None, None) => None,
-            (None, Some("narrator" | "centered")) => None,
+            (None, Some("narrator" | "centered" | "vcentered" | "nvl_narrator")) => None,
             (None, Some(w)) if self.nameless.contains(w) => None,
             (None, Some("extend")) => {
                 self.note(line.no, "`extend` became a new line by the same speaker");
@@ -1011,6 +1381,7 @@ impl Converter {
                     let tag = self.char_images.get(w).cloned().unwrap_or_else(|| w.to_string());
                     self.push(indent, format!("show {tag} {}", attributes.join(" ")));
                 }
+                self.used_speakers.entry(w.to_string()).or_insert_with(|| (self.file.clone(), line.no));
                 Some(w.to_string())
             }
             (None, Some(w)) => {
@@ -1026,6 +1397,98 @@ impl Converter {
             None => self.push(indent, quote(&body)),
         }
         true
+    }
+}
+
+/// Names a converted `define` or `default` may use without the story defining them.
+const LUAU_GLOBALS: &[&str] = &[
+    "math",
+    "string",
+    "table",
+    "os",
+    "utf8",
+    "bit32",
+    "buffer",
+    "coroutine",
+    "tostring",
+    "tonumber",
+    "type",
+    "typeof",
+    "pairs",
+    "ipairs",
+    "select",
+    "print",
+    "error",
+    "assert",
+    "pcall",
+    "Character",
+    "kulisa",
+];
+
+/// The names `value` (Luau) reads a field of, indexes or calls: those fail at startup when
+/// nothing defines them, where a plain unknown name is only nil.
+fn names_dereferenced(value: &str) -> Vec<String> {
+    let Ok(toks) = expr::tokenize(value) else { return Vec::new() };
+    let mut out = Vec::new();
+    for (k, t) in toks.iter().enumerate() {
+        let expr::Tok::Ident(name) = t else { continue };
+        let after_dot = k > 0 && toks[k - 1] == expr::Tok::Op(".".into());
+        let accessed = matches!(toks.get(k + 1), Some(expr::Tok::Op(d)) if d == ".")
+            || matches!(toks.get(k + 1), Some(expr::Tok::Open('[' | '(')))
+            // A table key: `{ [WORK] = 1 }` fails when WORK is nil.
+            || (k > 0
+                && toks[k - 1] == expr::Tok::Open('[')
+                && toks.get(k + 1) == Some(&expr::Tok::Close(']'))
+                && matches!(toks.get(k + 2), Some(expr::Tok::Op(e)) if e == "="));
+        if !after_dot && accessed && !["and", "or", "not"].contains(&name.as_str()) {
+            out.push(name.clone());
+        }
+    }
+    out
+}
+
+/// Comments out `define`/`default` lines that read from names the import left out (a
+/// `default calendar = Calendar()` that stayed a comment takes `default today = calendar.day`
+/// with it), so the game still starts.
+fn drop_unresolved(stories: &mut [(String, String)], notes: &mut Vec<Note>) {
+    let binding = |l: &str| -> Option<(String, String)> {
+        let rest = l.strip_prefix("define ").or_else(|| l.strip_prefix("default "))?;
+        let (name, value) = rest.split_once('=')?;
+        Some((name.trim().to_string(), value.trim().to_string()))
+    };
+    let mut known: BTreeSet<String> =
+        stories.iter().flat_map(|(_, s)| s.lines().filter_map(|l| binding(l).map(|b| b.0))).collect();
+    loop {
+        let mut changed = false;
+        for (path, src) in stories.iter_mut() {
+            let mut lines: Vec<String> = src.lines().map(str::to_string).collect();
+            for (n, l) in lines.iter_mut().enumerate() {
+                let Some((name, value)) = binding(l) else { continue };
+                let missing = names_dereferenced(&value)
+                    .into_iter()
+                    .find(|r| !known.contains(r) && !LUAU_GLOBALS.contains(&r.as_str()));
+                if let Some(m) = missing {
+                    notes.push(Note {
+                        file: path.clone(),
+                        line: n + 1,
+                        message: format!(
+                            "`{name}` uses `{m}`, which the import left out, so it is left out too"
+                        ),
+                    });
+                    *l = format!("# Ren'Py: {l}");
+                    known.remove(&name);
+                    changed = true;
+                }
+            }
+            if changed {
+                let mut text = lines.join("\n");
+                text.push('\n');
+                *src = text;
+            }
+        }
+        if !changed {
+            break;
+        }
     }
 }
 
@@ -1094,6 +1557,7 @@ pub fn import(project: &Path) -> Result<Import, String> {
     if let Some(s) = conv.speakers_file() {
         out.stories.push(("story/speakers.kulisa".into(), s));
     }
+    drop_unresolved(&mut out.stories, &mut conv.notes);
 
     // Images: every file under images/ is named after its file name (folders ignored,
     // lowercase), as Ren'Py does; `image` statements name the others.

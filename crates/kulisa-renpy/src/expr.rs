@@ -189,6 +189,11 @@ fn is_ident(s: &str) -> bool {
         && s.chars().all(|c| c.is_alphanumeric() || c == '_')
 }
 
+/// Luau's reserved words that are ordinary names in Python (`and`, `or`, `not`, `if`, ... are
+/// keywords in both and handled where they appear).
+const LUAU_KEYWORDS: &[&str] =
+    &["break", "do", "elseif", "end", "false", "function", "local", "nil", "repeat", "then", "true", "until"];
+
 const UNARY_MINUS_TOKEN: &str = "-\u{1}";
 const UNARY_MINUS: &str = "-\u{1} ";
 
@@ -238,13 +243,20 @@ pub(crate) fn expr_toks(toks: &[Tok]) -> Result<String> {
                     return Err(format!("`{name}` expressions are not converted"));
                 }
                 _ => {
-                    // A dotted name: a.b.c.
+                    if LUAU_KEYWORDS.contains(&name.as_str()) {
+                        return Err(format!("`{name}` is a Luau keyword and cannot name a variable"));
+                    }
+                    // A dotted name: a.b.c (a field named like a Luau keyword is a["end"]).
                     let mut path = name.clone();
                     let mut j = i + 1;
                     while let (Some(Tok::Op(dot)), Some(Tok::Ident(part))) = (toks.get(j), toks.get(j + 1))
                         && dot == "."
                     {
-                        path = format!("{path}.{part}");
+                        path = if LUAU_KEYWORDS.contains(&part.as_str()) {
+                            format!("{path}[\"{part}\"]")
+                        } else {
+                            format!("{path}.{part}")
+                        };
                         j += 2;
                     }
                     let path = path.strip_prefix("store.").map(str::to_string).unwrap_or(path);
@@ -349,10 +361,12 @@ fn call_expr(name: &str, args: &[Tok]) -> Result<String> {
         }
     }
     match name {
-        // Translation marker: the text itself.
-        "_" | "__" if positional.len() == 1 && keywords.is_empty() => return Ok(positional.remove(0)),
+        // Translation markers: the text itself.
+        "_" | "__" | "_p" if positional.len() == 1 && keywords.is_empty() => return Ok(positional.remove(0)),
         "len" if positional.len() == 1 => return Ok(format!("#{}", positional[0])),
         "renpy.random.random" if positional.is_empty() => return Ok("math.random()".into()),
+        // Empty containers are tables.
+        "list" | "dict" | "set" if positional.is_empty() && keywords.is_empty() => return Ok("{}".into()),
         _ => {}
     }
     let func = match builtin(name) {
@@ -364,9 +378,19 @@ fn call_expr(name: &str, args: &[Tok]) -> Result<String> {
         None if name.contains('.') => {
             return Err(format!("`{name}(...)` (a Python method or module call) is not converted"));
         }
-        None => name.to_string(),
+        // The game's own Python functions and classes (and Ren'Py's, like `Fade`) do not
+        // exist in Luau: calling them would stop the game.
+        None => {
+            return Err(format!(
+                "`{name}(...)` calls Python code (the game's or Ren'Py's), which is not converted"
+            ));
+        }
     };
-    if func == "Character" && positional.first().is_some_and(|p| p == "nil") {
+    // Kulisa's Character takes the name first: Ren'Py's `None` or no name at all is "".
+    if func == "Character" && positional.first().is_none_or(|p| p == "nil") {
+        if positional.is_empty() {
+            positional.push(String::new());
+        }
         positional[0] = "\"\"".into();
     }
     if !keywords.is_empty() {
@@ -390,10 +414,17 @@ pub(crate) fn statement(src: &str) -> Result<String> {
     if toks == [Tok::Ident("pass".into())] {
         return Ok(String::new());
     }
-    // `target = value` or `target op= value`, with a plain (dotted) name as the target.
-    let assign = toks
-        .iter()
-        .position(|t| matches!(t, Tok::Op(op) if ["=", "+=", "-=", "*=", "/=", "%="].contains(&op.as_str())));
+    // `target = value` or `target op= value`, with a plain (dotted) name as the target. An `=`
+    // inside brackets is a keyword argument (`f(a=1)`), not an assignment.
+    let mut depth = 0;
+    let assign = toks.iter().position(|t| {
+        match t {
+            Tok::Open(_) => depth += 1,
+            Tok::Close(_) => depth -= 1,
+            _ => {}
+        }
+        depth == 0 && matches!(t, Tok::Op(op) if ["=", "+=", "-=", "*=", "/=", "%="].contains(&op.as_str()))
+    });
     if let Some(at) = assign {
         let target = &toks[..at];
         let simple = !target.is_empty()
@@ -406,6 +437,11 @@ pub(crate) fn statement(src: &str) -> Result<String> {
             return Err("only assignments to plain names are converted".into());
         }
         let name = expr_toks(target)?;
+        // `obj.field = x`: only Python objects (the game's classes, Ren'Py's modules) have
+        // attributes, and none of them exist in the converted story.
+        if name.contains(['.', '[']) {
+            return Err(format!("assigning to `{name}` (an attribute of a Python object) is not converted"));
+        }
         let Tok::Op(op) = &toks[at] else { unreachable!() };
         let value = expr_toks(&toks[at + 1..])?;
         let op = if op == "+=" && value.starts_with('"') { "..=" } else { op.as_str() };
@@ -436,6 +472,11 @@ mod tests {
         assert_eq!(expr("Character(None, kind=nvl)").unwrap(), "Character(\"\", { kind = nvl })");
         assert_eq!(expr("-1").unwrap(), "-1");
         assert_eq!(expr("(a + b) * 2").unwrap(), "(a + b) * 2");
+        assert_eq!(expr("quiz.end and quiz.true").unwrap(), "quiz[\"end\"] and quiz[\"true\"]");
+        assert_eq!(expr("set()").unwrap(), "{}");
+        assert_eq!(expr("_p(\"Para\")").unwrap(), "\"Para\"");
+        assert_eq!(expr("Character(what_italic=True)").unwrap(), "Character(\"\", { what_italic = true })");
+        assert!(expr("end + 1").is_err());
     }
 
     #[test]
@@ -456,6 +497,12 @@ mod tests {
         assert!(statement("import random").is_err());
         assert!(statement("a, b = 1, 2").is_err());
         assert!(statement("bag[0] = 1").is_err());
+        assert!(statement("hero.mood = 1").is_err());
+        assert_eq!(statement("store.mood = 1").unwrap(), "mood = 1");
+        assert_eq!(
+            statement("award(name=\"First\")").unwrap_err(),
+            "`award(...)` calls Python code (the game's or Ren'Py's), which is not converted"
+        );
     }
 
     #[test]
