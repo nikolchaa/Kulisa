@@ -1933,3 +1933,22 @@ fn embedded_nodes_survive_their_screen_being_hidden() {
     g.frame(0.016);
     assert!(g.eval::<bool>("t", "return holder:exists() and holder.visible").unwrap());
 }
+
+#[test]
+fn speaker_names_fill_in_expressions() {
+    let story = "define hero = Character(\"[player_name] ([[you])\")\ndefault player_name = \"Sam\"\n\nlabel start:\n    hero \"Hi.\"\n    $ player_name = \"Alex\"\n    hero \"Hello.\"\n";
+    let main = r#"
+        kulisa.display(64, 64, "fit")
+        events = {}
+        kulisa.on("say", function(line) table.insert(events, line.who.name .. ": " .. line.text) end)
+        kulisa.story.load()
+        kulisa.story.start()
+    "#;
+    let g = game!("main.luau" => main, "story/s.kulisa" => story);
+    assert_eq!(events(&g), ["Sam ([you]): Hi."]);
+    g.eval::<()>("t", "kulisa.story.next()").unwrap();
+    assert_eq!(events(&g), ["Alex ([you]): Hello."]);
+    // The character itself keeps its pattern.
+    let pattern: String = g.eval("t", "return kulisa.story.vars().hero.name").unwrap();
+    assert_eq!(pattern, "[player_name] ([[you])");
+}

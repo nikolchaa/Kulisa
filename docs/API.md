@@ -764,7 +764,7 @@ like:
 
 | Event | Arguments |
 |---|---|
-| `say` | `{ text, who, seen }`; `who` is the `Character` table (`name`, `color`, ...) plus `id`; `seen` whether the player saw this line before |
+| `say` | `{ text, who, seen }`; `who` is a copy of the `Character` table (`name`, `color`, ...) plus `id`, with `[expressions]` in `name` filled in; `seen` whether the player saw this line before |
 | `menu` | `items` (`{ index, text, chosen }`, hidden choices left out; `chosen` if the player picked it before), `caption` (a line or nil) |
 | `pause` | seconds, or nil to wait for `next()` |
 | `movie` | the file of a `movie` line; the game plays it and calls `next()` (see [Video](#video)). A load or rollback onto it fires this again. |

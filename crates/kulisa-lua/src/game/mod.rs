@@ -271,16 +271,60 @@ fn table(lua: &Lua, v: &kulisa_core::Value) -> mlua::Result<Table> {
     }
 }
 
-fn line_table(lua: &Lua, line: &kulisa_story::Line, seen: bool) -> mlua::Result<Table> {
+fn line_table(lua: &Lua, line: &kulisa_story::Line, seen: bool, vars: Option<&Table>) -> mlua::Result<Table> {
     let t = lua.create_table()?;
     t.set("text", line.text.as_str())?;
     t.set("seen", seen)?;
     if let Some(who) = &line.who {
         let w = table(lua, &who.data)?;
         w.set("id", who.id.as_str())?;
+        // `Character("[player_name]")`: the name is filled in as the line shows, like its text.
+        if let (Some(vars), Ok(LuaValue::String(name))) = (vars, w.raw_get::<LuaValue>("name")) {
+            let name = name.to_string_lossy();
+            if name.contains('[') {
+                w.set("name", interpolate(lua, vars, &name))?;
+            }
+        }
         t.set("who", w)?;
     }
     Ok(t)
+}
+
+/// Fills `[expression]`s in `s` from the story's variables (`[[` is a literal bracket). An
+/// expression that fails stays as written.
+fn interpolate(lua: &Lua, vars: &Table, s: &str) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some(p) = rest.find('[') {
+        out.push_str(&rest[..p]);
+        let after = &rest[p + 1..];
+        if let Some(r) = after.strip_prefix('[') {
+            out.push('[');
+            rest = r;
+            continue;
+        }
+        let mut depth = 1;
+        let end = after.char_indices().find_map(|(i, c)| {
+            match c {
+                '[' => depth += 1,
+                ']' => depth -= 1,
+                _ => {}
+            }
+            (depth == 0).then_some(i)
+        });
+        let Some(end) = end else { break };
+        let value = lua
+            .load(format!("return tostring({})", &after[..end]))
+            .set_environment(vars.clone())
+            .eval::<String>();
+        match value {
+            Ok(v) => out.push_str(&v),
+            Err(_) => out.push_str(&rest[p..p + end + 2]),
+        }
+        rest = &after[end + 1..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Runs `f` on the story with the state borrow released (story chunks may call the API).
@@ -400,18 +444,19 @@ fn dispatch(lua: &Lua, shared: &Shared, events: Vec<Event>, seen: &Seen) -> mlua
     }
     for i in 0..events.len() {
         let ev = events[i].clone();
+        let vars = shared.borrow().story.as_ref().map(|s| s.host.vars().clone());
         let transition = own_with(&ev) || matches!(ev, Event::With(_));
         if own_with(&ev) {
             story_freeze(shared, false);
         }
         match ev {
             Event::Say(line) => {
-                let t = line_table(lua, &line, seen.line)?;
+                let t = line_table(lua, &line, seen.line, vars.as_ref())?;
                 t.set("replay", shared.borrow().lang.replaying)?;
                 emit(shared, "say", t);
             }
             Event::Menu { caption, items } => {
-                let caption = caption.map(|c| line_table(lua, &c, seen.line)).transpose()?;
+                let caption = caption.map(|c| line_table(lua, &c, seen.line, vars.as_ref())).transpose()?;
                 if let Some(c) = &caption {
                     c.set("replay", shared.borrow().lang.replaying)?;
                 }
