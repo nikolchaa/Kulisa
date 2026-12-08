@@ -198,13 +198,21 @@ fn open(target: &str) -> Result<(), String> {
 }
 
 /// Opens `path` in an editor started by `command` (`code` by default).
-fn edit(path: &str, command: &str) -> Result<(), String> {
-    let mut cmd = if cfg!(windows) {
-        // Through cmd, which finds `code.cmd` and other batch launchers on the PATH.
+fn edit(path: &str, command: &str) -> Result<Child, String> {
+    #[cfg(windows)]
+    let mut cmd = {
+        // Through cmd, which finds `code.cmd` and other batch launchers on the PATH. With `/S`
+        // cmd strips only the quotes around the whole line, so a command and a path that both
+        // have spaces survive. A bare name stays unquoted: a batch file started as `"code"`
+        // sees the wrong folder as its own (`%~dp0`), which breaks VS Code's `code.cmd`.
+        use std::os::windows::process::CommandExt;
+        let program = if command.contains(' ') { format!("\"{command}\"") } else { command.to_string() };
         let mut c = Command::new("cmd");
-        c.arg("/C").arg(command).arg(path);
+        c.args(["/D", "/S", "/C"]).raw_arg(format!("\"{program} \"{path}\"\""));
         c
-    } else {
+    };
+    #[cfg(not(windows))]
+    let mut cmd = {
         let mut c = Command::new(command);
         c.arg(path);
         c
@@ -214,7 +222,6 @@ fn edit(path: &str, command: &str) -> Result<(), String> {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map(|_| ())
         .map_err(|e| format!("could not start `{command}`: {e}"))
 }
 
@@ -402,6 +409,40 @@ mod tests {
         };
         assert_eq!(code, 0);
         assert!(lines.iter().any(|l| l.starts_with("kulisa ")), "{lines:?}");
+    }
+
+    /// `Open in editor` with an editor command and a game folder that both have spaces.
+    #[cfg(windows)]
+    #[test]
+    fn editor_commands_keep_paths_with_spaces() {
+        let dir = folder("edit");
+        let tools = dir.join("my tools");
+        let game = dir.join("Night Train");
+        fs::create_dir_all(&tools).unwrap();
+        fs::create_dir_all(&game).unwrap();
+        let out = dir.join("args.txt");
+        let editor = tools.join("record.cmd");
+        fs::write(&editor, format!("@echo %~1> \"{}\"\r\n", out.display())).unwrap();
+        let status = edit(&game.to_string_lossy(), &editor.to_string_lossy()).unwrap().wait().unwrap();
+        assert!(status.success());
+        let got = fs::read_to_string(&out).unwrap();
+        assert_eq!(got.trim(), game.to_string_lossy());
+        // A bare name on the PATH (as `code` is), run from elsewhere: the batch file must still
+        // know its own folder.
+        let plain = dir.join("bin");
+        fs::create_dir_all(&plain).unwrap();
+        fs::write(plain.join("whereami.cmd"), format!("@echo %~dp0> \"{}\"\r\n", out.display())).unwrap();
+        let mut cmd = Command::new("cmd");
+        {
+            use std::os::windows::process::CommandExt;
+            let path = format!("{};{}", plain.display(), env::var("PATH").unwrap_or_default());
+            let line = format!("\"whereami \"{}\"\"", game.display());
+            cmd.env("PATH", path).current_dir(&tools).args(["/D", "/S", "/C"]).raw_arg(line);
+        }
+        assert!(cmd.status().unwrap().success());
+        let own = fs::read_to_string(&out).unwrap();
+        assert_eq!(own.trim().trim_end_matches('\\'), plain.to_string_lossy(), "{own}");
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
