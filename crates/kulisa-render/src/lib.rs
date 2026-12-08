@@ -157,6 +157,14 @@ struct EffectPlan {
     outputs: Vec<Option<usize>>,
 }
 
+/// Whether drawing `frame` depends on the clock: shaders (materials, effects, particles) get
+/// `time`, so their frames change even when nothing else does.
+fn reads_time(frame: &Frame) -> bool {
+    frame.passes.iter().any(|p| {
+        !p.effects.is_empty() || p.items.iter().any(|i| i.material.is_some() || i.particles.is_some())
+    })
+}
+
 /// The output size of effect `k` of `pass`.
 fn effect_size(pass: &Pass, k: usize) -> UVec2 {
     if k + 1 == pass.effects.len() {
@@ -226,6 +234,13 @@ pub struct Renderer {
     /// This frame draws window passes into `screen`, which present then copies to the window.
     via_screen: bool,
     gpu: GpuInfo,
+    /// Counts changes outside the frame that can change what it shows (textures written, the
+    /// size, shaders), for [`Renderer::render`] to skip frames that would look the same.
+    revision: u64,
+    /// The signature of the frame on the window now, if it was presented.
+    presented: Option<u64>,
+    /// The last `render` found nothing changed and presented nothing.
+    skipped: bool,
 }
 
 /// Particle drawing: its pipeline layout and uniform buffer, shader variants and buffers.
@@ -647,6 +662,9 @@ impl Renderer {
             stats: FrameStats::default(),
             warned_feedback: false,
             render_scale: 1.0,
+            revision: 0,
+            presented: None,
+            skipped: false,
             via_screen: false,
             gpu: GpuInfo {
                 name: info.name.clone(),
@@ -702,6 +720,7 @@ impl Renderer {
     /// Draws the window at `scale` (0.25 to 1) of its pixels on each side and stretches the
     /// result over it: fewer pixels to fill on weak GPUs. Headless renderers ignore it.
     pub fn set_render_scale(&mut self, scale: f32) {
+        self.revision += 1;
         self.render_scale = scale.clamp(0.25, 1.0);
     }
 
@@ -710,11 +729,42 @@ impl Renderer {
     }
 
     /// Counters for the last rendered frame.
+    /// Makes the next `render` draw and present even if nothing changed (the window was
+    /// uncovered, or the system asked for a repaint).
+    pub fn invalidate(&mut self) {
+        self.presented = None;
+    }
+
+    /// Whether the last `render` presented nothing, because the frame would have looked like
+    /// the one on screen. The window waits for its next refresh rather than drawing again.
+    pub fn skipped(&self) -> bool {
+        self.skipped
+    }
+
+    /// What a window frame shows, as one number: its geometry and passes, and everything
+    /// outside it that changes the picture (see `revision`).
+    fn signature(&self, frame: &Frame) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (self.revision, self.size, self.render_scale.to_bits(), frame.transients).hash(&mut h);
+        bytemuck::cast_slice::<_, u8>(&frame.vertices).hash(&mut h);
+        frame.indices.hash(&mut h);
+        for p in &frame.passes {
+            (p.target, p.size, p.items.len()).hash(&mut h);
+            p.clear.map(|c| [c.r, c.g, c.b, c.a].map(f32::to_bits)).hash(&mut h);
+            for i in &p.items {
+                (i.texture, i.blend, i.unpack, i.clip, i.vertices.clone(), i.indices.clone()).hash(&mut h);
+            }
+        }
+        h.finish()
+    }
+
     pub fn stats(&self) -> FrameStats {
         self.stats
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
+        self.revision += 1;
         if width == 0 || height == 0 || UVec2::new(width, height) == self.size {
             return;
         }
@@ -740,6 +790,7 @@ impl Renderer {
     /// Drops the window surface (Android destroys the window on suspend). The device,
     /// textures and pipelines stay, so handles held by scripts remain valid.
     pub fn suspend(&mut self) {
+        self.revision += 1;
         if let Output::Surface { surface, .. } = &mut self.output {
             *surface = None;
         }
@@ -747,6 +798,7 @@ impl Renderer {
 
     /// Attaches a new window after [`Renderer::suspend`].
     pub fn resume(&mut self, target: impl SurfaceTarget, width: u32, height: u32) -> Result<(), String> {
+        self.revision += 1;
         let Output::Surface { surface, config } = &mut self.output else {
             return Err("a headless renderer has no window".into());
         };
@@ -775,6 +827,7 @@ impl Renderer {
 
     /// Uploads an image. Small images share atlas pages, which keeps them batchable.
     pub fn create_texture(&mut self, image: &Image) -> TextureId {
+        self.revision += 1;
         let size = UVec2::new(image.width, image.height);
         let id = TextureId(self.textures.len() as u32);
         if (1..=ATLAS_MAX).contains(&image.width) && (1..=ATLAS_MAX).contains(&image.height) {
@@ -796,6 +849,7 @@ impl Renderer {
     /// Uploads an image into its own texture, never an atlas page, so
     /// [`Renderer::free_texture`] gives its memory back (e.g. save thumbnails).
     pub fn create_texture_unpacked(&mut self, image: &Image) -> TextureId {
+        self.revision += 1;
         let tex = self.new_texture(UVec2::new(image.width, image.height), false);
         self.upload(&tex.texture, 0, 0, image);
         self.textures.push(Tex::Own(tex));
@@ -805,6 +859,7 @@ impl Renderer {
     /// Replaces an image's pixels, keeping its id (live reload). An atlas image of the same
     /// size is overwritten in place; otherwise the image moves (old atlas space is not reused).
     pub fn replace_texture(&mut self, id: TextureId, image: &Image) {
+        self.revision += 1;
         let size = UVec2::new(image.width, image.height);
         let i = id.0 as usize;
         if i >= self.textures.len() {
@@ -829,6 +884,7 @@ impl Renderer {
     /// Replaces an unpacked texture's pixels with `rgba`, every frame if need be (a video). A new
     /// size gets a new texture under the same id.
     pub fn update_texture(&mut self, id: TextureId, width: u32, height: u32, rgba: &[u8]) {
+        self.revision += 1;
         self.resize_own(id, width, height);
         if let Some(Tex::Own(tex)) = self.textures.get(id.0 as usize) {
             self.upload_bytes(&tex.texture, 0, 0, width, height, rgba);
@@ -844,6 +900,7 @@ impl Renderer {
         width: u32,
         height: u32,
     ) {
+        self.revision += 1;
         self.resize_own(id, width, height);
         if let Some(Tex::Own(tex)) = self.textures.get(id.0 as usize) {
             self.queue.copy_external_image_to_texture(
@@ -879,6 +936,7 @@ impl Renderer {
     /// Releases a texture. Unpacked textures and render targets free their memory; atlas
     /// space is not reclaimed. Sprites still showing it draw white.
     pub fn free_texture(&mut self, id: TextureId) {
+        self.revision += 1;
         if let Some(t) = self.textures.get_mut(id.0 as usize) {
             *t = Tex::Freed;
         }
@@ -887,6 +945,7 @@ impl Renderer {
 
     /// Creates a render target for a [`kulisa_core::Target`] node; sprites can show it.
     pub fn create_target(&mut self, width: u32, height: u32) -> TextureId {
+        self.revision += 1;
         let tex = self.new_texture(UVec2::new(width, height), true);
         self.textures.push(Tex::Own(tex));
         TextureId(self.textures.len() as u32 - 1)
@@ -903,6 +962,7 @@ impl Renderer {
 
     /// Compiles a user shader. `name` (e.g. its file path) prefixes error messages.
     pub fn create_shader(&mut self, name: &str, source: &str) -> Result<ShaderId, String> {
+        self.revision += 1;
         let full = shader::build(name, source)?;
         self.shaders.push(self.module(name, full));
         self.sources.push(Some((name.to_string(), source.to_string())));
@@ -911,6 +971,7 @@ impl Renderer {
 
     /// Replaces a user shader's source (live reload). On error the old shader stays.
     pub fn reload_shader(&mut self, id: ShaderId, name: &str, source: &str) -> Result<(), String> {
+        self.revision += 1;
         if id.0 <= PRESENT_SHADER || id.0 as usize >= self.shaders.len() {
             return Err(format!("{name}: not a user shader"));
         }
@@ -925,6 +986,7 @@ impl Renderer {
 
     /// Makes a GPU buffer for a particle system's `capacity` records.
     pub fn create_particles(&mut self, capacity: u32) -> ParticleBufferId {
+        self.revision += 1;
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("particles"),
             size: (capacity.max(1) as u64) * size_of::<Particle>() as u64,
@@ -937,6 +999,7 @@ impl Renderer {
 
     /// Uploads particle records starting at record `first`.
     pub fn write_particles(&mut self, id: ParticleBufferId, first: usize, records: &[Particle]) {
+        self.revision += 1;
         if let Some(Some(buf)) = self.particles.buffers.get(id.0 as usize) {
             let at = (first * size_of::<Particle>()) as u64;
             let bytes: &[u8] = bytemuck::cast_slice(records);
@@ -948,6 +1011,7 @@ impl Renderer {
 
     /// Releases a particle buffer (its system was removed).
     pub fn free_particles(&mut self, id: ParticleBufferId) {
+        self.revision += 1;
         if let Some(b) = self.particles.buffers.get_mut(id.0 as usize) {
             *b = None;
         }
@@ -1345,6 +1409,7 @@ impl Renderer {
         time: f32,
         target: TextureId,
     ) -> Result<(), String> {
+        self.revision += 1;
         let size = match self.textures.get(target.0 as usize) {
             Some(Tex::Own(t)) if t.texture.usage().contains(wgpu::TextureUsages::RENDER_ATTACHMENT) => t.size,
             _ => return Err(format!("texture {} is not a render target", target.0)),
@@ -1388,6 +1453,19 @@ impl Renderer {
                     }
                 }
             }
+        }
+
+        // A window frame that would look like the one on screen is not drawn again: nothing
+        // moved, no texture or size changed, and no shader reads the clock. Idle games then
+        // cost no GPU time.
+        let signature = (windowed && !reads_time(&frame)).then(|| self.signature(&frame));
+        self.skipped = signature.is_some() && signature == self.presented;
+        if self.skipped {
+            self.frame = frame;
+            return;
+        }
+        if windowed {
+            self.presented = None;
         }
 
         // A full-target quad for every effect (at its output size), plus one for present.
@@ -1594,6 +1672,7 @@ impl Renderer {
         self.queue.submit([encoder.finish()]);
         if let Some(t) = surface_tex {
             self.queue.present(t);
+            self.presented = signature;
         }
         if !capturing {
             self.stats = stats;
@@ -1858,4 +1937,38 @@ struct Fullscreen<'a> {
     mask: &'a wgpu::BindGroup,
     globals: u32,
     param: u32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kulisa_core::{Node, ScaleMode, Scene, Vec2, Viewport};
+
+    fn frame_of(r: &Renderer, s: &Scene, v: &Viewport) -> Frame {
+        let mut f = Frame::default();
+        kulisa_core::extract(s, &v.layout(r.size), r.size, &mut f);
+        f
+    }
+
+    #[test]
+    fn frames_that_look_the_same_have_one_signature() {
+        let mut r = match pollster::block_on(Renderer::headless(64, 64)) {
+            Ok(r) => r,
+            Err(e) if std::env::var_os("KULISA_REQUIRE_GPU").is_some() => panic!("no GPU adapter: {e}"),
+            Err(_) => return,
+        };
+        let mut s = Scene::new(Vec2::splat(64.0));
+        let v = Viewport::new(64.0, 64.0, ScaleMode::Expand);
+        let tex = r.create_texture(&Image::solid(4, 4, [255, 0, 0, 255]));
+        s.add(s.root(), Node::sprite(tex, Vec2::new(16.0, 8.0)));
+        let first = r.signature(&frame_of(&r, &s, &v));
+        assert_eq!(first, r.signature(&frame_of(&r, &s, &v)), "nothing changed");
+        assert!(!reads_time(&frame_of(&r, &s, &v)));
+        // New pixels in a texture, or a new sprite, change it.
+        r.replace_texture(tex, &Image::solid(4, 4, [0, 255, 0, 255]));
+        let repainted = r.signature(&frame_of(&r, &s, &v));
+        assert_ne!(first, repainted);
+        s.add(s.root(), Node::sprite(tex, Vec2::new(4.0, 4.0)).at(30.0, 30.0));
+        assert_ne!(repainted, r.signature(&frame_of(&r, &s, &v)));
+    }
 }

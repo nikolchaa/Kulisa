@@ -25,8 +25,8 @@ use kulisa_platform::{Assets, GameConfig};
 use kulisa_render::Renderer;
 use web_time::Instant;
 use winit::application::ApplicationHandler;
-use winit::event::{ElementState, Ime, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent};
-use winit::event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy};
+use winit::event::{ElementState, Ime, MouseButton, MouseScrollDelta, StartCause, TouchPhase, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
@@ -43,6 +43,9 @@ pub enum UserEvent {
 
 struct App {
     proxy: EventLoopProxy<UserEvent>,
+    /// The last frame looked like the one before and was not drawn: the next one waits for
+    /// the display's refresh (a timer) instead of a redraw request.
+    waiting_for_refresh: bool,
     window: Option<Arc<Window>>,
     /// The game's files, until the renderer is ready too.
     assets: Option<Result<Assets, String>>,
@@ -198,6 +201,7 @@ impl App {
             speech: Default::default(),
             keyboard: 0.0,
             last_frame: Instant::now(),
+            waiting_for_refresh: false,
             files: None,
             config,
             dev,
@@ -453,6 +457,16 @@ impl App {
 }
 
 impl ApplicationHandler<UserEvent> for App {
+    fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) {
+        if self.waiting_for_refresh && matches!(cause, StartCause::ResumeTimeReached { .. }) {
+            self.waiting_for_refresh = false;
+            event_loop.set_control_flow(ControlFlow::Wait);
+            if let Some(w) = &self.window {
+                w.request_redraw();
+            }
+        }
+    }
+
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         let window = match &self.window {
             Some(w) => w.clone(),
@@ -551,6 +565,16 @@ impl App {
     fn handle(&mut self, event_loop: &ActiveEventLoop, event: WindowEvent) {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::Occluded(false)
+            | WindowEvent::Focused(_)
+            | WindowEvent::ScaleFactorChanged { .. } => {
+                if let Some(game) = &mut self.game {
+                    game.renderer().invalidate();
+                }
+                if let Some(w) = &self.window {
+                    w.request_redraw();
+                }
+            }
             WindowEvent::Resized(_) => {
                 let size = self.window.as_deref().map(drawable_size).unwrap_or_default();
                 let safe = self.safe_area();
@@ -644,6 +668,14 @@ impl App {
                 }
             }
             WindowEvent::RedrawRequested => {
+                // A redraw while the next frame waits for its timer came from the system (an
+                // uncovered window): draw it in full even if nothing changed.
+                if std::mem::take(&mut self.waiting_for_refresh) {
+                    event_loop.set_control_flow(ControlFlow::Wait);
+                    if let Some(game) = &mut self.game {
+                        game.renderer().invalidate();
+                    }
+                }
                 #[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
                 let changed = self.watcher.as_mut().map(|w| w.poll()).unwrap_or_default();
                 #[cfg(any(target_os = "android", target_os = "ios", target_arch = "wasm32"))]
@@ -691,8 +723,20 @@ impl App {
                     w.pre_present_notify();
                 }
                 game.render();
+                let skipped = game.renderer().skipped();
                 if let Some(w) = &self.window {
-                    w.request_redraw();
+                    if skipped {
+                        // Nothing on screen changed: run the next frame at the display's next
+                        // refresh, without drawing in between.
+                        let mhz =
+                            w.current_monitor().and_then(|m| m.refresh_rate_millihertz()).unwrap_or(60_000);
+                        let wake =
+                            now + std::time::Duration::from_secs_f64(1000.0 / f64::from(mhz.max(1_000)));
+                        event_loop.set_control_flow(ControlFlow::WaitUntil(wake));
+                        self.waiting_for_refresh = true;
+                    } else {
+                        w.request_redraw();
+                    }
                 }
                 self.apply_requests(event_loop);
             }
