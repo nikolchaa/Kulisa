@@ -1196,6 +1196,7 @@ label leave:
         assert_eq!(value, "Lydia");
         vm.answer(&mut h, "Alex").unwrap();
         assert_eq!(next_line(&mut vm, &mut h), "Hi, Alex.");
+        assert!(!vm.can_roll_forward(), "a different answer drops what was rolled back");
         // Without a variable the answer goes nowhere.
         asked(&mut vm, &mut h);
         vm.answer(&mut h, "no").unwrap();

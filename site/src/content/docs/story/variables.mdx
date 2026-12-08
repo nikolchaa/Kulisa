@@ -75,6 +75,10 @@ holds (here `Lydia`). The answer is always text, kept as typed (the `classic-vn`
 drops spaces around it), and is saved and rolled back like any `$` assignment: rolling back
 to the prompt asks again. `input "Prompt"` without a variable asks and keeps nothing.
 
+The game draws the prompt, as it draws menus: `classic-vn` shows a field above the text box.
+In a game of your own, handle the `input` event and call `kulisa.story.answer(text)` (see
+the Luau API); until something answers, the story waits.
+
 An empty answer is the empty string `""`, which Luau counts as true. Check `player_name == ""`
 rather than `not player_name`.
 

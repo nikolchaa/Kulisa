@@ -434,7 +434,7 @@ and `End` block. Menus continue with `choose(index)`; choices whose guard is
 false are left out.
 
 The VM never runs Luau itself: it calls a `Host` (`define`, `set_default`,
-`eval`, `exec`, `snapshot`, `restore`). `kulisa-lua::StoryHost` keeps two
+`eval`, `exec`, `snapshot`, `restore`, `set`). `kulisa-lua::StoryHost` keeps two
 layers: **story variables** (saved; written by `$` lines and label-level
 `lua:` blocks) and **constants** (not saved; `define` and top-level `lua:`
 helpers). Lookups chain variables, constants, globals. Top-level `lua:` blocks
