@@ -1,0 +1,182 @@
+---
+title: Coming from Ren'Py
+description: Import a Ren'Py game, see what converts and what doesn't, and finish the port by hand.
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+Kulisa's story language looks like Ren'Py's on purpose, so most of a visual novel's script
+carries over. `kulisa import` converts what maps cleanly. What doesn't is left in the story
+as comments and listed in a report, so you can port it by hand. This page covers the import,
+what it does with each part of a Ren'Py game, and how to finish the job.
+
+## Import a game
+
+<Steps>
+
+1. Point the importer at the Ren'Py project (the folder with `game/` in it):
+
+   ```sh
+   kulisa import path/to/my-renpy-game --dir my-game
+   cd my-game
+   kulisa run
+   ```
+
+2. Read `IMPORT.md` in the new folder. It says whether the story compiles and lists every
+   line the import changed, approximated or left out, file by file.
+
+3. Search the story for `# Ren'Py:`. Each one is a line that still needs porting, kept as a
+   comment where it was.
+
+</Steps>
+
+The new game starts from the classic-vn template (`--template` picks another). It keeps
+Ren'Py's resolution as its design size, so art stays as it was drawn. Images are copied and
+named the way Ren'Py names them (`images/bg park.png` is `bg park`), along with the sounds the
+story plays, the title, version and icon.
+
+<Aside>
+The report's "the story compiles" covers the story's structure: labels, characters, jumps.
+Luau inside `$` lines and conditions is checked when the game starts, and errors show in the
+game with the story file and line.
+</Aside>
+
+## What converts
+
+| Ren'Py | Kulisa |
+|---|---|
+| `label`, `jump`, `call`, `return`, `pass` | the same. Labels inside labels, and `menu name:`, become labels of their own. A label that runs off its end gets a `jump` to the next one, as Ren'Py runs on into it. |
+| say lines, `extend`, `"Name" "text"` | the same; string speakers get a generated character, `extend` a new line |
+| `define e = Character("Eileen", color="#c8ffc8")` | `define e = Character("Eileen", { color = "#c8ffc8" })`; `kind=` gives the name; names like `"[player_name]"` fill in as they show |
+| `menu:` with captions and `if` guards | the same |
+| `if`/`elif`/`else` | the same, with Python expressions in Luau |
+| `scene`, `show`, `hide`, `with` | the same; `at left`/`right`/`center` map to the template's positions, other positions are dropped |
+| transitions | `fade`, `dissolve` and the wipes stay; moves, slides, zooms and the game's own `Dissolve`/`ImageDissolve` become `dissolve`; `Fade` becomes `fade`; shakes are dropped |
+| `play`, `queue`, `stop`, `voice` | `play`/`stop`; audio names (`define audio.x`, files in `audio/`) resolve to files |
+| `pause`, `renpy.pause` | `pause` |
+| `$ x = 1`, `$ x += 1`, `python:` blocks of assignments | `$` lines and `lua:` blocks |
+| `default`, `define` | the same, wherever they were |
+| `init python:` with `NAME = value` lines | `define NAME = value`; the rest stays as comments |
+| text tags `{b}`, `{i}`, `{color}`, `{size}`, `{w}`, `{p}`, `{cps=*n}` | the same or the nearest Kulisa tag; others are dropped and the text kept |
+| `[name]`, `[name!t]` | `[name]` |
+| `renpy.movie_cutscene` | `movie` |
+
+Python expressions become Luau: `True`/`False`/`None`, `and`/`or`/`not`, `!=` as `~=`, `**`,
+string `+` with a literal as `..`, lists and dicts as tables, `len(x)` as `#x`, `_()` as the
+text itself, and a few builtins (`str`, `int`, `abs`, `min`, `max`, `renpy.random.randint`).
+
+## What doesn't
+
+These are reported, never guessed:
+
+- **Screens** (`screen`, `call screen`, `show screen`) and **styles**. Kulisa templates draw
+  their interface in Luau; see the template's `ui/` folder and the
+  [Luau API](https://github.com/nikolchaa/Kulisa/blob/main/docs/API.md).
+- **ATL**: `transform` blocks, animated `image`s, and blocks after `show x:`. The image still
+  shows; the movement doesn't.
+- **Python**: classes, functions, `while` and `for` loops, method calls (`bag.append(x)`),
+  indexing (`bag[0]`), `in`, comprehensions, f-strings and `%` formatting, and calls to the
+  game's own functions. Lines and bindings that use something left out are left out with it,
+  so the game still starts.
+- **Ren'Py's own APIs**: `renpy.*`, `persistent`, `config`, `_return`, `renpy.input`.
+- **`layeredimage`**, `nvl` mode, `window show`/`hide`, partial audio (`<from 1 to 2>`).
+- **Opus audio** (`.opus`): Kulisa plays Ogg Vorbis, MP3, WAV and FLAC. Convert with
+  `ffmpeg -i music.opus -c:a libvorbis music.ogg` and change the `play` lines.
+
+## Finishing by hand
+
+### Lists and membership
+
+Python counts from 0, Luau from 1, so indexing is left for you. `append` becomes
+`table.insert`, and `in` a small helper in a top-level `lua:` block:
+
+```kulisa
+default bag = { "ticket" }
+
+lua:
+    function has(item)
+        return table.find(kulisa.story.vars().bag, item) ~= nil
+    end
+
+label start:
+    $ table.insert(bag, "rock")
+    "The first thing in your bag is a [bag[1]]."
+    if has("rock"):
+        "The rock is heavy."
+```
+
+### Empty text and zero are true
+
+In Python, `""`, `0`, `[]` and `None` are false. In Luau only `nil` and `false` are, so
+`if not player_name:` never runs for an empty name. The import keeps the condition as
+written, so check conditions on text, numbers and lists:
+
+```kulisa
+default player_name = ""
+
+label start:
+    if player_name == "":
+        $ player_name = "Sam"
+    "Hello, [player_name]."
+```
+
+The same goes for joining text: `a + b` on two text variables needs `..` in Luau
+(`a .. b`). The import only changes `+` next to a quoted string.
+
+### Loops
+
+The story language has no `while`. A label that jumps back to itself does the same, and a
+`lua:` block can loop in Luau:
+
+```kulisa
+default laps = 0
+
+label start:
+    jump track
+
+label track:
+    $ laps += 1
+    "Lap [laps]."
+    if laps < 3:
+        jump track
+    "Done."
+```
+
+### Animation
+
+Short movements are a `transform` played with `animate`; longer ones are Luau tweens:
+
+```kulisa
+transform bob:
+    y -20 over 0.5 in_out_sine
+    y 0 over 0.5 in_out_sine
+    repeat
+
+label start:
+    show kitty happy at center
+    animate kitty bob
+    "Kitty bounces on the spot."
+```
+
+### Positions and transitions
+
+The classic-vn template keeps both in `game/config.luau`. Add the ones the game used:
+
+```lua
+config.positions.offscreenright = 1.2
+config.transitions.slowdissolve = { shader = "shaders/dissolve.wgsl", time = 1.0 }
+```
+
+### Layered characters
+
+The classic-vn template builds layered characters from folders: `images/annika/base.png`,
+then one folder per layer with a picture per look (`images/annika/eyes/open.png`,
+`images/annika/mouth/smile.png`). `show annika smile` picks the looks by name, and a layer's
+`default.png` shows when none is asked for. Move a `layeredimage`'s files into that shape.
+
+### Screens and Python
+
+What remains is the game's own interface and code: its screens, minigames, and the Python
+classes behind them. Write those in Luau; the template's `ui/` and `game/` folders show how
+screens, saves and preferences are built, and the story can call any global Luau function
+(`$ give("herb")`).

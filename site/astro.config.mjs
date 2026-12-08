@@ -62,6 +62,10 @@ export default defineConfig({
 					],
 				},
 				{
+					label: 'Guides',
+					items: [{ label: 'Coming from Ren\'Py', slug: 'guides/renpy' }],
+				},
+				{
 					label: 'Reference',
 					items: [
 						{ label: 'Luau API', link: 'https://github.com/nikolchaa/Kulisa/blob/main/docs/API.md', attrs: { target: '_blank' } },

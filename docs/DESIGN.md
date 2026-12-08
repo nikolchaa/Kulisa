@@ -398,6 +398,9 @@ blocks, `scene [image...] [with t]`, `show image... [at position] [with t]`,
 - Full-line comments start with `#`. A `#` inside a statement is never a
   comment (it is Luau's length operator).
 - Statement keywords are reserved and cannot be character names.
+- Defines run in an order where each comes after the defines it names (file order
+  otherwise), so they can refer to each other across files. A character's name may hold
+  `[expressions]`, filled in from story variables each time a line shows.
 - Falling off the end of a label returns to the caller, or ends the story.
 - `music` loops by default; other channels play once unless `loop` is given.
 
@@ -903,6 +906,18 @@ strings joined, comments stripped) and converts block by block, re-indenting to 
 - **Left out, with a note**: screens, transforms (ATL), styles, translations, `while`,
   Ren'Py's own APIs. Unconverted lines stay in the story as `# Ren'Py:` comments; blocks
   that end up empty get `pass` (added to the story language for this).
+- **Ren'Py's control flow** (from real games, see `docs/RENPY.md`): a label that runs off
+  its end gets a `jump` to the next label (Ren'Py runs on, Kulisa returns); labels inside a
+  label's body and named menus (`menu ask:`) become labels of their own, the story falling
+  into them; blocks of statements a game defines itself (the tutorial's `example:`) are
+  converted as if the line were not there.
+- **Python it cannot run**: calls to anything but the known builtins (the game's functions
+  and classes, Ren'Py's transitions) and assignments to attributes are reported, since
+  calling them would stop the game. Afterwards a pass comments out every `define`/`default`,
+  `$` line and condition that reads a field of, indexes, calls or takes the length of a name
+  nothing defines, so the game starts and plays as far as the script allows. `init python:`
+  assignments of plain names become `define`s; speakers without a convertible `define` get
+  a generated one; repeated notes (hundreds of styles) are given once with a count.
 - **Assets**: files in `images/` are named the Ren'Py way (folders dropped, lowercase);
   `image` statements with a file name theirs. `options.rpy` and `gui.rpy` give the title,
   version, design size (`gui.init`) and icon (`config.window_icon`).
@@ -1056,3 +1071,4 @@ Screenshots come from the headless tests (`KULISA_SHOTS`) into `docs/media/`.
 | 2026-11-01 | One-line install scripts are the main way to install: browsers' download marks are what SmartScreen and Gatekeeper act on, and files fetched by a script normally have none (checked on Windows: no mark on the installed program). Signing is left for later. Signing players would not help, since `kulisa build` changes the program. |
 | 2026-11-01 | The release workflow also runs, without publishing, when packaging code changes (`paths`), so those changes are checked without waiting for a tag or someone pressing the button. After publishing it installs from GitHub on all three desktops; a `-rc` tag makes a pre-release, the way to try that before a real version. |
 | 2026-12-07 | Back on the crates.io `mlua` (0.12.3, which ships the heap-dump fix); the git pin from 2026-10-25 is gone. |
+| 2026-12-08 | The Ren'Py importer was tried on real games (the Ren'Py tutorial, The Question, Learn to Code RPG; `docs/RENPY.md`). An imported game must start and play as far as its script converts, so the importer leaves out anything that would fail at runtime (calls into Python, reads of left-out names) rather than emitting Luau that stops the game, and follows Ren'Py's control flow (running on into the next label, labels inside labels). Two general story features came out of it: defines may use each other in any order across files (ordered by the names they use, as Ren'Py orders by init priority), and character names fill in `[expressions]` when shown. Screens, ATL, `layeredimage`, Opus audio and Python remain out of scope, with their frequency recorded. |
