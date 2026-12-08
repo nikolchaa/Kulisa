@@ -49,6 +49,20 @@ snippet of our own:
 | Space and Enter did not skip a cutscene (its modal screen took them for keyboard navigation), so the video lesson stopped there | Tutorial | **engine**: a modal screen with `nav = false` takes no navigation keys |
 | Hundreds of notes, one per style of the generated `screens.rpy` | all | repeated notes are given once, with a count |
 
+A second round then closed the gaps the first one recorded (the next section has the
+counts before and after):
+
+| Gap | Seen in | Fix |
+|---|---|---|
+| The SDK games' music is Ogg Opus, which did not play | The Question, Tutorial | **engine**: Opus plays (a small Ogg reader feeding `opus-rs`) |
+| Tapping Space or Enter through lines picked the first choice of a menu, or Start after the ending | all | **engine**: Enter, Space and A no longer start keyboard focus; a direction does, as in Ren'Py |
+| `x in c` and `x not in c` (15 conditions) | Learn to Code RPG | become `renpy_in(x, c)`, a helper the import writes into the game; **engine**: top-level `lua:` blocks run before `define`s, so constants can call helpers |
+| `layeredimage` characters showed as gray boxes | Learn to Code RPG (16) | `always`, groups (`auto`, `prefix`, `variant`, `multiple`) and attributes become the template's layer folders in Ren'Py's stacking order; `if` layers take their first choice; **template**: `config.looks` lets one look stand for several, which is how a person ports an `attribute_function` |
+| `renpy.input` (the player's name) | Learn to Code RPG (4), Tutorial | **engine**: an `input name "Prompt"` statement; the template shows a field that takes typing at once. The answer is text, never code |
+| A `python:` block with one line that does not convert was left out whole | Tutorial, Learn to Code RPG | flat blocks convert line by line, like `$` lines |
+| A converted line that was not valid Luau showed only when the game ran | (none found) | `kulisa import` compiles every condition, `$` line and `lua:` block and reports Luau errors with the story line |
+| The template's main menu art and sample images came along | all | the game's `gui.main_menu_background` is the menu, and the sample images go (those a template's own code shows stay) |
+
 ## How they play now
 
 All three import, compile and start in the real window on Windows (the benchmarks below).
@@ -56,23 +70,27 @@ Played headless (every line advanced, choices picked by a seeded random number),
 Question also played through in the window:
 
 - **The Question** plays start to finish on every path (both good-ending routes and the bad
-  ending), with its backgrounds and sprites in place at Ren'Py's 1280x720. Its only music is
-  Opus, which Kulisa can't play, so it is silent.
-- **Learn to Code RPG** plays from the coding interview prologue through the whole story to the
-  developer ending: six seeded runs reached it in 765 to 893 lines and 36 to 72 choices, with
-  no runtime errors. Backgrounds, music and sounds work. Character sprites are gray
-  placeholders (they are `layeredimage`s chosen by Python), the player's name is empty
-  (`renpy.input` is not converted), and its quizzes, phone, to-do list and rhythm minigame are
-  screens and Python, so those scenes play only their dialogue.
+  ending), with its backgrounds, sprites, main menu art and Opus music, at Ren'Py's 1280x720.
+- **Learn to Code RPG** asks the player's name and plays from the coding interview prologue
+  through the whole story to the developer ending: seeded runs reached it in 789 to 893 lines
+  and 36 to 72 choices, with no runtime errors. Backgrounds, music and sounds work, and the
+  characters stand as their layered sprites (base, eyes, brows, mouth). Their expressions
+  (`show annika serious`) were picked by a Python `attribute_function`, and its face layers
+  have no default, so until someone fills in `config.looks` (a line per character, like
+  `annika = { default = "neutral", neutral = "eyes_open brows_neutral mouth_smile", ... }`)
+  the characters stand without faces. With it, they look as in Ren'Py.
+  The quizzes, phone, to-do list and rhythm minigame are screens and Python, so those scenes
+  play only their dialogue.
 - **The Tutorial** shows its introduction and closing lines from `start`; its menu of lessons
   is a screen, so the import cannot reach the lessons that way. Started at each lesson's label
-  instead, all 26 lessons play their dialogue without script errors (one silent sound effect is
-  Opus). What the lessons demonstrate (screens, ATL, NVL, the director) is what doesn't
+  instead, all 26 lessons play their dialogue without script errors, and the input lesson asks
+  for a name. What the lessons demonstrate (screens, ATL, NVL, the director) is what doesn't
   convert.
 
 ## What still doesn't convert, and how often
 
-Counts are from the `IMPORT.md` reports of the three games (statements, not lines).
+Counts are from the `IMPORT.md` reports of the three games (statements, not lines), after
+the second round; where a count changed, the first round's is in brackets.
 
 | Gap | The Question | Tutorial | Learn to Code RPG |
 |---|---:|---:|---:|
@@ -82,16 +100,18 @@ Counts are from the `IMPORT.md` reports of the three games (statements, not line
 | ATL: animated `image`s | 0 | 10 | 9 |
 | ATL: blocks after `show x:` | 0 | 73 | 0 |
 | `while` loops | 0 | 0 | 13 |
-| `layeredimage` | 0 | 0 | 16 |
-| Python blocks (`init python`, `python:`) | 3 | 15 | 37 |
-| `$` lines not converted | 0 | 14 | 228 |
-| of which: methods (`todo_list.add_todo(...)`) | 0 | 0 | 143 |
-| of which: the game's Python functions | 0 | 6 | 38 |
-| of which: Ren'Py's API (`renpy.*`, `_return`) | 0 | 7 | 38 |
-| of which: indexing | 0 | 0 | 6 |
-| Conditions skipped (`in`, indexing, Ren'Py API, left-out names) | 0 | 3 | 28 (15 of them `in`) |
-| `renpy.input` | 0 | 0 | 4 |
-| Opus audio files | 1 | 1 | 0 |
+| `layeredimage` left out | 0 | 0 | 0 (16) |
+| of the converted, with a Python `attribute_function` | 0 | 0 | 16 |
+| Python blocks (`init python`, `python:`) left out whole | 3 | 12 (15) | 24 (37) |
+| `$` lines not converted (flat `python:` blocks now count here) | 0 | 15 (14) | 246 (228) |
+| of which: methods (`todo_list.add_todo(...)`) | 0 | 1 | 141 (143) |
+| of which: the game's Python functions | 0 | 6 | 39 (38) |
+| of which: Ren'Py's API (`renpy.*`, `_return`) | 0 | 7 | 48 (38) |
+| of which: indexing | 0 | 0 | 12 (6) |
+| Conditions skipped (Ren'Py API, indexing, methods) | 0 | 1 (3) | 28 (28, of them 15 `in`) |
+| of which: `persistent.*` (Ren'Py's saved-across-games data) | 0 | 0 | 16 |
+| `renpy.input` | 0 | 0 | 0 (4) |
+| Opus audio files that do not play | 0 (1) | 0 (1) | 0 |
 | Positions other than left/center/right | 0 | 29 | 0 |
 | Transitions approximated | 0 | 74 | 145 |
 | Text tags dropped (`{a}`, `{u}`, custom tags) | 0 | 58 | 44 |
@@ -99,15 +119,24 @@ Counts are from the `IMPORT.md` reports of the three games (statements, not line
 What a port needs most, judging by these games:
 
 1. **Screens** are in every game, and the generated ones (`screens.rpy`) are what the template
-   already replaces. The rest are game-specific interfaces; there is no general conversion.
-2. **Python methods on the game's own objects** dominate Learn to Code RPG (143 of 228 lines).
+   already replaces. The rest are game-specific interfaces. The one most players see first is
+   the main menu: the SDK games use Ren'Py's stock layout, which the template matches, while
+   Learn to Code RPG has its own (a row of sticky-note buttons).
+2. **Python methods on the game's own objects** dominate Learn to Code RPG (141 of 246 lines).
    They need the classes ported to Luau first; converting the calls alone would not help.
-3. **`layeredimage`** is the most visible gap: a game whose characters are layered shows
-   placeholders. Simple ones (`always` plus groups of attributes) map onto the template's
-   layer folders.
-4. **`in`** (15 conditions) and **`renpy.input`** (4) are small and common.
+3. **`persistent`**: 16 conditions in Learn to Code RPG read Ren'Py's data kept across
+   playthroughs (achievements, reminders). Kulisa keeps such data for seen lines; stories
+   cannot reach it yet.
+4. **Expressions picked in Python** (`attribute_function`): the layers import, the choice of
+   layers per expression is a `config.looks` table a person writes.
 5. **ATL** is everywhere in the Tutorial, which demonstrates it, and rare in the games.
-6. **Opus**, the format the Ren'Py SDK uses, does not play: the SDK games lose their music.
+
+Smaller differences found on the way:
+
+- Ren'Py keeps an image's attributes from other groups when `show annika` names none
+  (`show annika serious`, then `show annika` stays serious); Kulisa's `show` replaces the look.
+- An empty answer to `input` is `""`, which Luau counts as true (Python as false), so
+  `if not player_name:` never fires; the import does not rewrite it.
 
 ## Benchmarks against Ren'Py
 
@@ -155,6 +184,8 @@ Startup (median of five warm runs):
 | Learn to Code RPG, Kulisa | 0.07 s | 0.28 s | 270 MB | 315 MB | 20% |
 | Learn to Code RPG, Ren'Py | 1.51 s | (see below) | 186 MB | 407 MB | 7 to 62% |
 
+Kulisa's idle CPU here is from before it skipped unchanged frames; it is now 5 to 6% (below).
+
 Playing The Question from the main menu to the good ending (55 lines, 2 choices; median of
 five runs):
 
@@ -176,19 +207,22 @@ bench file in the SDK games, every script in Learn to Code RPG, whose repository
 - **CPU while playing**: Kulisa used a third of Ren'Py's CPU time for the same skip-through,
   and ran late frames less often (p95 7.0 ms against 11.4 ms, the worst frame half as long).
   Ren'Py's numbers are with a redraw forced every frame, which is not how it normally runs.
-- **CPU while idle**: Kulisa uses about twice Ren'Py's idle CPU (17 to 20% of a core against
-  7 to 9%), because it draws every frame at the display's rate (165 Hz here) even when
-  nothing moves. Ren'Py stops drawing. This costs battery on laptops and phones, and is the
-  clearest thing to fix.
+- **CPU while idle**: Kulisa used about twice Ren'Py's idle CPU (17 to 20% of a core against
+  7 to 9%), because it drew every frame at the display's rate (165 Hz here) even when
+  nothing moved. It now skips frames that would look like the one on screen (see the
+  decision log in `docs/DESIGN.md`). Measured the same way afterwards (3 to 8 runs per game),
+  the idle main menu takes **5%** (The Question, median of 8 runs from 3.4 to 7.7%), **5%**
+  (Tutorial, 4.1 to 5.6%) and **6%** (Learn to Code RPG, 3.8 to 6.6%): below Ren'Py's.
+  Ready times stayed at 0.22 to 0.58 s.
 - **Memory**: Kulisa has more private memory (263 to 330 MB against 170 to 245 MB). Most of it
   is the Vulkan driver's, which reserves a fixed amount per device, and it barely changes
   between a 2,500-line and a 19,000-line game. Its working set is smaller (308 against
   384 MB at the menu, 375 against 461 MB while playing). On OpenGL (`WGPU_BACKEND=gl`) Kulisa
   used 68 MB private, but four times the CPU, so the default stays.
-- **Not like for like**: the imported games show the template's main menu, not the game's
-  (Learn to Code RPG's Ren'Py menu is animated, which is why its "ready" never settles and its
-  idle CPU varies). Kulisa plays no music in The Question (Opus) and shows placeholders for
-  Learn to Code RPG's layered sprites, so it loads less. Ren'Py also runs each game's screens
+- **Not like for like**: when measured, the imported games showed the template's main menu,
+  not the game's (Learn to Code RPG's Ren'Py menu is animated, which is why its "ready" never
+  settles and its idle CPU varies). Kulisa played no music in The Question (Opus, which plays
+  now) and showed placeholders for Learn to Code RPG's layered sprites, so it loaded less. Ren'Py also runs each game's screens
   and Python. Only The Question's play run is close to the same work; the other numbers are
   startup and memory with these caveats.
 - **One machine**, an integrated GPU, Windows only.
