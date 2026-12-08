@@ -3,7 +3,7 @@
 	"displayName": "Kulisa",
 	"description": "Kulisa story files (.kulisa): highlighting, errors as you save, labels in the outline and Go to Definition, and running your game with live reload.",
 	"version": "0.1.0",
-	"publisher": "kulisa",
+	"publisher": "nikolchaa",
 	"license": "MIT",
 	"icon": "icon.png",
 	"homepage": "https://nikolchaa.github.io/Kulisa/",
@@ -80,9 +80,10 @@
 		"test": "npm run test:unit && npm run test:grammar",
 		"test:unit": "node --test test/scan.test.js",
 		"test:grammar": "vscode-tmgrammar-test -g test/grammar/luau-stub.json -g test/grammar/lua-stub.json \"test/grammar/*.kulisa\"",
-		"package": "npx @vscode/vsce package"
+		"package": "vsce package"
 	},
 	"devDependencies": {
+		"@vscode/vsce": "4.1.1",
 		"vscode-tmgrammar-test": "0.1.3"
 	}
 }

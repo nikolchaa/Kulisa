@@ -24,43 +24,48 @@ the scopes those characters must have. The grammar is shared with the website
 
 ## Publishing to the Marketplace
 
-Done by hand, by the owner of the publisher account.
+The publisher is `nikolchaa` (`publisher` in `package.json`), so the extension's ID is
+`nikolchaa.kulisa`. Publishing uses trusted publishing: the workflow
+`.github/workflows/vscode-extension.yml` proves to the Marketplace which repository and
+workflow it is, and no token is stored anywhere.
 
-1. **Publisher.** Sign in at <https://marketplace.visualstudio.com/manage> with a Microsoft
-   account and create a publisher. Its ID (for example `kulisa`) must match `publisher` in
-   `package.json`; change that field if the ID you get is different. The extension's ID will be
-   `<publisher>.kulisa`.
-2. **Token.** Publishing uses a personal access token from Azure DevOps: at
-   <https://dev.azure.com> create an organization if you have none, then User settings →
-   Personal access tokens → New token, with Organization **All accessible organizations** and
-   scope **Marketplace → Manage**. Keep it somewhere safe; it is shown once.
-3. **Check the package.** From `editors/vscode`:
+**Once, on the Marketplace:** at <https://marketplace.visualstudio.com/manage>, publisher
+`nikolchaa`, tab **Trusted Publishing** → **Create**:
 
-   ```powershell
-   npm ci
-   npm test
-   npx @vscode/vsce package
-   ```
+| Field | Value |
+|---|---|
+| Policy name | `Release workflow` (any name) |
+| Provider | GitHub Actions |
+| Repository owner | `nikolchaa` |
+| Repository | `Kulisa` |
+| Workflow | `vscode-extension.yml` |
+| Environment | `vscode-marketplace` |
 
-   This writes `kulisa-<version>.vsix`. Try it with
-   `code --install-extension kulisa-<version>.vsix` and look at the file list `vsce` prints:
-   only `package.json`, `README.md`, `CHANGELOG.md`, `LICENSE`, `icon.png`, `src/`,
-   `syntaxes/`, `snippets/` and the language configurations should be there.
-4. **Publish.**
+**Once, on GitHub (recommended):** Settings → Environments → `vscode-marketplace` (the first
+publish run creates it if you skip this) → **Required reviewers**: yourself. Each publish then
+waits for your approval. The policy trusts the workflow file, not a branch or tag, so the
+environment is what keeps other refs from publishing.
 
-   ```powershell
-   npx @vscode/vsce login <publisher>
-   npx @vscode/vsce publish
-   ```
+**Each release:**
 
-   `login` asks for the token. Alternatively upload the `.vsix` on the publisher's page
-   (New extension → Visual Studio Code). The listing appears after a few minutes of checks.
-5. **Updates.** Bump `version` in `package.json`, add a `CHANGELOG.md` entry, then
-   `npx @vscode/vsce publish` again (or `npx @vscode/vsce publish minor` to bump and publish
-   in one step).
+1. Bump `version` in `package.json` and add a `CHANGELOG.md` entry; merge to `main`.
+2. Check the package locally, if you like: `npm ci`, `npm test`, `npx vsce package`, then
+   `code --install-extension kulisa-<version>.vsix`. The file list `vsce` prints should hold only
+   `package.json`, `README.md`, `CHANGELOG.md`, `LICENSE`, `icon.png`, `src/`, `syntaxes/`,
+   `snippets/` and the language configurations.
+3. Tag and push: `git tag kulisa-vscode-<version>` then `git push origin kulisa-vscode-<version>`.
+   The tag must match `version`. Tags starting with `v` are engine releases (`release.yml`),
+   which is why the extension's tags do not.
+4. The workflow tests, packages and (after your approval) publishes with
+   `vsce publish --oidc`. The listing appears after a few minutes of checks. The `.vsix` is also
+   kept as the run's artifact `kulisa-vscode`.
 
-Optional: Open VSX (used by VSCodium and other editors) takes the same `.vsix`:
-`npx ovsx publish kulisa-<version>.vsix -p <token>` with a token from <https://open-vsx.org>.
+"Run workflow" on the Actions tab only tests and packages. Without the workflow, the `.vsix` can
+also be uploaded by hand on the publisher's page (New extension → Visual Studio Code).
+
+Open VSX (VSCodium and other editors) has trusted publishing too (`ovsx publish
+--trusted-publishing`), but its first version must be published with a token from
+<https://open-vsx.org> and the namespace must be verified first; it is not set up here.
 
 The Marketplace page shows `README.md`; links in it must be absolute URLs, and SVG images are
 not allowed there (the icon is a PNG for that reason).
