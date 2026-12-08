@@ -15,17 +15,17 @@ label start:
 #                          ^^^^^ - meta.embedded.line.luau
 #                                    ^^ constant.character.escape.kulisa
 #                                      ^^^^^^ - entity.name.tag.markup.kulisa
-    "Item: [bag[2]] and [greet("you")]!"
+    "Item: [bag[2]] and [greet('you')]!"
 #          ^ punctuation.section.interpolation.begin.kulisa
 #           ^^^^^^ meta.embedded.line.luau
 #                 ^ punctuation.section.interpolation.end.kulisa
 #                       ^ punctuation.section.interpolation.begin.kulisa
-#                              ^^^^^ meta.embedded.line.luau string.quoted.double.luau
+#                              ^^^^^ meta.embedded.line.luau string.quoted.single.luau
 #                                    ^ punctuation.section.interpolation.end.kulisa
 #                                     ^ string.quoted.double.kulisa - meta.embedded.line.luau
-    "Escapes \" \ \n \t and a bad \q."
+    "Escapes \" \\ \n \t and a bad \q."
 #            ^^ constant.character.escape.kulisa
-#            ^ constant.character.escape.kulisa
-#                 ^^ constant.character.escape.kulisa
-#                    ^^ constant.character.escape.kulisa
-#                                 ^^ invalid.illegal.escape.kulisa
+#               ^^ constant.character.escape.kulisa
+#                  ^^ constant.character.escape.kulisa
+#                     ^^ constant.character.escape.kulisa
+#                                  ^^ invalid.illegal.escape.kulisa

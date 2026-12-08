@@ -90,7 +90,6 @@ function storyFiles(root) {
 
 /** Runs `kulisa check --json` on a game and shows what it found. @param {string} root */
 function check(root) {
-	if (!vscode.workspace.getConfiguration('kulisa').get('checkOnSave', true)) return;
 	execFile(kulisaPath(), ['check', '--json', root], { cwd: root, windowsHide: true }, (err, stdout, stderr) => {
 		if (err && /** @type {NodeJS.ErrnoException} */ (err).code === 'ENOENT') {
 			noticeOnce(
@@ -127,9 +126,9 @@ function check(root) {
 	});
 }
 
-/** Checks a game soon, once for a burst of saves. @param {string | null} root */
+/** Checks a game soon, once for a burst of saves, unless checking on save is off. @param {string | null} root */
 function scheduleCheck(root) {
-	if (!root) return;
+	if (!root || !vscode.workspace.getConfiguration('kulisa').get('checkOnSave', true)) return;
 	clearTimeout(pending.get(root));
 	pending.set(
 		root,

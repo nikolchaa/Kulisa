@@ -54,6 +54,7 @@ label chapter1.cafe:
     elif trust == 0:
 #   ^^^^ keyword.control.kulisa
 #        ^^^^^^^^^^ meta.embedded.line.luau
+        pass
     else:
 #   ^^^^ keyword.control.kulisa
 #       ^ punctuation.separator.kulisa

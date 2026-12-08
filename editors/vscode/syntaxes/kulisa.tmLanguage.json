@@ -195,7 +195,7 @@
 		},
 		"file": {
 			"begin": "\"",
-			"end": "\"",
+			"end": "\"|$",
 			"name": "string.quoted.double.file.kulisa",
 			"patterns": [{ "include": "#escape" }]
 		},
@@ -207,7 +207,7 @@
 		},
 		"text": {
 			"begin": "\"",
-			"end": "\"",
+			"end": "\"|$",
 			"name": "string.quoted.double.kulisa",
 			"patterns": [
 				{ "include": "#escape" },
@@ -222,7 +222,7 @@
 		},
 		"interpolation": {
 			"begin": "\\[",
-			"end": "\\]",
+			"end": "\\]|(?=\")|$",
 			"beginCaptures": { "0": { "name": "punctuation.section.interpolation.begin.kulisa" } },
 			"endCaptures": { "0": { "name": "punctuation.section.interpolation.end.kulisa" } },
 			"contentName": "meta.embedded.line.luau",
@@ -230,7 +230,7 @@
 		},
 		"brackets": {
 			"begin": "\\[",
-			"end": "\\]",
+			"end": "\\]|(?=\")|$",
 			"patterns": [{ "include": "#brackets" }, { "include": "#luau" }]
 		},
 		"number": {

@@ -1,0 +1,17 @@
+# SYNTAX TEST "source.kulisa" "broken lines stop at the end of the line, as the lexer does"
+label start:
+    mila "Never closed
+#        ^^^^^^^^^^^^^ string.quoted.double.kulisa
+    mila "The next line is fine."
+#   ^^^^ entity.name.type.character.kulisa - string
+#        ^^^^^^^^^^^^^^^^^^^^^^^^ string.quoted.double.kulisa
+    "An [open interpolation
+#        ^^^^^^^^^^^^^^^^^^ meta.embedded.line.luau
+    "Stops [at the quote" and more
+#           ^^^^^^^^^^^^ meta.embedded.line.luau
+#                       ^ string.quoted.double.kulisa - meta.embedded.line.luau
+#                         ^^^^^^^^ - string
+    play music "unclosed.ogg
+#              ^^^^^^^^^^^^^ string.quoted.double.file.kulisa
+    pause 1
+#   ^^^^^ keyword.control.kulisa - string

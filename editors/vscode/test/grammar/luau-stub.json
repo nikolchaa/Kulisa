@@ -4,6 +4,7 @@
 	"patterns": [
 		{ "match": "--.*$", "name": "comment.line.luau" },
 		{ "begin": "\"", "end": "\"", "name": "string.quoted.double.luau" },
+		{ "begin": "'", "end": "'", "name": "string.quoted.single.luau" },
 		{ "match": "\\b(and|or|not|local|function|return|end|if|then)\\b", "name": "keyword.luau" },
 		{ "match": "\\b\\d+(\\.\\d+)?\\b", "name": "constant.numeric.luau" },
 		{ "match": "#", "name": "keyword.operator.length.luau" }
