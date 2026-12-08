@@ -331,11 +331,12 @@ impl Vm {
         host.eval(self.chunk(id)).map_err(|e| self.host_err(id, e))
     }
 
-    /// Binds defines, applies defaults, runs init blocks and enters `label`.
+    /// Runs init blocks (first, so defines and defaults can call the helpers they make),
+    /// binds defines, applies defaults and enters `label`.
     pub fn start(&mut self, host: &mut dyn Host, label: &str) -> Result<(), RuntimeError> {
+        self.run_init(host)?;
         self.bind_defines(host)?;
         self.apply_defaults(host)?;
-        self.run_init(host)?;
         if !self.program.labels.contains_key(label) {
             return Err(err(format!("there is no label `{label}` to start at")));
         }
@@ -727,14 +728,12 @@ impl Vm {
         // script) needs what `start` would have bound.
         let fresh = self.state == State::NotStarted;
         if fresh {
+            self.run_init(host)?;
             self.bind_defines(host)?;
         }
         host.restore(save.get("vars")).map_err(|e| err(format!("restoring story variables: {e}")))?;
         // Defaults added in a game update fill in for old saves.
         self.apply_defaults(host)?;
-        if fresh {
-            self.run_init(host)?;
-        }
         self.frames = frames;
         self.stage = Stage::from_value(save.get("stage"));
         self.history.clear();

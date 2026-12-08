@@ -75,9 +75,9 @@ label shop:
 
 `local` variables live only inside the block.
 
-At the top level of a file, a `lua:` block runs once when the story loads. Use it for
-helper functions; like `define`, what it makes isn't saved. Helpers made there reach story
-variables through `kulisa.story.vars()`:
+At the top level of a file, a `lua:` block runs once when the story loads, before any
+`define` or `default`, so those can call it. Use it for helper functions; like `define`, what
+it makes isn't saved. Helpers made there reach story variables through `kulisa.story.vars()`:
 
 ```kulisa
 default bag = { "ticket" }

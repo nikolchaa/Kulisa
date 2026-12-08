@@ -341,6 +341,13 @@ label start:
     }
 
     #[test]
+    fn defines_and_defaults_call_helpers() {
+        let src = "define HELLO = greet(\"Mila\")\ndefault last = greet(\"Sam\")\n\nlua:\n    function greet(n) return \"hi \" .. n end\n\nlabel start:\n    \"[HELLO], [last]\"\n";
+        let (mut vm, mut h) = setup(src);
+        assert_eq!(say(&mut vm, &mut h), "hi Mila, hi Sam");
+    }
+
+    #[test]
     fn snapshots_only_story_variables() {
         let (mut vm, mut h) = setup(STORY);
         vm.next(&mut h).unwrap();

@@ -437,7 +437,8 @@ The VM never runs Luau itself: it calls a `Host` (`define`, `set_default`,
 `eval`, `exec`, `snapshot`, `restore`). `kulisa-lua::StoryHost` keeps two
 layers: **story variables** (saved; written by `$` lines and label-level
 `lua:` blocks) and **constants** (not saved; `define` and top-level `lua:`
-helpers). Lookups chain variables, constants, globals. Snapshots accept only
+helpers). Lookups chain variables, constants, globals. Top-level `lua:` blocks
+run first, then defines, then defaults, so both can call the helpers. Snapshots accept only
 plain data and name the variable that breaks the rule.
 
 The engine never draws dialogue itself. `kulisa-lua::Game` runs the VM and
@@ -1076,3 +1077,4 @@ Screenshots come from the headless tests (`KULISA_SHOTS`) into `docs/media/`.
 | 2026-12-08 | The Ren'Py importer was tried on real games (the Ren'Py tutorial, The Question, Learn to Code RPG; `docs/RENPY.md`). An imported game must start and play as far as its script converts, so the importer leaves out anything that would fail at runtime (calls into Python, reads of left-out names) rather than emitting Luau that stops the game, and follows Ren'Py's control flow (running on into the next label, labels inside labels). Two general story features came out of it: defines may use each other in any order across files (ordered by the names they use, as Ren'Py orders by init priority), and character names fill in `[expressions]` when shown. Screens, ATL and Python remain out of scope, with their frequency recorded. |
 | 2026-12-08 | Ogg Opus plays, since Ren'Py games ship it: a small Ogg reader of our own feeds `opus-rs` (pure Rust, BSD-3, a port of libopus), plugged into kira as a streaming decoder. Chosen over `opus-decoder`, which decoded 200 times slower (28 s of music took 9 s), and over linking libopus, a C build on every target including the web. |
 | 2026-12-08 | Enter, Space and gamepad A with nothing focused no longer start keyboard focus (as the M6 entry meant): they also advance the story, so a player tapping through lines picked the first choice of a menu, or Start after the ending. Focus starts with a direction, as in Ren'Py. Modal screens take navigation by default but `nav = false` now wins, so a cutscene gets Space and Enter. |
+| 2026-12-08 | Top-level `lua:` blocks run before `define` and `default` (they ran last), so a constant can call a story helper, as Ren'Py games define functions in `init python` and use them in `define`. A block that reads a constant at load time must now wait until a helper runs; none did. The importer uses this for Python's `x in c`, which becomes `renpy_in(x, c)`, a helper it writes into the game when a story needs it. |
