@@ -2022,3 +2022,22 @@ fn input_prompts_store_what_the_player_types() {
     g.frame(0.016);
     assert_eq!(events(&g), ["{b}[x] \") os.exit(): I am {b}[x] \") os.exit()."]);
 }
+
+#[test]
+fn a_host_program_adds_its_own_functions() {
+    let Some(r) = renderer() else { return };
+    let host: kulisa_lua::HostApi = std::rc::Rc::new(|lua: &kulisa_lua::mlua::Lua| {
+        let t = lua.create_table()?;
+        t.set("twice", lua.create_function(|_, n: f64| Ok(n * 2.0))?)?;
+        lua.globals().set("host", t)
+    });
+    let dir = folder(&[("main.luau", b"doubled = host.twice(21)\n")]);
+    let device = kulisa_lua::Device { can_quit: true, ..Default::default() };
+    let g = Game::start_with(Assets::dir(dir), r, device, false, Some(&host));
+    assert_eq!(g.eval::<f64>("t", "return doubled").unwrap(), 42.0);
+    let err = g.eval::<()>("t", "host.twice = nil").unwrap_err();
+    assert!(err.contains("readonly"), "the sandbox keeps it read-only: {err}");
+    // The player adds nothing.
+    let plain = game!("main.luau" => "");
+    assert!(plain.eval::<bool>("t", "return host == nil").unwrap());
+}

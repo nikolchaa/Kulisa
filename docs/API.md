@@ -79,6 +79,8 @@ sdk = "../steamworks"              # the Steamworks SDK folder, to copy Steam's 
 
 Scripts run in Luau's sandbox: no `io`, `os.execute` or `loadfile`; library tables and the
 `kulisa` table are read-only. Game globals are fine. `print` logs through the engine.
+A program that embeds the engine can add read-only tables of its own before the sandbox starts
+(`kulisa_lua::HostApi`; the launcher's `launcher` table is one). Games run by the player get none.
 
 - `require("lib/util")` loads `lib/util.luau` from the game once and returns what it
   returns. Cycles are reported.

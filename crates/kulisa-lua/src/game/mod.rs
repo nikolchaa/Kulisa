@@ -637,6 +637,9 @@ fn config_value(lua: &Lua, v: &ConfigValue) -> mlua::Result<LuaValue> {
     }
 }
 
+/// Luau functions a program embedding the engine adds for its own use ([`Game::start_with`]).
+pub type HostApi = Rc<dyn Fn(&Lua) -> mlua::Result<()>>;
+
 /// A running game.
 pub struct Game {
     lua: Lua,
@@ -662,7 +665,20 @@ impl Game {
 
     /// Starts the game and keeps it when `kulisa.toml` or `main.luau` fail: the error view
     /// shows what went wrong. `dev` (development runs) shows every later error there too.
-    pub fn start(assets: Assets, mut renderer: Renderer, device: Device, dev: bool) -> Game {
+    pub fn start(assets: Assets, renderer: Renderer, device: Device, dev: bool) -> Game {
+        Self::start_with(assets, renderer, device, dev, None)
+    }
+
+    /// [`Game::start`] for a program that embeds the engine: `host` adds the program's own
+    /// Luau functions after the `kulisa` API and before the sandbox makes globals read-only.
+    /// Games run by the player never get any.
+    pub fn start_with(
+        assets: Assets,
+        mut renderer: Renderer,
+        device: Device,
+        dev: bool,
+        host: Option<&HostApi>,
+    ) -> Game {
         #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
         crate::web::init();
 
@@ -756,6 +772,7 @@ impl Game {
         let k: Table = lua.globals().get("kulisa").expect("the kulisa table");
         k.set("config", config.expect("converting the config")).expect("setting kulisa.config");
         lua.load(PRELUDE).set_name("@kulisa/prelude.luau").exec().expect("running the prelude");
+        let host_error = host.and_then(|h| h(&lua).err()).map(|e| format!("host API: {e}"));
         lua.sandbox(true).expect("enabling the sandbox");
         // After the sandbox, so stories see the game's globals.
         let host = StoryHost::new(&lua).expect("creating the story host");
@@ -774,7 +791,7 @@ impl Game {
         if !cfg!(target_arch = "wasm32") {
             game.start_audio();
         }
-        if let Some(e) = config_error.or(lang_error) {
+        if let Some(e) = config_error.or(lang_error).or(host_error) {
             game.start_failed(e);
         }
         if let Err(e) = game.run_main() {

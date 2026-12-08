@@ -20,7 +20,7 @@ use std::sync::Arc;
 use kulisa_core::Vec2;
 #[cfg(any(target_os = "ios", target_arch = "wasm32"))]
 use kulisa_lua::Orientation;
-use kulisa_lua::{Device, FormFactor, Game};
+use kulisa_lua::{Device, FormFactor, Game, HostApi};
 use kulisa_platform::{Assets, GameConfig};
 use kulisa_render::Renderer;
 use web_time::Instant;
@@ -65,6 +65,8 @@ struct App {
     config: Option<GameConfig>,
     /// Development run (`--dev`, `kulisa run`): live reload and every error on screen.
     dev: bool,
+    /// Luau functions the program running the engine adds (none in the player).
+    host: Option<HostApi>,
     /// Set while restarting for a reload: whether the story was saved for the new game.
     restart_saved: Option<bool>,
     /// The window took the design's shape (once: restarts keep the size the player chose).
@@ -184,6 +186,7 @@ impl App {
         proxy: EventLoopProxy<UserEvent>,
         assets: Option<Result<Assets, String>>,
         dev: bool,
+        host: Option<HostApi>,
         #[cfg(target_os = "android")] android: AndroidApp,
     ) -> Self {
         #[cfg(target_os = "ios")]
@@ -205,6 +208,7 @@ impl App {
             files: None,
             config,
             dev,
+            host,
             restart_saved: None,
             shaped: false,
             #[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
@@ -398,7 +402,7 @@ impl App {
             log::info!("live reload: watching {}", dir.display());
             self.watcher = Some(watch::Watcher::new(dir.clone()));
         }
-        let mut game = Game::start(assets, renderer, device, self.dev);
+        let mut game = Game::start_with(assets, renderer, device, self.dev, self.host.as_ref());
         if let Some(e) = missing {
             game.clear_errors();
             game.show_error(&e);
@@ -749,6 +753,7 @@ fn run_with(
     event_loop: EventLoop<UserEvent>,
     assets: Option<Result<Assets, String>>,
     dev: bool,
+    host: Option<HostApi>,
     #[cfg(target_os = "android")] android: AndroidApp,
 ) {
     let proxy = event_loop.create_proxy();
@@ -761,9 +766,9 @@ fn run_with(
         });
     }
     #[cfg(target_os = "android")]
-    let app = App::new(proxy, assets, dev, android);
+    let app = App::new(proxy, assets, dev, host, android);
     #[cfg(not(target_os = "android"))]
-    let app = App::new(proxy, assets, dev);
+    let app = App::new(proxy, assets, dev, host);
     #[cfg(target_arch = "wasm32")]
     {
         use winit::platform::web::EventLoopExtWebSys;
@@ -821,7 +826,16 @@ pub fn run() {
     let assets = Some(find_game());
     // `--dev` (what `kulisa run` passes) or KULISA_DEV=1; `?dev=1` on the web.
     let dev = kulisa_platform::dev_override() || std::env::args().skip(1).any(|a| a == "--dev");
-    run_with(event_loop, assets, dev);
+    run_with(event_loop, assets, dev, None);
+}
+
+/// Runs `assets` on the desktop for a program that embeds the engine, with its own Luau
+/// functions (`host`, see [`Game::start_with`]). `dev` turns on live reload for a game folder.
+#[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
+pub fn run_hosted(assets: Result<Assets, String>, dev: bool, host: HostApi) {
+    kulisa_platform::init_logging();
+    let event_loop = EventLoop::with_user_event().build().expect("failed to create event loop");
+    run_with(event_loop, Some(assets), dev, Some(host));
 }
 
 /// Runs the engine inside an Android `NativeActivity`, with the game in the APK's
@@ -849,5 +863,5 @@ pub fn run_android(app: AndroidApp) {
         .with_android_app(app.clone())
         .build()
         .expect("failed to create event loop");
-    run_with(event_loop, Some(assets), false, app);
+    run_with(event_loop, Some(assets), false, None, app);
 }
