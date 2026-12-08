@@ -70,6 +70,9 @@ character images to the character (one rectangle for all of a character's images
 expression keeps the framing). Missing images show a labelled placeholder. Positions are in
 `config.positions`; the main menu's scene is `config.menu_background`.
 
+An `input` line in the story shows its question in the text box and a field above it, ready to
+type in; Enter answers (`ui/prompt.luau`, `config.input_length`).
+
 The sample story stars two cats: Kitty, a white kitten, and Fluffy, an older ragdoll, in the
 kitchen and the playroom. Replace the story, the images and the colours (`config.colors`) with
 yours.

@@ -27,6 +27,7 @@ local stage = require("game/stage")
 local state = require("game/state")
 require("ui/say")
 require("ui/choice")
+require("ui/prompt")
 require("ui/quick")
 require("ui/game_menu")
 require("ui/main_menu")
@@ -38,6 +39,7 @@ prefs.load()
 
 kulisa.on("say", flow.say)
 kulisa.on("menu", flow.menu)
+kulisa.on("input", flow.input)
 kulisa.on("stage", stage.event)
 kulisa.on("restore", function(s)
     stage.restore(s)
@@ -120,6 +122,10 @@ kulisa.on("reload", function(slot)
 end)
 
 kulisa.on("key", function(key)
+    -- Keys typed into a field (the `input` prompt) are the field's.
+    if kulisa.input.text_active() then
+        return
+    end
     if key == "escape" or key == "back" then
         actions.toggle_menu("save")
         return

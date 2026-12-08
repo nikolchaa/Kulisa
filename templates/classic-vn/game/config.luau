@@ -77,6 +77,9 @@ config.transitions = {
 -- Sprite sheets by image name: config.sheets["kitty walk"] = { cols = 4, rows = 2, fps = 8 }.
 config.sheets = {}
 
+-- The longest answer an `input` prompt takes, in characters.
+config.input_length = 40
+
 -- Looks that stand for several, for layered characters (images/<tag>/<layer>/<look>.png), per
 -- tag. `default` is put on before the looks asked for:
 -- config.looks.kitty = { default = "calm", calm = "eyes_open mouth_smile", cross = "brows_down mouth_frown" }

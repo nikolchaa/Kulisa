@@ -21,6 +21,10 @@ ui.screen("say", function(props)
     local who = line and line.who
     local cps = if props and props.instant or state.mode() == "skip" then 0 else prefs.get("cps")
     local name = not busy and who and t(who.name or who.id)
+    -- A name that fills in empty (`Character("[player_name]")` before it is set) shows no box.
+    if name == "" then
+        name = nil
+    end
     return ui.box({
         visible = shown,
         ui.box({

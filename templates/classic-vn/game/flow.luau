@@ -70,6 +70,7 @@ function flow.say(line)
     end
     state.ctc:set(false)
     ui.hide("choice")
+    ui.hide("prompt")
     ui.show("say", { line = state.line, instant = state.instant })
     state.instant = false
     skip_timer, auto_timer = 0, 0
@@ -96,6 +97,24 @@ function flow.menu(items, caption)
         flow.set_mode("normal")
     end
     ui.show("choice", { items = items })
+end
+
+-- The story asks the player to type (`input name "Prompt"`): the prompt is a line, the field
+-- starts with what the variable holds.
+function flow.input(prompt, value: string)
+    flow.say(prompt)
+    state.choices = { items = {}, input = true }
+    if state.mode:peek() == "skip" then
+        flow.set_mode("normal")
+    end
+    ui.show("prompt", { value = ui.signal(value) })
+end
+
+-- Enter in the field. Spaces around the answer are dropped.
+function flow.answer(text: string)
+    ui.hide("prompt")
+    state.choices = nil
+    kulisa.story.answer((text:gsub("^%s+", ""):gsub("%s+$", "")))
 end
 
 function flow.choose(index: number)
@@ -154,6 +173,7 @@ end
 -- After rollback or load: the stage is rebuilt by ui/stage, the line shows at once.
 function flow.restored()
     ui.hide("choice")
+    ui.hide("prompt")
     state.choices = nil
     state.instant = true
     if state.transition then
