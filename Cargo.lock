@@ -1352,6 +1352,7 @@ dependencies = [
  "kulisa-core",
  "kulisa-platform",
  "kulisa-render",
+ "kulisa-renpy",
  "kulisa-story",
  "kulisa-text",
  "kulisa-ui",

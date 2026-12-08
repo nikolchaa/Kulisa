@@ -322,10 +322,32 @@ fn import(a: &Args) -> Result {
         toml
     })?;
 
+    // The game's own main menu, in a template that has a menu to replace.
+    let menu = match &imported.main_menu {
+        Some(menu)
+            if ["ui/main_menu.luau", "game/actions.luau", "game/config.luau"]
+                .iter()
+                .all(|f| dest.join(f).is_file()) =>
+        {
+            for (from, to) in &menu.copies {
+                let p = dest.join(to);
+                fs::create_dir_all(p.parent().unwrap()).map_err(|e| e.to_string())?;
+                match fs::copy(from, &p) {
+                    Ok(_) => copied += 1,
+                    Err(e) => missing.push(format!("{}: {e}", from.display())),
+                }
+            }
+            fs::write(dest.join("ui/main_menu.luau"), &menu.luau).map_err(|e| e.to_string())?;
+            "- The main menu is the game's own, as `ui/main_menu.luau`; its files are in `menu/`.\n"
+        }
+        Some(_) => "- The game's main menu was not brought over: this template has none to replace.\n",
+        None => "",
+    };
+
     let sources = stories(&dest);
     let refs: Vec<(&str, &str)> = sources.iter().map(|(p, s)| (p.as_str(), s.as_str())).collect();
     let compiled = kulisa_story::compile(&refs).map_err(|e| e.to_string()).and_then(|p| luau_syntax(&p));
-    let report = import_report(&src, &imported, copied, &missing, &compiled);
+    let report = import_report(&src, &imported, copied, &missing, &compiled, menu);
     fs::write(dest.join("IMPORT.md"), report).map_err(|e| e.to_string())?;
 
     println!(
@@ -412,6 +434,7 @@ fn import_report(
     copied: usize,
     missing: &[String],
     compiled: &std::result::Result<(), String>,
+    menu: &str,
 ) -> String {
     let mut r = format!(
         "# Imported from Ren'Py\n\nFrom `{}`: {} story files in `story/`, {copied} images and sounds copied.\n\n",
@@ -435,8 +458,10 @@ fn import_report(
          - Layered images are folders in `images/`; `config.looks` in `game/config.luau` can give an \
          attribute several layers, as an `attribute_function` did.\n\
          - The main menu shows the game's `gui.main_menu_background` (or black): `config.menu_background` \
-         in `game/config.luau`.\n\n",
+         in `game/config.luau`.\n",
     );
+    r.push_str(menu);
+    r.push('\n');
     if !missing.is_empty() {
         r.push_str("## Files that could not be copied\n\n");
         for m in missing {

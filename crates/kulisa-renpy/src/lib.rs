@@ -8,6 +8,7 @@
 
 mod expr;
 mod layered;
+mod menu;
 mod text;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -1657,6 +1658,14 @@ fn drop_unresolved(stories: &mut [(String, String)], notes: &mut Vec<Note>) {
     }
 }
 
+/// `screen main_menu()` as the template's `ui/main_menu.luau`.
+#[derive(Debug)]
+pub struct MainMenu {
+    pub luau: String,
+    /// Files to copy: from the Ren'Py game, to a path in the new game.
+    pub copies: Vec<(PathBuf, String)>,
+}
+
 /// A converted project.
 #[derive(Debug, Default)]
 pub struct Import {
@@ -1668,6 +1677,8 @@ pub struct Import {
     pub notes: Vec<Note>,
     /// The image the main menu shows (`images/<name>.png`), from `gui.main_menu_background`.
     pub menu_background: Option<String>,
+    /// The game's own main menu, when it is not Ren'Py's stock layout.
+    pub main_menu: Option<MainMenu>,
 }
 
 fn walk(dir: &Path, base: &Path, out: &mut Vec<String>) {
@@ -1949,6 +1960,16 @@ pub fn import(project: &Path) -> Result<Import, String> {
     for a in &conv.audio {
         out.copies.push((game.join(a), a.clone()));
     }
+    let menu = menu::convert(&sources, &conv.files, conv.info.size.unwrap_or((1920, 1080)));
+    if let Some(m) = menu.menu {
+        // Its screens were not left out after all.
+        conv.notes.retain(|n| {
+            !menu.screens.iter().any(|s| n.message.starts_with(&format!("screen `{s}` was left out")))
+        });
+        let copies = m.files.into_iter().map(|(from, to)| (game.join(from), to)).collect();
+        out.main_menu = Some(MainMenu { luau: m.luau, copies });
+    }
+    conv.notes.extend(menu.notes);
     out.info = conv.info.clone();
     out.notes = std::mem::take(&mut conv.notes);
     out.notes.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
