@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.1.0
+## 0.2.0
 
-First version.
+First version, released with Kulisa 0.2.0.
 
 - Highlighting for `.kulisa` story files, with Luau inside `$` lines, `lua:` blocks, conditions and `[interpolation]`.
 - Comments, brackets, indentation and folding for `.kulisa`; `.luau` files open as Luau.

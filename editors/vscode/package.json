@@ -2,7 +2,7 @@
 	"name": "kulisa",
 	"displayName": "Kulisa",
 	"description": "Kulisa story files (.kulisa): highlighting, errors as you save, labels in the outline and Go to Definition, and running your game with live reload.",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"publisher": "nikolchaa",
 	"license": "MIT",
 	"icon": "icon.png",

@@ -30,7 +30,7 @@ A game is the nearest folder up from a file that holds a `main.luau`.
 
 The `kulisa` program, on your PATH or set in `kulisa.path`. Install it as the
 [Kulisa docs](https://nikolchaa.github.io/Kulisa/start/install/) describe. Errors in the editor
-need a `kulisa` that has the `check` command (newer than 0.1.1).
+need a `kulisa` that has the `check` command (0.2.0 or newer).
 
 ## Settings
 
