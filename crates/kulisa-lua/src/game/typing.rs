@@ -152,6 +152,18 @@ impl Game {
     /// Eases the view up or down so the active field clears the keyboard.
     pub(super) fn update_pan(&mut self, dt: f32) {
         let mut st = self.state.borrow_mut();
+        // A field that is no longer on any screen (its screen was hidden) ends text entry.
+        let gone = match &st.typing.focus {
+            Some(Focus::Widget(id)) if st.typing.active => {
+                !st.ui.ui.screens.iter().any(|s| s.root.as_ref().is_some_and(|r| r.find(id).is_some()))
+            }
+            _ => false,
+        };
+        if gone {
+            st.typing.active = false;
+            st.typing.focus = None;
+            st.typing.ime_request = Some(false);
+        }
         let window_h = st.renderer.size().y as f32;
         let target = match field_range(&st) {
             Some((top, bottom)) if st.typing.active && st.typing.keyboard_px > 0.0 => {

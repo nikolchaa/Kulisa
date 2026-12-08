@@ -112,6 +112,9 @@ end
 
 -- Enter in the field. Spaces around the answer are dropped.
 function flow.answer(text: string)
+    if not (state.choices and state.choices.input) then
+        return
+    end
     ui.hide("prompt")
     state.choices = nil
     kulisa.story.answer((text:gsub("^%s+", ""):gsub("%s+$", "")))

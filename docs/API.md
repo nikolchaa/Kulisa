@@ -430,7 +430,7 @@ Text fields are made in Luau on top of a few engine pieces, so games can build t
   `kulisa.input.text_active()` to tell Enter was meant for the field.
   `edit = true` starts editing as soon as the field shows (once for each `value` signal), as for
   a question that waits for the answer.
-
+  Editing also stops when the field's screen is hidden.
 ## Sensors and haptics
 
 - `kulisa.sensors.available()` → whether the device has motion sensors (phones and tablets;
@@ -750,7 +750,8 @@ tap or key. Its volume is the channel's at that moment times `volume`.
 - `kulisa.story.load(files?)` compiles the given `.kulisa` files (default: every `.kulisa`
   file in the game). Errors name the file, line and column.
 - `kulisa.story.start(label?)` runs from `label` (default `start`).
-- `kulisa.story.next()` continues past the current line or pause; false while a menu waits.
+- `kulisa.story.next()` continues past the current line or pause; false while a menu or an
+  `input` prompt waits.
 - `kulisa.story.choose(index)` picks a menu item by its `index`.
 - `kulisa.story.answer(text)` answers an `input` prompt: `text` goes into the story variable as
   a string (never run as code).

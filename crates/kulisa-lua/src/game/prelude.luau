@@ -423,6 +423,14 @@ do
         touch()
     end
 
+    -- Text entry ended from outside (the field's screen was hidden, or a script called
+    -- stop_text): the field stops editing too.
+    kulisa.on("update", function()
+        if active and not kulisa.input.text_active() then
+            stop()
+        end
+    end)
+
     kulisa.on("text", function(s: string)
         if not active then
             return
