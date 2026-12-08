@@ -937,6 +937,25 @@ The result keeps Ren'Py's resolution (one design unit is one Ren'Py pixel, so ar
 authored); classic-vn scales its interface with the design height so it looks the same at
 1280x720 as at 1920x1080.
 
+### Editor support
+
+`kulisa check [GAME] [--json]` (`kulisa-cli/src/check.rs`) compiles every `.kulisa` file and
+`lang/*.txt` the way the runtime does when the story starts, prints every error and exits 1
+when there are any. `--json` prints one line, `{"stories","languages","errors":[{"file",
+"line","col","message"}]}`, with paths relative to the game and 1-based columns counted in
+characters. It does not run Luau, so Luau syntax errors and unknown text tags are still only
+found by the running game.
+
+`editors/vscode` is the VS Code extension, plain JavaScript with no runtime dependencies and
+no build step. The TextMate grammar is shared with the website. It embeds `source.luau`, then
+`source.lua` as a fallback, because VS Code has no Luau grammar of its own. The extension
+declares the `luau` language for `.luau` files but brings no Luau grammar. On save it runs
+`kulisa check --json` for the game (the nearest folder up with a `main.luau`) and replaces that
+game's diagnostics. Outline, Go to Definition and workspace symbols come from a line scan of
+top-level `label`/`define`/`default`/`transform` (`src/scan.js`, tested with `node --test`).
+Run opens a terminal on `kulisa run`. Grammar tests use vscode-tmgrammar-test with stand-in
+Luau and Lua grammars. CI job `vscode` runs both test suites.
+
 ### Website
 
 `site/` is the website: a Starlight (Astro) project with the landing page, getting started
@@ -945,7 +964,7 @@ pushes to `main`). The docs live next to the code so they change in the same com
 `site/scripts/play.mjs` builds every template and demo for the web into `site/public/play/`:
 each game gets its page and `game.kpak`, and all share one player (`play/player/`), so the
 site carries the wasm once. Pages embed a game only when the reader presses Play. The
-`.kulisa` syntax highlighting is a TextMate grammar (`site/src/kulisa.tmLanguage.json`).
+`.kulisa` syntax highlighting is a TextMate grammar (`editors/vscode/syntaxes/kulisa.tmLanguage.json`, shared by the site and the VS Code extension).
 Screenshots come from the headless tests (`KULISA_SHOTS`) into `docs/media/`.
 
 ## 12. Risks
@@ -1090,3 +1109,5 @@ Screenshots come from the headless tests (`KULISA_SHOTS`) into `docs/media/`.
 | 2026-12-08 | A window frame that would look like the one on screen is neither drawn nor presented, and the next frame waits for the display's refresh on a timer: an idle main menu went from 14–21% of a core to 4–6% (Ren'Py: 7–9%). "The same" is a hash of the frame's geometry and passes plus a renderer revision that every texture write, size, shader or target change bumps; frames with shaders, effects or particles (which read the clock) always draw. Kept in the renderer rather than tracked per node, so nothing Luau changes can be missed. A repaint the system asks for, an uncovered window or a scale change draws in full. Game logic still runs every refresh. |
 | 2026-12-08 | Layered characters keep their looks across `show`s, as Ren'Py keeps attributes, which replaces the 2026-10-31 choice of naming every look each time. The VM remembers the words, not the template: it takes a rollback checkpoint before the game's handlers see the lines leading to it, so anything the template remembered would lag a line behind. Each shown tag keeps the words of its earlier `show`s (each once, a repeated one moving to the end), and what they mean stays with the game: classic-vn applies them layer by layer, and plain images ignore them. Saves still describe the stage completely, with the words as written, so a changed `config.looks` applies to old saves too. |
 | 2026-12-08 | Stories get `persistent`, data that outlasts playthroughs and saves (endings seen, achievements, settings a story checks), as in Ren'Py, where conditions on it are common (16 in Learn to Code RPG). Unset fields read nil, as Ren'Py's read `None`, so a story needs no `default` to test a flag. Like Ren'Py it does not roll back: a flag set and then scrolled back past stays set, and a replayed `$ persistent.n += 1` counts again; rolling it back would make "seen the ending" depend on where the player scrolled. It is one plain-data map in the existing persistent storage, compared as data rather than watched with metatables, so changes deep inside tables count and game Luau can use the same table (`kulisa.story.persistent()`). The importer converts `persistent.x` reads and writes, `default persistent.x`, and `x is None` / `is not None` (as `== nil` / `~= nil`). |
+| 2026-12-08 | Editor tooling lives in this repository (`editors/vscode`, and the launcher as a crate), so the grammar, the story language and the CLI change together. The extension is plain JavaScript with one test-only dependency, and asks the `kulisa` command for errors (`kulisa check --json`) rather than reimplementing the parser in JavaScript or shipping a language server. Errors then match the engine's exactly, and the cost is one process per save. |
+| 2026-12-08 | The extension brings no Luau grammar. Embedded Luau uses `source.luau` when a Luau extension provides it and VS Code's built-in Lua grammar otherwise. Shipping our own `source.luau` would compete with a real Luau extension's grammar for the same scope. |

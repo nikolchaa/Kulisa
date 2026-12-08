@@ -24,6 +24,11 @@ story/script.kulisa:12:8: error: expected `if <condition>:`
 During development (`kulisa run`) the errors appear over the game. Fix them and save; live
 reload picks the fix up.
 
+To check without starting the game, run `kulisa check` in the game's folder. It reads every
+story file and language file, prints every error and fails when there are any, so it also fits
+a script or CI. `kulisa check --json` prints them as JSON for editors; the
+[VS Code extension](../../start/editor/) uses it to show errors as you save.
+
 ## Two passes
 
 The check runs in two passes. The first reads the shape of each line. Only when every line

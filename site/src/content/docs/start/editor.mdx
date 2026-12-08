@@ -1,0 +1,55 @@
+---
+title: Editor setup
+description: Write stories in VS Code with highlighting, errors as you save, labels in the outline and one-click runs.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Story files are plain text, so any editor works. VS Code has a Kulisa extension that knows the
+story language.
+
+## VS Code
+
+Install **Kulisa** from the Extensions view, then open your game's folder. (Until it is on the
+Marketplace, run it from source: see `editors/vscode/PUBLISHING.md` in the
+[repository](https://github.com/nikolchaa/Kulisa/tree/main/editors/vscode).) It gives you:
+
+- **Highlighting** for `.kulisa` files, with the Luau in `$` lines, `lua:` blocks, conditions and
+  `[interpolation]` highlighted as Luau, and unknown text tags marked.
+- **Errors as you save.** Saving a story, a language file or `kulisa.toml` runs `kulisa check`
+  and lists every error in the game in Problems, underlined where it is.
+- **Navigation.** Labels, defines, defaults and transforms are in the Outline and in
+  **Go to Symbol in Workspace** (Ctrl+T). **Go to Definition** (F12) on a `jump` or `call`
+  target, a character or a transform name opens where it is defined.
+- **Run with live reload.** The ▶ button in the editor's title bar, or
+  **Kulisa: Run Game (Live Reload)** in the Command Palette, runs `kulisa run` in a terminal.
+  Save a story or a script and the running game picks it up.
+- **Snippets** for labels, characters, dialogue, menus, choices, conditions, the stage, sound,
+  jumps and transforms: type `menu` or `label` and press Tab.
+- **Editing help**: `#` comments with Ctrl+/, indentation after a line ending in `:`, folding by
+  indentation, and spaces instead of tabs (tabs are an error in story files).
+
+The extension runs the `kulisa` command it finds on your PATH. If you installed Kulisa
+somewhere else, set **Kulisa: Path** (`kulisa.path`) in the settings to the program.
+
+<Aside>
+`.luau` files open as Luau. For Luau highlighting and completion in your scripts, also install
+a Luau extension, such as Luau Language Server.
+</Aside>
+
+## Checking from the command line
+
+`kulisa check` does what the extension does on save, from a terminal:
+
+```text
+$ kulisa check
+story/script.kulisa:12:10: error: unknown label `cafe_tak`; did you mean `cafe_talk`?
+   |
+12 |     jump cafe_tak
+   |          ^
+
+1 story files, 0 language files, 1 error.
+```
+
+It compiles the story and the language files without starting the game. Mistakes in Luau code
+and unknown text tags show up when the game runs, in its error view.
