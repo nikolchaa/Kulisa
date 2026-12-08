@@ -1,0 +1,104 @@
+# SYNTAX TEST "source.kulisa" "statements, as the parser in crates/kulisa-story reads them"
+# A whole-line comment.
+# <----------------------- comment.line.number-sign.kulisa
+define mila = Character("Mila", { color = "#e8a0bf" })
+# <------ storage.type.kulisa
+#      ^^^^ variable.other.constant.kulisa
+#           ^ keyword.operator.assignment.kulisa
+#                                         ^^^^^^^^^ meta.embedded.line.luau string.quoted.double.luau
+#                                          ^ - comment
+default trust = 0
+# <------- storage.type.kulisa
+#               ^ meta.embedded.line.luau constant.numeric.luau
+
+label chapter1.cafe:
+# <----- keyword.control.kulisa
+#     ^^^^^^^^^^^^^ entity.name.function.label.kulisa
+#                  ^ punctuation.separator.kulisa
+    scene bg cafe with fade
+#   ^^^^^ keyword.control.kulisa
+#         ^^ variable.other.image.kulisa
+#            ^^^^ variable.other.image.kulisa
+#                 ^^^^ keyword.control.kulisa
+#                      ^^^^ support.function.transition.kulisa
+    show mila smile at left with dissolve
+#             ^^^^^ variable.other.image.kulisa
+#                   ^^ keyword.control.kulisa
+#                      ^^^^ support.constant.position.kulisa
+#                           ^^^^ keyword.control.kulisa
+#                                ^^^^^^^^ support.function.transition.kulisa
+    show without_hat
+#        ^^^^^^^^^^^ variable.other.image.kulisa
+    hide mila
+#   ^^^^ keyword.control.kulisa
+#        ^^^^ variable.other.image.kulisa
+    mila "Hello."
+#   ^^^^ entity.name.type.character.kulisa
+#        ^^^^^^^^ string.quoted.double.kulisa
+    "Narration with no speaker."
+#   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ string.quoted.double.kulisa - entity.name.type.character.kulisa
+    žana "Unicode names work."
+#   ^^^^ entity.name.type.character.kulisa
+    $ trust += #bag
+#   ^ keyword.control.kulisa
+#     ^^^^^^^^^^^^^ meta.embedded.line.luau
+#              ^ keyword.operator.length.luau - comment
+    if player:has("key") and trust > 2:
+#   ^^ keyword.control.kulisa
+#      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ meta.embedded.line.luau
+#                        ^^^ keyword.luau
+#                                     ^ punctuation.separator.kulisa
+        jump chapter1.cafe
+#       ^^^^ keyword.control.kulisa
+#            ^^^^^^^^^^^^^ entity.name.function.label.kulisa
+    elif trust == 0:
+#   ^^^^ keyword.control.kulisa
+#        ^^^^^^^^^^ meta.embedded.line.luau
+    else:
+#   ^^^^ keyword.control.kulisa
+#       ^ punctuation.separator.kulisa
+        call small_talk
+#       ^^^^ keyword.control.kulisa
+#            ^^^^^^^^^^ entity.name.function.label.kulisa
+    menu:
+#   ^^^^ keyword.control.kulisa
+        mila "Coming?"
+#       ^^^^ entity.name.type.character.kulisa
+        "Yes.":
+#       ^^^^^^ string.quoted.double.kulisa
+            pass
+#           ^^^^ keyword.control.kulisa
+        "Only if you pay." if trust > 2 and not broke:
+#       ^^^^^^^^^^^^^^^^^^ string.quoted.double.kulisa
+#                          ^^ keyword.control.kulisa
+#                             ^^^^^^^^^^^^^^^^^^^^^^^ meta.embedded.line.luau
+#                                           ^^^ keyword.luau
+#                                                    ^ punctuation.separator.kulisa
+            return
+#           ^^^^^^ keyword.control.kulisa
+    play music "audio/[theme].ogg" fadein 2.5 loop
+#   ^^^^ keyword.control.kulisa
+#        ^^^^^ support.variable.channel.kulisa
+#              ^^^^^^^^^^^^^^^^^^^ string.quoted.double.file.kulisa
+#                     ^ - punctuation.section.interpolation.begin.kulisa
+#                                  ^^^^^^ keyword.other.kulisa
+#                                         ^^^ constant.numeric.kulisa
+#                                             ^^^^ keyword.other.kulisa
+    stop music fadeout 1.5
+#   ^^^^ keyword.control.kulisa
+#        ^^^^^ support.variable.channel.kulisa
+#              ^^^^^^^ keyword.other.kulisa
+#                      ^^^ constant.numeric.kulisa
+    pause 0.5
+#   ^^^^^ keyword.control.kulisa
+#         ^^^ constant.numeric.kulisa
+    movie "movies/intro.mp4"
+#   ^^^^^ keyword.control.kulisa
+#         ^^^^^^^^^^^^^^^^^^ string.quoted.double.file.kulisa
+    animate mila bob
+#   ^^^^^^^ keyword.control.kulisa
+#           ^^^^ variable.other.image.kulisa
+#                ^^^ entity.name.function.transform.kulisa
+    with dissolve
+#   ^^^^ keyword.control.kulisa
+#        ^^^^^^^^ support.function.transition.kulisa

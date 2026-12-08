@@ -1,0 +1,241 @@
+{
+	"name": "kulisa",
+	"displayName": "Kulisa story",
+	"scopeName": "source.kulisa",
+	"fileTypes": ["kulisa"],
+	"embeddedLangs": ["luau"],
+	"patterns": [
+		{ "include": "#comment" },
+		{ "include": "#lua-block" },
+		{ "include": "#transform" },
+		{ "include": "#label" },
+		{ "include": "#binding" },
+		{ "include": "#dollar" },
+		{ "include": "#condition" },
+		{ "include": "#block-keyword" },
+		{ "include": "#jump" },
+		{ "include": "#stage" },
+		{ "include": "#with" },
+		{ "include": "#play" },
+		{ "include": "#stop" },
+		{ "include": "#pause" },
+		{ "include": "#movie" },
+		{ "include": "#animate" },
+		{ "include": "#simple" },
+		{ "include": "#speaker" },
+		{ "include": "#text" },
+		{ "include": "#guard" }
+	],
+	"repository": {
+		"comment": {
+			"match": "^\\s*#.*$",
+			"name": "comment.line.number-sign.kulisa"
+		},
+		"luau": {
+			"patterns": [{ "include": "source.luau" }, { "include": "source.lua" }]
+		},
+		"lua-block": {
+			"begin": "^(\\s*)(lua)\\s*(:)\\s*$",
+			"beginCaptures": { "2": { "name": "keyword.control.kulisa" }, "3": { "name": "punctuation.separator.kulisa" } },
+			"end": "^(?!\\1\\s+\\S|\\s*$)",
+			"contentName": "meta.embedded.block.luau",
+			"patterns": [{ "include": "#luau" }]
+		},
+		"transform": {
+			"begin": "^(\\s*)(transform)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)\\s*(:)\\s*$",
+			"beginCaptures": {
+				"2": { "name": "storage.type.kulisa" },
+				"3": { "name": "entity.name.function.transform.kulisa" },
+				"4": { "name": "punctuation.separator.kulisa" }
+			},
+			"end": "^(?!\\1\\s+\\S|\\s*$)",
+			"patterns": [
+				{ "include": "#comment" },
+				{ "match": "\\b(x|y|rotation|scale|scale_x|scale_y|opacity)\\b", "name": "variable.other.property.kulisa" },
+				{ "match": "\\b(over|pause|repeat)\\b", "name": "keyword.control.kulisa" },
+				{
+					"match": "\\b(linear|in_quad|out_quad|in_out_quad|in_cubic|out_cubic|in_out_cubic|in_sine|out_sine|in_out_sine|in_back|out_back|in_out_back|out_elastic|out_bounce)\\b",
+					"name": "support.constant.ease.kulisa"
+				},
+				{ "include": "#number" }
+			]
+		},
+		"label": {
+			"match": "^\\s*(label)\\s+([\\p{L}_][\\p{L}\\p{N}_.]*)\\s*(:)",
+			"captures": {
+				"1": { "name": "keyword.control.kulisa" },
+				"2": { "name": "entity.name.function.label.kulisa" },
+				"3": { "name": "punctuation.separator.kulisa" }
+			}
+		},
+		"binding": {
+			"begin": "^\\s*(define|default)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)\\s*(=)",
+			"beginCaptures": {
+				"1": { "name": "storage.type.kulisa" },
+				"2": { "name": "variable.other.constant.kulisa" },
+				"3": { "name": "keyword.operator.assignment.kulisa" }
+			},
+			"end": "$",
+			"contentName": "meta.embedded.line.luau",
+			"patterns": [{ "include": "#luau" }]
+		},
+		"dollar": {
+			"begin": "^\\s*(\\$)",
+			"beginCaptures": { "1": { "name": "keyword.control.kulisa" } },
+			"end": "$",
+			"contentName": "meta.embedded.line.luau",
+			"patterns": [{ "include": "#luau" }]
+		},
+		"condition": {
+			"begin": "^\\s*(if|elif)\\b",
+			"beginCaptures": { "1": { "name": "keyword.control.kulisa" } },
+			"end": "(:)\\s*$",
+			"endCaptures": { "1": { "name": "punctuation.separator.kulisa" } },
+			"contentName": "meta.embedded.line.luau",
+			"patterns": [{ "include": "#luau" }]
+		},
+		"guard": {
+			"begin": "(?<=\")\\s*(if)\\b",
+			"beginCaptures": { "1": { "name": "keyword.control.kulisa" } },
+			"end": "(:)\\s*$",
+			"endCaptures": { "1": { "name": "punctuation.separator.kulisa" } },
+			"contentName": "meta.embedded.line.luau",
+			"patterns": [{ "include": "#luau" }]
+		},
+		"block-keyword": {
+			"match": "^\\s*(menu|else)\\s*(:)",
+			"captures": { "1": { "name": "keyword.control.kulisa" }, "2": { "name": "punctuation.separator.kulisa" } }
+		},
+		"jump": {
+			"match": "^\\s*(jump|call)\\s+([\\p{L}_][\\p{L}\\p{N}_.]*)",
+			"captures": {
+				"1": { "name": "keyword.control.kulisa" },
+				"2": { "name": "entity.name.function.label.kulisa" }
+			}
+		},
+		"stage": {
+			"begin": "^\\s*(scene|show|hide)\\b",
+			"beginCaptures": { "1": { "name": "keyword.control.kulisa" } },
+			"end": "$",
+			"patterns": [
+				{
+					"match": "\\b(at)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",
+					"captures": {
+						"1": { "name": "keyword.control.kulisa" },
+						"2": { "name": "support.constant.position.kulisa" }
+					}
+				},
+				{ "include": "#with-clause" },
+				{ "match": "[\\p{L}_][\\p{L}\\p{N}_]*", "name": "variable.other.image.kulisa" }
+			]
+		},
+		"with-clause": {
+			"match": "\\b(with)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",
+			"captures": {
+				"1": { "name": "keyword.control.kulisa" },
+				"2": { "name": "support.function.transition.kulisa" }
+			}
+		},
+		"with": {
+			"match": "^\\s*(with)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",
+			"captures": {
+				"1": { "name": "keyword.control.kulisa" },
+				"2": { "name": "support.function.transition.kulisa" }
+			}
+		},
+		"play": {
+			"begin": "^\\s*(play)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",
+			"beginCaptures": {
+				"1": { "name": "keyword.control.kulisa" },
+				"2": { "name": "support.variable.channel.kulisa" }
+			},
+			"end": "$",
+			"patterns": [
+				{ "include": "#file" },
+				{ "match": "\\b(fadein|loop|noloop)\\b", "name": "keyword.other.kulisa" },
+				{ "include": "#number" }
+			]
+		},
+		"stop": {
+			"begin": "^\\s*(stop)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",
+			"beginCaptures": {
+				"1": { "name": "keyword.control.kulisa" },
+				"2": { "name": "support.variable.channel.kulisa" }
+			},
+			"end": "$",
+			"patterns": [{ "match": "\\b(fadeout)\\b", "name": "keyword.other.kulisa" }, { "include": "#number" }]
+		},
+		"pause": {
+			"begin": "^\\s*(pause)\\b",
+			"beginCaptures": { "1": { "name": "keyword.control.kulisa" } },
+			"end": "$",
+			"patterns": [{ "include": "#number" }]
+		},
+		"movie": {
+			"begin": "^\\s*(movie)\\b",
+			"beginCaptures": { "1": { "name": "keyword.control.kulisa" } },
+			"end": "$",
+			"patterns": [{ "include": "#file" }]
+		},
+		"animate": {
+			"match": "^\\s*(animate)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)(?:\\s+([\\p{L}_][\\p{L}\\p{N}_]*))?",
+			"captures": {
+				"1": { "name": "keyword.control.kulisa" },
+				"2": { "name": "variable.other.image.kulisa" },
+				"3": { "name": "entity.name.function.transform.kulisa" }
+			}
+		},
+		"simple": {
+			"match": "^\\s*(return|pass)\\s*$",
+			"captures": { "1": { "name": "keyword.control.kulisa" } }
+		},
+		"speaker": {
+			"match": "^\\s*([\\p{L}_][\\p{L}\\p{N}_]*)\\s*(?=\")",
+			"captures": { "1": { "name": "entity.name.type.character.kulisa" } }
+		},
+		"file": {
+			"begin": "\"",
+			"end": "\"",
+			"name": "string.quoted.double.file.kulisa",
+			"patterns": [{ "include": "#escape" }]
+		},
+		"escape": {
+			"patterns": [
+				{ "match": "\\\\[\"\\\\nt]", "name": "constant.character.escape.kulisa" },
+				{ "match": "\\\\.", "name": "invalid.illegal.escape.kulisa" }
+			]
+		},
+		"text": {
+			"begin": "\"",
+			"end": "\"",
+			"name": "string.quoted.double.kulisa",
+			"patterns": [
+				{ "include": "#escape" },
+				{ "match": "\\[\\[|\\{\\{", "name": "constant.character.escape.kulisa" },
+				{ "include": "#interpolation" },
+				{
+					"match": "\\{/?(?:b|i|color|size|font|wave|shake|speed|ruby|w)(?:=[^}\"]*)?\\}",
+					"name": "entity.name.tag.markup.kulisa"
+				},
+				{ "match": "\\{[^}\"]*\\}", "name": "invalid.illegal.markup.kulisa" }
+			]
+		},
+		"interpolation": {
+			"begin": "\\[",
+			"end": "\\]",
+			"beginCaptures": { "0": { "name": "punctuation.section.interpolation.begin.kulisa" } },
+			"endCaptures": { "0": { "name": "punctuation.section.interpolation.end.kulisa" } },
+			"contentName": "meta.embedded.line.luau",
+			"patterns": [{ "include": "#brackets" }, { "include": "#luau" }]
+		},
+		"brackets": {
+			"begin": "\\[",
+			"end": "\\]",
+			"patterns": [{ "include": "#brackets" }, { "include": "#luau" }]
+		},
+		"number": {
+			"match": "-?\\b\\d+(\\.\\d+)?\\b",
+			"name": "constant.numeric.kulisa"
+		}
+	}
+}

@@ -1,0 +1,88 @@
+{
+	"name": "kulisa",
+	"displayName": "Kulisa",
+	"description": "Kulisa story files (.kulisa): highlighting, errors as you save, labels in the outline and Go to Definition, and running your game with live reload.",
+	"version": "0.1.0",
+	"publisher": "kulisa",
+	"license": "MIT",
+	"icon": "icon.png",
+	"homepage": "https://nikolchaa.github.io/Kulisa/",
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/nikolchaa/Kulisa",
+		"directory": "editors/vscode"
+	},
+	"bugs": { "url": "https://github.com/nikolchaa/Kulisa/issues" },
+	"engines": { "vscode": "^1.90.0" },
+	"categories": ["Programming Languages", "Snippets"],
+	"keywords": ["kulisa", "visual novel", "renpy", "luau", "interactive fiction"],
+	"main": "./src/extension.js",
+	"activationEvents": ["workspaceContains:**/main.luau"],
+	"contributes": {
+		"languages": [
+			{
+				"id": "kulisa",
+				"aliases": ["Kulisa", "kulisa"],
+				"extensions": [".kulisa"],
+				"configuration": "./language-configuration.json"
+			},
+			{
+				"id": "luau",
+				"aliases": ["Luau", "luau"],
+				"extensions": [".luau"],
+				"configuration": "./luau-language-configuration.json"
+			}
+		],
+		"grammars": [
+			{
+				"language": "kulisa",
+				"scopeName": "source.kulisa",
+				"path": "./syntaxes/kulisa.tmLanguage.json",
+				"embeddedLanguages": {
+					"meta.embedded.block.luau": "luau",
+					"meta.embedded.line.luau": "luau"
+				}
+			}
+		],
+		"snippets": [{ "language": "kulisa", "path": "./snippets/kulisa.json" }],
+		"commands": [
+			{ "command": "kulisa.run", "title": "Run Game (Live Reload)", "category": "Kulisa", "icon": "$(play)" },
+			{ "command": "kulisa.check", "title": "Check Story", "category": "Kulisa" }
+		],
+		"menus": {
+			"editor/title/run": [{ "command": "kulisa.run", "when": "resourceLangId == kulisa || resourceLangId == luau" }]
+		},
+		"configuration": {
+			"title": "Kulisa",
+			"properties": {
+				"kulisa.path": {
+					"type": "string",
+					"default": "kulisa",
+					"scope": "machine-overridable",
+					"markdownDescription": "The `kulisa` program. Leave as `kulisa` to use the one on your PATH."
+				},
+				"kulisa.checkOnSave": {
+					"type": "boolean",
+					"default": true,
+					"markdownDescription": "Run `kulisa check` when a story, language file or `kulisa.toml` is saved, and show the errors in Problems."
+				}
+			}
+		},
+		"configurationDefaults": {
+			"[kulisa]": {
+				"editor.insertSpaces": true,
+				"editor.tabSize": 4,
+				"editor.detectIndentation": false
+			}
+		}
+	},
+	"scripts": {
+		"test": "npm run test:unit && npm run test:grammar",
+		"test:unit": "node --test test/scan.test.js",
+		"test:grammar": "vscode-tmgrammar-test -g test/grammar/luau-stub.json -g test/grammar/lua-stub.json \"test/grammar/*.kulisa\"",
+		"package": "npx @vscode/vsce package"
+	},
+	"devDependencies": {
+		"vscode-tmgrammar-test": "0.1.3"
+	}
+}

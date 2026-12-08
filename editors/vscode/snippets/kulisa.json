@@ -1,0 +1,109 @@
+{
+	"Label": {
+		"prefix": "label",
+		"body": ["label ${1:name}:", "\t$0"],
+		"description": "A label: a named place in the story"
+	},
+	"Character": {
+		"prefix": "character",
+		"body": ["define ${1:mila} = Character(\"${2:Mila}\", { color = \"${3:#e8a0bf}\" })"],
+		"description": "Define a character"
+	},
+	"Define": {
+		"prefix": "define",
+		"body": ["define ${1:NAME} = ${2:value}"],
+		"description": "A constant"
+	},
+	"Default": {
+		"prefix": "default",
+		"body": ["default ${1:name} = ${2:0}"],
+		"description": "A story variable, saved with the game"
+	},
+	"Say": {
+		"prefix": "say",
+		"body": ["${1:mila} \"${2:Hello.}\""],
+		"description": "A line of dialogue"
+	},
+	"Menu": {
+		"prefix": "menu",
+		"body": [
+			"menu:",
+			"\t${1:mila} \"${2:Question?}\"",
+			"\t\"${3:First choice}\":",
+			"\t\t${4:pass}",
+			"\t\"${5:Second choice}\":",
+			"\t\t${0:pass}"
+		],
+		"description": "A menu of choices with a caption"
+	},
+	"Choice": {
+		"prefix": "choice",
+		"body": ["\"${1:Choice}\"${2: if ${3:condition}}:", "\t${0:pass}"],
+		"description": "One menu choice, optionally with a condition"
+	},
+	"If": {
+		"prefix": "if",
+		"body": ["if ${1:condition}:", "\t${0:pass}"],
+		"description": "A conditional block"
+	},
+	"If else": {
+		"prefix": "ifelse",
+		"body": ["if ${1:condition}:", "\t${2:pass}", "else:", "\t${0:pass}"],
+		"description": "if … else"
+	},
+	"Elif": {
+		"prefix": "elif",
+		"body": ["elif ${1:condition}:", "\t${0:pass}"],
+		"description": "Another condition after an if"
+	},
+	"Scene": {
+		"prefix": "scene",
+		"body": ["scene ${1:bg} ${2:place}${3: with ${4:fade}}"],
+		"description": "Clear the stage and show a background"
+	},
+	"Show": {
+		"prefix": "show",
+		"body": ["show ${1:mila} ${2:smile}${3: at ${4:left}}${5: with ${6:dissolve}}"],
+		"description": "Show an image"
+	},
+	"Hide": {
+		"prefix": "hide",
+		"body": ["hide ${1:mila}${2: with ${3:dissolve}}"],
+		"description": "Hide an image"
+	},
+	"Play music": {
+		"prefix": "music",
+		"body": ["play music \"${1:audio/theme.ogg}\"${2: fadein ${3:2}}"],
+		"description": "Play music (loops)"
+	},
+	"Play sound": {
+		"prefix": "sound",
+		"body": ["play sound \"${1:audio/click.ogg}\""],
+		"description": "Play a sound"
+	},
+	"Stop": {
+		"prefix": "stop",
+		"body": ["stop ${1|music,sound,voice|}${2: fadeout ${3:1.5}}"],
+		"description": "Stop a channel"
+	},
+	"Jump": {
+		"prefix": "jump",
+		"body": ["jump ${1:label}"],
+		"description": "Continue at a label"
+	},
+	"Call": {
+		"prefix": "call",
+		"body": ["call ${1:label}"],
+		"description": "Run a label and come back"
+	},
+	"Transform": {
+		"prefix": "transform",
+		"body": ["transform ${1:bob}:", "\t${2:y -20} over ${3:0.5} ${4:in_out_sine}", "\t${5:y 0} over ${6:0.5} ${7:in_out_sine}", "\trepeat"],
+		"description": "A transform to play with `animate`"
+	},
+	"Lua block": {
+		"prefix": "lua",
+		"body": ["lua:", "\t$0"],
+		"description": "A block of Luau"
+	}
+}

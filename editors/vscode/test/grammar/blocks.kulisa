@@ -1,0 +1,34 @@
+# SYNTAX TEST "source.kulisa" "lua: and transform blocks end where the indentation does"
+lua:
+# <--- keyword.control.kulisa
+    local n = 1
+
+    function greet(name) return "Hi" end
+#   ^^^^^^^^ meta.embedded.block.luau keyword.luau
+#                                    ^^^ meta.embedded.block.luau keyword.luau
+label start:
+# <----- keyword.control.kulisa - meta.embedded.block.luau
+    lua:
+#   ^^^ keyword.control.kulisa
+        local m = #items
+#       ^^^^^ meta.embedded.block.luau keyword.luau
+#                 ^ meta.embedded.block.luau - comment
+    mila "Back in the story."
+#   ^^^^ entity.name.type.character.kulisa - meta.embedded.block.luau
+
+transform bob:
+# <--------- storage.type.kulisa
+#         ^^^ entity.name.function.transform.kulisa
+    y -20 over 0.5 in_out_sine
+#   ^ variable.other.property.kulisa
+#     ^^^ constant.numeric.kulisa
+#         ^^^^ keyword.control.kulisa
+#                  ^^^^^^^^^^^ support.constant.ease.kulisa
+    pause 1
+#   ^^^^^ keyword.control.kulisa
+    repeat
+#   ^^^^^^ keyword.control.kulisa
+label after:
+# <----- keyword.control.kulisa
+    y "not a property here"
+#   ^ entity.name.type.character.kulisa - variable.other.property.kulisa

@@ -2,7 +2,7 @@
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 import luau from '@shikijs/langs/luau';
-import kulisa from './src/kulisa.tmLanguage.json' with { type: 'json' };
+import kulisa from '../editors/vscode/syntaxes/kulisa.tmLanguage.json' with { type: 'json' };
 
 // GitHub Pages serves the site under /Kulisa/; with a custom domain, set KULISA_SITE_BASE=/.
 const site = process.env.KULISA_SITE_URL ?? 'https://nikolchaa.github.io';
@@ -42,6 +42,7 @@ export default defineConfig({
 					items: [
 						{ label: 'Installation', slug: 'start/install' },
 						{ label: 'Your first game', slug: 'start/first-game' },
+						{ label: 'Editor setup', slug: 'start/editor' },
 						{ label: 'Building and shipping', slug: 'start/building' },
 						{ label: 'Play the demos', slug: 'play' },
 					],

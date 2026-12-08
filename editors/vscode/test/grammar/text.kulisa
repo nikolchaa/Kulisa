@@ -1,0 +1,31 @@
+# SYNTAX TEST "source.kulisa" "dialogue text: markup, interpolation, escapes"
+label start:
+    mila "{b}Bold{/b} {wave=0.2}wave{/wave} {w=0.5} {blink}x"
+#         ^^^ entity.name.tag.markup.kulisa
+#                ^^^^ entity.name.tag.markup.kulisa
+#                     ^^^^^^^^^^ entity.name.tag.markup.kulisa
+#                                   ^^^^^^^ entity.name.tag.markup.kulisa
+#                                           ^^^^^^^ entity.name.tag.markup.kulisa
+#                                                   ^^^^^^^ invalid.illegal.markup.kulisa
+    "Trust is [trust]. A [[note] and {{brace}."
+#             ^ punctuation.section.interpolation.begin.kulisa
+#              ^^^^^ meta.embedded.line.luau
+#                   ^ punctuation.section.interpolation.end.kulisa
+#                        ^^ constant.character.escape.kulisa
+#                          ^^^^^ - meta.embedded.line.luau
+#                                    ^^ constant.character.escape.kulisa
+#                                      ^^^^^^ - entity.name.tag.markup.kulisa
+    "Item: [bag[2]] and [greet("you")]!"
+#          ^ punctuation.section.interpolation.begin.kulisa
+#           ^^^^^^ meta.embedded.line.luau
+#                 ^ punctuation.section.interpolation.end.kulisa
+#                       ^ punctuation.section.interpolation.begin.kulisa
+#                              ^^^^^ meta.embedded.line.luau string.quoted.double.luau
+#                                    ^ punctuation.section.interpolation.end.kulisa
+#                                     ^ string.quoted.double.kulisa - meta.embedded.line.luau
+    "Escapes \" \ \n \t and a bad \q."
+#            ^^ constant.character.escape.kulisa
+#            ^ constant.character.escape.kulisa
+#                 ^^ constant.character.escape.kulisa
+#                    ^^ constant.character.escape.kulisa
+#                                 ^^ invalid.illegal.escape.kulisa
