@@ -111,7 +111,7 @@ label start:
         "The hill":
             $ points -= 1
             call hill
-        "Stay":
+        "Stay" if renpy_in("x", inventory):
             pass
     if points >= 1 and not met:
         e "Nice."
@@ -167,7 +167,6 @@ label hill:
         "28: `{w}` (wait for a click)",
         "29: `extend` became a new line",
         "34: `window hide` was dropped",
-        "42: choice condition `'x' in inventory`: `in` expressions are not converted",
         "49: `$` line not converted",
         "50: `while` loops are not converted",
         "52: transition `moveoutright` became `dissolve`",

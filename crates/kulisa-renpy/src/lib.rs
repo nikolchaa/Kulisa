@@ -1423,6 +1423,7 @@ const LUAU_GLOBALS: &[&str] = &[
     "pcall",
     "Character",
     "kulisa",
+    expr::IN_HELPER,
 ];
 
 /// The names `value` (Luau) reads a field of, indexes or calls: those fail at startup when
@@ -1598,6 +1599,23 @@ fn walk(dir: &Path, base: &Path, out: &mut Vec<String>) {
     }
 }
 
+/// Python's `x in c`: an item of a list, a key of a dict, or part of a string.
+const IN_HELPER_FILE: &str = r#"# Python's `x in c`, as the Ren'Py import converts it.
+lua:
+    function renpy_in(x, c)
+        if type(c) == "string" then
+            return type(x) == "string" and string.find(c, x, 1, true) ~= nil
+        end
+        if type(c) ~= "table" then
+            return false
+        end
+        if #c > 0 then
+            return table.find(c, x) ~= nil
+        end
+        return c[x] ~= nil
+    end
+"#;
+
 const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp"];
 
 /// Reads a Ren'Py project (the folder with `game/`, or `game/` itself).
@@ -1632,6 +1650,11 @@ pub fn import(project: &Path) -> Result<Import, String> {
     }
     if let Some(s) = conv.speakers_file() {
         out.stories.push(("story/speakers.kulisa".into(), s));
+    }
+    // Python's `x in c` became a call to a helper the game now needs.
+    let call = format!("{}(", expr::IN_HELPER);
+    if out.stories.iter().any(|(_, s)| s.contains(&call)) {
+        out.stories.push(("story/renpy.kulisa".into(), IN_HELPER_FILE.into()));
     }
     drop_unresolved(&mut out.stories, &mut conv.notes);
 

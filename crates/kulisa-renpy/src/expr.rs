@@ -180,6 +180,7 @@ fn builtin(name: &str) -> Option<&'static str> {
         "round" => "math.round",
         "renpy.random.randint" | "renpy.random.random" => "math.random",
         "Character" | "DynamicCharacter" => "Character",
+        IN_HELPER => IN_HELPER,
         _ => return None,
     })
 }
@@ -211,9 +212,79 @@ pub(crate) fn expr(src: &str) -> Result<String> {
     expr_toks(&tokenize(src)?)
 }
 
+/// The helper `x in c` becomes (Python's membership: an item of a list, a key of a dict, or
+/// part of a string). The import writes it into the game when a story uses it.
+pub(crate) const IN_HELPER: &str = "renpy_in";
+
+/// Rewrites the first top-level `a in b` / `a not in b` as `renpy_in(a, b)` /
+/// `not renpy_in(a, b)`, or returns None when there is none (or it is a `for ... in`).
+fn membership(toks: &[Tok]) -> Option<Vec<Tok>> {
+    let ident = |t: &Tok, w: &str| matches!(t, Tok::Ident(n) if n == w);
+    let mut depth = 0;
+    let mut at = None;
+    for (i, t) in toks.iter().enumerate() {
+        match t {
+            Tok::Open(_) => depth += 1,
+            Tok::Close(_) => depth -= 1,
+            Tok::Ident(n) if depth == 0 && n == "for" => return None,
+            Tok::Ident(n) if depth == 0 && n == "in" && at.is_none() => at = Some(i),
+            _ => {}
+        }
+    }
+    let at = at?;
+    let negated = at > 0 && ident(&toks[at - 1], "not");
+    let left_end = if negated { at - 1 } else { at };
+    // Operands stop at what binds more loosely: `and`, `or`, `not`, `if`, `else`, `,`, `:`.
+    let stop = |t: &Tok| {
+        matches!(t, Tok::Comma | Tok::Colon)
+            || ["and", "or", "not", "if", "else", "lambda"].iter().any(|w| ident(t, w))
+    };
+    let mut start = left_end;
+    let mut d = 0;
+    while start > 0 {
+        match &toks[start - 1] {
+            Tok::Close(_) => d += 1,
+            Tok::Open(_) => d -= 1,
+            t if d == 0 && stop(t) => break,
+            _ => {}
+        }
+        start -= 1;
+    }
+    let mut end = at + 1;
+    let mut d = 0;
+    while end < toks.len() {
+        match &toks[end] {
+            Tok::Open(_) => d += 1,
+            Tok::Close(_) => d -= 1,
+            t if d == 0 && stop(t) => break,
+            _ => {}
+        }
+        end += 1;
+    }
+    let (left, right) = (&toks[start..left_end], &toks[at + 1..end]);
+    if left.is_empty() || right.is_empty() {
+        return None;
+    }
+    let mut out = toks[..start].to_vec();
+    if negated {
+        out.push(Tok::Ident("not".into()));
+    }
+    out.push(Tok::Ident(IN_HELPER.into()));
+    out.push(Tok::Open('('));
+    out.extend_from_slice(left);
+    out.push(Tok::Comma);
+    out.extend_from_slice(right);
+    out.push(Tok::Close(')'));
+    out.extend_from_slice(&toks[end..]);
+    Some(out)
+}
+
 pub(crate) fn expr_toks(toks: &[Tok]) -> Result<String> {
     if toks.is_empty() {
         return Err("empty expression".into());
+    }
+    if let Some(rewritten) = membership(toks) {
+        return expr_toks(&rewritten);
     }
     let mut out: Vec<String> = Vec::new();
     let mut i = 0;
@@ -486,10 +557,32 @@ mod tests {
     }
 
     #[test]
+    fn membership() {
+        assert_eq!(expr("'key' in bag").unwrap(), "renpy_in(\"key\", bag)");
+        assert_eq!(expr("x not in bag and y").unwrap(), "not renpy_in(x, bag) and y");
+        assert_eq!(expr("not a in b or c").unwrap(), "not renpy_in(a, b) or c");
+        assert_eq!(
+            expr("a and len(s) in [1, 2] and b in c").unwrap(),
+            "a and renpy_in(#s, { 1, 2 }) and renpy_in(b, c)"
+        );
+        assert_eq!(
+            expr("f(x in y)").unwrap_err(),
+            "`f(...)` calls Python code (the game's or Ren'Py's), which is not converted"
+        );
+        assert!(expr("[x for x in bag]").is_err());
+    }
+
+    #[test]
     fn unsupported_expressions() {
-        for src in
-            ["x in bag", "bag[0]", "f'{x}'", "'%d' % n", "a if b else c", "s.upper()", "renpy.showing('x')"]
-        {
+        for src in [
+            "[x for x in bag]",
+            "bag[0]",
+            "f'{x}'",
+            "'%d' % n",
+            "a if b else c",
+            "s.upper()",
+            "renpy.showing('x')",
+        ] {
             assert!(expr(src).is_err(), "{src}");
         }
     }
