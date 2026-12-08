@@ -209,6 +209,22 @@ pub fn package_tool(opts: &Options, out: &Path, ready: Option<&Path>) -> Result 
     if host == "macos" {
         sign_ad_hoc(&folder.join(name))?;
     }
+
+    // The launcher: its program, and its screens packed as a game beside it.
+    let launcher = if host == "macos" {
+        macos::compile(opts, root, "kulisa-launcher", "kulisa-launcher", true, &[])?
+    } else {
+        run(&mut opts.cargo(root, "kulisa-launcher", &["--bin", "kulisa-launcher"]))?;
+        let name = if host == "windows" { "kulisa-launcher.exe" } else { "kulisa-launcher" };
+        root.join("target").join(opts.profile_dir()).join(name)
+    };
+    let launcher_name = if host == "windows" { "kulisa-launcher.exe" } else { "kulisa-launcher" };
+    copy_file(&launcher, &folder.join(launcher_name))?;
+    if host == "macos" {
+        sign_ad_hoc(&folder.join(launcher_name))?;
+    }
+    let screens = kulisa_platform::build_pack(&root.join("crates/kulisa-launcher/game"))?;
+    crate::write(&folder.join("launcher.kpak"), screens)?;
     copy_file(&root.join("LICENSE"), &folder.join("LICENSE"))?;
     crate::write_licenses(&folder)?;
     crate::copy_game(&opts.engine.templates(), &folder.join("templates"))?;
@@ -221,7 +237,8 @@ pub fn package_tool(opts: &Options, out: &Path, ready: Option<&Path>) -> Result 
         eprintln!("tool ready: {}", archive.display());
     } else {
         let archive = out.join(format!("kulisa-{host}.tar.gz"));
-        let executable = |p: &str| p == "kulisa/kulisa" || p.ends_with("/kulisa-player");
+        let executable =
+            |p: &str| p == "kulisa/kulisa" || p == "kulisa/kulisa-launcher" || p.ends_with("/kulisa-player");
         tar::pack(&folder, "kulisa", &executable, &archive)?;
         eprintln!("tool ready: {}", archive.display());
     }
