@@ -1740,6 +1740,10 @@ fn story_persistent_data_outlives_playthroughs() {
     let g = game!("main.luau" => src, "s.kulisa" => story);
     assert_eq!(lines(&g), ["Welcome back, run 3."]);
     assert!(g.eval::<bool>("t", "return kulisa.story.persistent().endings.good").unwrap());
+    // Loading a save leaves it alone too.
+    g.eval::<()>("t", "kulisa.save.write('s1'); kulisa.story.persistent().runs = 10; kulisa.save.load('s1')")
+        .unwrap();
+    assert_eq!(g.eval::<i64>("t", "return kulisa.story.persistent().runs").unwrap(), 10);
     drop(g);
     let _ = std::fs::remove_dir_all(kulisa_platform::data_dir(&id).unwrap());
 }
