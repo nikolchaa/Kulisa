@@ -273,6 +273,12 @@ pub(crate) fn expr_toks(toks: &[Tok]) -> Result<String> {
                     {
                         return Err(format!("`{path}` is Ren'Py's own and is not converted"));
                     }
+                    // Ren'Py reserves names starting with `_` (`_return`, `_preferences`).
+                    if path.starts_with('_') {
+                        return Err(format!(
+                            "`{path}` is Ren'Py's own (it reserves names starting with `_`) and is not converted"
+                        ));
+                    }
                     out.push(path);
                     i = j;
                     continue;

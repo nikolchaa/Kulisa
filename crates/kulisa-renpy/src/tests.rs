@@ -360,3 +360,29 @@ fn styles_are_one_note() {
 fn keywords_match_the_story_language() {
     assert_eq!(KULISA_KEYWORDS, kulisa_story::ast::KEYWORDS);
 }
+
+#[test]
+fn story_lines_that_need_left_out_names_are_left_out() {
+    let story = "default plan = {}\n\nlabel start:\n    $ guess = {}\n    if plan.ok:\n        $ today = calendar.day\n    elif tutorial.ready:\n        \"No.\"\n    elif guess.ok:\n        \"Yes.\"\n";
+    let mut stories = vec![("story/s.kulisa".to_string(), story.to_string())];
+    let mut notes = Vec::new();
+    drop_unresolved(&mut stories, &mut notes);
+    assert_eq!(
+        stories[0].1,
+        "default plan = {}\n\nlabel start:\n    $ guess = {}\n    if plan.ok:\n        # Ren'Py: $ today = calendar.day\n        pass\n    # Ren'Py: elif tutorial.ready:\n    elif false:\n        \"No.\"\n    elif guess.ok:\n        \"Yes.\"\n"
+    );
+    assert_eq!(notes.len(), 2, "{notes:?}");
+    let program = kulisa_story::compile(&[("s.kulisa", &stories[0].1)]);
+    assert!(program.is_ok(), "{}", program.err().unwrap());
+    // Ren'Py's own names (`_return`) are never converted.
+    let mut c = Converter::default();
+    let out = c.convert("t.rpy", "label start:\n    $ choice = _return\n");
+    assert!(out.contains("# Ren'Py: $ choice = _return"), "{out}");
+}
+
+#[test]
+fn reads_that_fail_on_nil() {
+    assert_eq!(names_dereferenced("#bag + x.y ~= 2 and z[1] or f(1)"), ["bag", "x", "z", "f"]);
+    assert_eq!(names_dereferenced("name .. \" and \" .. other"), Vec::<String>::new());
+    assert_eq!(names_dereferenced("{ [WORK] = 1, [\"k\"] = v }"), ["WORK"]);
+}

@@ -1428,12 +1428,25 @@ const LUAU_GLOBALS: &[&str] = &[
 /// The names `value` (Luau) reads a field of, indexes or calls: those fail at startup when
 /// nothing defines them, where a plain unknown name is only nil.
 fn names_dereferenced(value: &str) -> Vec<String> {
-    let Ok(toks) = expr::tokenize(value) else { return Vec::new() };
+    // The Python tokenizer reads Luau once its two own operators are spelled out: `~=` and
+    // `#` (length, which fails on nil like a field read).
+    const LEN: &str = "__luau_len__";
+    let value = value.replace("~=", "!=").replace('#', &format!(" {LEN} "));
+    let Ok(toks) = expr::tokenize(&value) else { return Vec::new() };
     let mut out = Vec::new();
     for (k, t) in toks.iter().enumerate() {
         let expr::Tok::Ident(name) = t else { continue };
-        let after_dot = k > 0 && toks[k - 1] == expr::Tok::Op(".".into());
-        let accessed = matches!(toks.get(k + 1), Some(expr::Tok::Op(d)) if d == ".")
+        if name == LEN {
+            continue;
+        }
+        if k > 0 && toks[k - 1] == expr::Tok::Ident(LEN.into()) {
+            out.push(name.clone());
+            continue;
+        }
+        // `a.b` reads a field; `a .. b` joins strings.
+        let dot = expr::Tok::Op(".".into());
+        let after_dot = k > 0 && toks[k - 1] == dot && (k < 2 || toks[k - 2] != dot);
+        let accessed = (toks.get(k + 1) == Some(&dot) && matches!(toks.get(k + 2), Some(expr::Tok::Ident(_))))
             || matches!(toks.get(k + 1), Some(expr::Tok::Open('[' | '(')))
             // A table key: `{ [WORK] = 1 }` fails when WORK is nil.
             || (k > 0
@@ -1488,6 +1501,69 @@ fn drop_unresolved(stories: &mut [(String, String)], notes: &mut Vec<Note>) {
         }
         if !changed {
             break;
+        }
+    }
+
+    // The same in the story: `$` lines and conditions that read a field of, index or call a
+    // name nothing gives a value would stop the game when they run. Names `$` lines and
+    // `lua:` blocks assign count as given.
+    for (_, src) in stories.iter() {
+        for l in src.lines() {
+            let t = l.trim_start();
+            let t = t.strip_prefix("$ ").unwrap_or(t);
+            let end = t.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(t.len());
+            let (name, rest) = t.split_at(end);
+            let rest = rest.trim_start();
+            let assigns = ["=", "+=", "-=", "*=", "/=", "%=", "..="]
+                .iter()
+                .any(|op| rest.starts_with(op) && !rest.starts_with("=="));
+            if is_ident(name) && assigns && l.starts_with(' ') {
+                known.insert(name.to_string());
+            }
+        }
+    }
+    let missing = |code: &str| {
+        names_dereferenced(code)
+            .into_iter()
+            .find(|r| !known.contains(r) && !LUAU_GLOBALS.contains(&r.as_str()))
+    };
+    for (path, src) in stories.iter_mut() {
+        let mut out = Vec::new();
+        let mut changed = false;
+        for (n, l) in src.lines().enumerate() {
+            let indent = &l[..l.len() - l.trim_start().len()];
+            let t = l.trim_start();
+            let note = |m: &str, what: &str| Note {
+                file: path.clone(),
+                line: n + 1,
+                message: format!("`{t}` uses `{m}`, which the import left out; {what}"),
+            };
+            if let Some(code) = t.strip_prefix("$ ")
+                && let Some(m) = missing(code)
+            {
+                notes.push(note(&m, "the line is left out"));
+                out.push(format!("{indent}# Ren'Py: {t}"));
+                out.push(format!("{indent}pass"));
+                changed = true;
+                continue;
+            }
+            let cond =
+                ["if ", "elif "].iter().find_map(|kw| Some((*kw, t.strip_prefix(kw)?.strip_suffix(':')?)));
+            if let Some((kw, c)) = cond
+                && let Some(m) = missing(c)
+            {
+                notes.push(note(&m, "the branch is skipped (`false`)"));
+                out.push(format!("{indent}# Ren'Py: {t}"));
+                out.push(format!("{indent}{kw}false:"));
+                changed = true;
+                continue;
+            }
+            out.push(l.to_string());
+        }
+        if changed {
+            let mut text = out.join("\n");
+            text.push('\n');
+            *src = text;
         }
     }
 }
