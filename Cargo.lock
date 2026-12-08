@@ -1356,7 +1356,6 @@ dependencies = [
  "kulisa-platform",
  "kulisa-render",
  "kulisa-runtime",
- "log",
  "pollster",
  "rfd",
 ]

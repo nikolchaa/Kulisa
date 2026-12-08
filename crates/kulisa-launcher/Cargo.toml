@@ -17,7 +17,6 @@ kulisa-cli.workspace = true
 kulisa-lua.workspace = true
 kulisa-platform.workspace = true
 kulisa-runtime.workspace = true
-log.workspace = true
 rfd = "0.18"
 
 [dev-dependencies]
