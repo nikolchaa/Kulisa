@@ -12,3 +12,4 @@ publish = false
 kira.workspace = true
 rtrb = "0.4"
 log.workspace = true
+opus-rs = "0.1.42"

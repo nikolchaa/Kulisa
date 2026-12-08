@@ -1197,11 +1197,11 @@ impl Converter {
             return false;
         };
         let ext = path.rsplit_once('.').map_or(String::new(), |(_, e)| e.to_ascii_lowercase());
-        if !["ogg", "mp3", "wav", "flac"].contains(&ext.as_str()) {
+        if !["ogg", "opus", "mp3", "wav", "flac"].contains(&ext.as_str()) {
             self.tally(
                 line.no,
                 format!(
-                    "`.{ext}` audio does not play in Kulisa (Ogg Vorbis, MP3, WAV and FLAC do); convert it, \
+                    "`.{ext}` audio does not play in Kulisa (Ogg Vorbis and Opus, MP3, WAV and FLAC do); convert it, \
                      for example `ffmpeg -i music.{ext} -c:a libvorbis music.ogg`, and change the `play` lines"
                 ),
             );

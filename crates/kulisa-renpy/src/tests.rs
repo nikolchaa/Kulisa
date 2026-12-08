@@ -322,14 +322,15 @@ fn bindings_that_need_left_out_names_are_left_out() {
 
 #[test]
 fn audio_parts_formats_and_animation_blocks() {
-    let mut c =
-        Converter::new(["audio/ring.wav", "audio/theme.opus"].map(String::from).into_iter().collect());
+    let mut c = Converter::new(
+        ["audio/ring.wav", "audio/theme.opus", "audio/old.aiff"].map(String::from).into_iter().collect(),
+    );
     let script = "define flash = Fade(0.1, 0.0, 0.5, color=\"#fff\")
 ";
     c.prescan(script);
     let out = c.convert(
         "t.rpy",
-        "define flash = Fade(0.1, 0.0, 0.5, color=\"#fff\")\nlabel start:\n    play sound \"<from 1 to 2.5>audio/ring.wav\"\n    play music theme\n    show hero happy:\n        xalign 0.2\n    with flash\n    $ award(name=\"First\", points=2)\n    \"[quiz.end] and [bad thing?]\"\n",
+        "define flash = Fade(0.1, 0.0, 0.5, color=\"#fff\")\nlabel start:\n    play sound \"<from 1 to 2.5>audio/ring.wav\"\n    play music theme\n    play sound \"audio/old.aiff\"\n    show hero happy:\n        xalign 0.2\n    with flash\n    $ award(name=\"First\", points=2)\n    \"[quiz.end] and [bad thing?]\"\n",
     );
     assert!(out.contains("play sound \"audio/ring.wav\""), "{out}");
     assert!(out.contains("play music \"audio/theme.opus\""), "{out}");
@@ -337,7 +338,8 @@ fn audio_parts_formats_and_animation_blocks() {
     assert!(out.contains("# Ren'Py: $ award(name=\"First\", points=2)"), "{out}");
     assert!(out.contains("\"[quiz[\\\"end\\\"]] and [[bad thing?]\""), "{out}");
     has_note(&c, "partial playback `<from 1 to 2.5>` was dropped");
-    has_note(&c, "`.opus` audio does not play in Kulisa");
+    has_note(&c, "`.aiff` audio does not play in Kulisa");
+    assert!(!notes(&c).iter().any(|n| n.contains("`.opus`")), "Opus plays");
     has_note(&c, "animation (ATL) blocks were dropped");
     has_note(&c, "`award(...)` calls Python code");
     has_note(&c, "transition `flash` (the game's `Fade`) became `fade`");

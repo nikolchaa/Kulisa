@@ -4,6 +4,7 @@
 //! Built-in channels: `music` and `voice` play one sound at a time (a new one crossfades
 //! out the old), `sound` overlaps freely. Games add their own with [`Audio::add_channel`].
 
+pub mod opus;
 pub mod pcm;
 pub mod wav;
 
@@ -31,15 +32,21 @@ pub struct Sound(Kind);
 #[derive(Clone)]
 enum Kind {
     Static(Box<StaticSoundData>),
-    /// Encoded bytes, decoded while playing. Native only (kira streams on a thread).
+    /// Encoded bytes, decoded while playing, and whether they are Ogg Opus. Native only
+    /// (kira streams on a thread).
     #[cfg(not(target_arch = "wasm32"))]
-    Stream(Arc<[u8]>),
+    Stream(Arc<[u8]>, bool),
 }
 
 impl Sound {
     /// Decodes the whole file up front. Best for short sounds (effects, voice lines).
     pub fn decode(bytes: Vec<u8>) -> Result<Sound, String> {
-        let data = StaticSoundData::from_cursor(Cursor::new(bytes)).map_err(|e| e.to_string())?;
+        let data = if opus::is_ogg_opus(&bytes) {
+            opus::OggOpus::decode_all(bytes.into())
+        } else {
+            StaticSoundData::from_cursor(Cursor::new(bytes))
+        }
+        .map_err(|e| e.to_string())?;
         Ok(Sound(Kind::Static(Box::new(data))))
     }
 
@@ -50,8 +57,13 @@ impl Sound {
         {
             let bytes: Arc<[u8]> = bytes.into();
             // Validate now so errors surface at load time, not at play time.
-            StreamingSoundData::from_cursor(Cursor::new(bytes.clone())).map_err(|e| e.to_string())?;
-            Ok(Sound(Kind::Stream(bytes)))
+            let opus = opus::is_ogg_opus(&bytes);
+            if opus {
+                opus::OggOpus::new(bytes.clone()).map_err(|e| e.to_string())?;
+            } else {
+                StreamingSoundData::from_cursor(Cursor::new(bytes.clone())).map_err(|e| e.to_string())?;
+            }
+            Ok(Sound(Kind::Stream(bytes, opus)))
         }
         #[cfg(target_arch = "wasm32")]
         {
@@ -64,7 +76,7 @@ impl Sound {
         match &self.0 {
             Kind::Static(d) => Some(d.duration().as_secs_f64()),
             #[cfg(not(target_arch = "wasm32"))]
-            Kind::Stream(_) => None,
+            Kind::Stream(..) => None,
         }
     }
 }
@@ -211,8 +223,13 @@ where
                 Playing::Static(ch.track.play(d).map_err(|e| format!("audio: {e:?}"))?)
             }
             #[cfg(not(target_arch = "wasm32"))]
-            Kind::Stream(bytes) => {
-                let mut d = StreamingSoundData::from_cursor(Cursor::new(bytes.clone()))
+            Kind::Stream(bytes, opus) => {
+                let data = if *opus {
+                    opus::OggOpus::new(bytes.clone()).map(StreamingSoundData::from_decoder)
+                } else {
+                    StreamingSoundData::from_cursor(Cursor::new(bytes.clone()))
+                };
+                let mut d = data
                     .map_err(|e| e.to_string())?
                     .volume(volume)
                     .playback_rate(rate)

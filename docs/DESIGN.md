@@ -326,8 +326,10 @@ Implemented in M2 (`kulisa-audio`) on kira.
 - `Sound::decode` loads short sounds into memory. `Sound::stream` streams long
   music on native; kira streams on a thread, which `wasm32-unknown-unknown`
   lacks, so on the web it decodes up front.
-- Formats: Ogg Vorbis, WAV (PCM), MP3, FLAC. `wav::encode_mono16` and
-  `wav::blip` make synthesized placeholder sounds.
+- Formats: Ogg Vorbis, Ogg Opus, WAV (PCM), MP3, FLAC. Opus (what Ren'Py games ship) is
+  read by `opus.rs`: a small Ogg page reader feeding `opus-rs`, a pure-Rust port of libopus,
+  as a kira streaming decoder (seeks decode from the start: Opus needs the packets before a
+  point). `wav::encode_mono16` and `wav::blip` make synthesized placeholder sounds.
 - **Web:** browsers only start audio after a user gesture, so the runtime creates
   the audio system on the first click, tap or key.
 - **No audio device** (headless machines) is a warning, not an error.
@@ -1071,4 +1073,5 @@ Screenshots come from the headless tests (`KULISA_SHOTS`) into `docs/media/`.
 | 2026-11-01 | One-line install scripts are the main way to install: browsers' download marks are what SmartScreen and Gatekeeper act on, and files fetched by a script normally have none (checked on Windows: no mark on the installed program). Signing is left for later. Signing players would not help, since `kulisa build` changes the program. |
 | 2026-11-01 | The release workflow also runs, without publishing, when packaging code changes (`paths`), so those changes are checked without waiting for a tag or someone pressing the button. After publishing it installs from GitHub on all three desktops; a `-rc` tag makes a pre-release, the way to try that before a real version. |
 | 2026-12-07 | Back on the crates.io `mlua` (0.12.3, which ships the heap-dump fix); the git pin from 2026-10-25 is gone. |
-| 2026-12-08 | The Ren'Py importer was tried on real games (the Ren'Py tutorial, The Question, Learn to Code RPG; `docs/RENPY.md`). An imported game must start and play as far as its script converts, so the importer leaves out anything that would fail at runtime (calls into Python, reads of left-out names) rather than emitting Luau that stops the game, and follows Ren'Py's control flow (running on into the next label, labels inside labels). Two general story features came out of it: defines may use each other in any order across files (ordered by the names they use, as Ren'Py orders by init priority), and character names fill in `[expressions]` when shown. Screens, ATL, `layeredimage`, Opus audio and Python remain out of scope, with their frequency recorded. |
+| 2026-12-08 | The Ren'Py importer was tried on real games (the Ren'Py tutorial, The Question, Learn to Code RPG; `docs/RENPY.md`). An imported game must start and play as far as its script converts, so the importer leaves out anything that would fail at runtime (calls into Python, reads of left-out names) rather than emitting Luau that stops the game, and follows Ren'Py's control flow (running on into the next label, labels inside labels). Two general story features came out of it: defines may use each other in any order across files (ordered by the names they use, as Ren'Py orders by init priority), and character names fill in `[expressions]` when shown. Screens, ATL and Python remain out of scope, with their frequency recorded. |
+| 2026-12-08 | Ogg Opus plays, since Ren'Py games ship it: a small Ogg reader of our own feeds `opus-rs` (pure Rust, BSD-3, a port of libopus), plugged into kira as a streaming decoder. Chosen over `opus-decoder`, which decoded 200 times slower (28 s of music took 9 s), and over linking libopus, a C build on every target including the web. |

@@ -701,7 +701,7 @@ reused, so a chain of full-size effects ping-pongs between two textures.
 
 Channels: `music` and `voice` (one sound at a time, crossfading) and `sound` (overlapping).
 
-- `kulisa.audio.play(channel, path, { loop, volume, fade, crossfade, rate, pan })`. WAV, OGG, MP3,
+- `kulisa.audio.play(channel, path, { loop, volume, fade, crossfade, rate, pan })`. WAV, Ogg (Vorbis or Opus), MP3,
   FLAC. `rate` is the playback speed, which also shifts the pitch (1 normal, 2 an octave up,
   clamped to 0.25 to 4); `pan` runs from -1 (left) to 1 (right).
 - `kulisa.audio.stop(channel, fade?)`, `kulisa.audio.playing(channel)`.
