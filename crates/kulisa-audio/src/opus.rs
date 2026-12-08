@@ -119,6 +119,7 @@ impl Iterator for Packets {
 }
 
 /// A streaming Ogg Opus decoder for kira.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // seeking state, used only when streaming
 pub struct OggOpus {
     start: Packets,
     packets: Packets,
@@ -215,6 +216,8 @@ impl OggOpus {
     }
 }
 
+// kira streams only off the web; there `Sound::stream` decodes up front with `decode_all`.
+#[cfg(not(target_arch = "wasm32"))]
 impl kira::sound::streaming::Decoder for OggOpus {
     type Error = FromFileError;
 
