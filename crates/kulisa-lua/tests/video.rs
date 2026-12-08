@@ -156,6 +156,10 @@ fn a_cutscene_can_be_skipped_and_a_load_plays_it_again() {
     g.eval::<()>("t", "kulisa.save.load('s')").unwrap();
     assert_eq!(g.eval::<u32>("t", "return #played").unwrap(), 2, "loading onto a movie plays it again");
     assert!(g.eval::<bool>("t", "return not cutscene.done").unwrap());
+    // Space skips it too: the cutscene's screen is modal but takes no keyboard navigation.
+    g.key("space", true);
+    g.key("space", false);
+    assert!(g.eval::<bool>("t", "return cutscene.done").unwrap(), "Space skips a cutscene");
     g.eval::<()>("t", "kulisa.save.delete('s')").unwrap();
 }
 

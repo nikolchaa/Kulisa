@@ -209,7 +209,7 @@ pub struct Screen<N> {
     /// Blocks pointer input to everything below it (game menus, dialogs).
     pub modal: bool,
     pub area: Area,
-    /// Takes keyboard and gamepad navigation (modal screens always do).
+    /// Takes keyboard and gamepad navigation (modal screens do unless told otherwise).
     pub nav: bool,
     pub root: Option<Widget<N>>,
     /// Needs laying out (its tree or area changed).
@@ -247,7 +247,11 @@ impl<N: Default> Ui<N> {
         match self.screen_mut(name) {
             Some(s) => {
                 s.z = z;
-                s.modal = modal;
+                if s.modal != modal {
+                    // Navigation follows modality until set_nav says otherwise.
+                    s.modal = modal;
+                    s.nav = modal;
+                }
                 if s.area != area {
                     s.area = area;
                     s.dirty = true;
@@ -258,7 +262,7 @@ impl<N: Default> Ui<N> {
                 z,
                 modal,
                 area,
-                nav: false,
+                nav: modal,
                 root: None,
                 dirty: true,
             }),

@@ -71,7 +71,7 @@ fn score(cur: Rect, cand: Rect, dir: Direction) -> Option<f32> {
 }
 
 impl<N: Default> Ui<N> {
-    /// Marks a screen as navigable with the keyboard and gamepad (modal screens always are).
+    /// Marks a screen as navigable with the keyboard and gamepad (modal screens start out so).
     pub fn set_nav(&mut self, name: &str, nav: bool) {
         if let Some(s) = self.screen_mut(name) {
             s.nav = nav;
@@ -80,7 +80,7 @@ impl<N: Default> Ui<N> {
 
     /// The topmost screen focus works in.
     fn nav_screen(&self) -> Option<usize> {
-        self.screens.iter().rposition(|s| s.root.is_some() && (s.nav || s.modal))
+        self.screens.iter().rposition(|s| s.root.is_some() && s.nav)
     }
 
     /// Whether a screen takes keyboard and gamepad navigation now.
@@ -427,9 +427,12 @@ mod tests {
         let mut ui = ui_with(false, vec![button(1, 0.0, 0.0)]);
         assert!(!ui.nav_active());
         assert_eq!(ui.focus_move(Direction::Down), Nav::Blocked);
-        // Modal screens are navigable without asking.
+        // Modal screens are navigable without asking, unless they say otherwise (a cutscene
+        // that lets Space and Enter through to the game).
         ui.show("menu", 0, true, Area::Screen);
         assert!(ui.nav_active());
+        ui.set_nav("menu", false);
+        assert!(!ui.nav_active());
     }
 
     #[test]
