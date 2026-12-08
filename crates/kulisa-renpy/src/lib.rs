@@ -276,6 +276,7 @@ const KULISA_KEYWORDS: &[&str] = &[
     "animate",
     "transform",
     "movie",
+    "input",
 ];
 
 fn custom_note(kw: &str) -> String {
@@ -1237,7 +1238,60 @@ impl Converter {
         true
     }
 
+    /// `x = renpy.input("Prompt", default="Sam")`, or a bare `renpy.input(...)`: an `input`
+    /// statement (after `$ x = "Sam"` for the default). None when it does not fit.
+    fn input_call(&mut self, code: &str, line: &Line, indent: usize) -> Option<()> {
+        use expr::Tok;
+        let (var, call) = match code.split_once('=') {
+            Some((l, r)) if is_ident(l.trim()) && r.trim_start().starts_with("renpy.input(") => {
+                (Some(l.trim()), r.trim())
+            }
+            _ => (None, code.starts_with("renpy.input(").then_some(code)?),
+        };
+        if var.is_some_and(|v| v.starts_with('_')) {
+            return None;
+        }
+        let toks = expr::tokenize(call.strip_prefix("renpy.input(")?.strip_suffix(')')?).ok()?;
+        let parts = expr::split_commas(&toks);
+        let prompt = match parts.first()? {
+            [Tok::Str(s)] => s.clone(),
+            [Tok::Ident(u), Tok::Open('('), Tok::Str(s), Tok::Close(')')] if u == "_" => s.clone(),
+            _ => return None,
+        };
+        let mut default = None;
+        let mut dropped = Vec::new();
+        for part in &parts[1..] {
+            match part {
+                [Tok::Ident(k), Tok::Op(eq), rest @ ..] if eq == "=" && k == "default" => {
+                    default = Some(expr::expr_toks(rest).ok()?);
+                }
+                [Tok::Ident(k), Tok::Op(eq), ..] if eq == "=" => dropped.push(format!("`{k}=`")),
+                _ => return None,
+            }
+        }
+        if !dropped.is_empty() {
+            self.note(line.no, format!("`renpy.input` options {} were left out", dropped.join(", ")));
+        }
+        let (prompt, tag_notes) = text::say_text(&prompt);
+        for n in tag_notes {
+            self.note(line.no, n);
+        }
+        match (var, default) {
+            (Some(v), Some(d)) => self.push(indent, format!("$ {v} = {d}")),
+            (None, Some(_)) => {}
+            // Ren'Py starts the field empty.
+            (Some(v), None) => self.push(indent, format!("$ {v} = \"\"")),
+            (None, None) => {}
+        }
+        let var = var.map(|v| format!("{v} ")).unwrap_or_default();
+        self.push(indent, format!("input {var}{}", quote(&prompt)));
+        Some(())
+    }
+
     fn dollar(&mut self, code: &str, line: &Line, indent: usize) -> bool {
+        if self.input_call(code, line, indent).is_some() {
+            return true;
+        }
         if let Some(args) = code.strip_prefix("renpy.pause(") {
             let secs = args.trim_end_matches(')').split(',').next().unwrap_or("").trim();
             match secs.parse::<f32>() {

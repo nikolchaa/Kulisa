@@ -460,3 +460,25 @@ label start:
         assert!(note.message.contains(part), "`{part}` not in: {}", note.message);
     }
 }
+
+#[test]
+fn renpy_input_becomes_an_input_prompt() {
+    let mut c = converter();
+    let src = r#"label start:
+    $ name = renpy.input(_("Your name? {color=#f00}*{/color}"), default=_("Lydia"), length=20)
+    $ answer = renpy.input("Why?")
+    $ renpy.input("Anything else?")
+    $ _x = renpy.input("No.")
+    return
+"#;
+    let out = c.convert("script.rpy", src);
+    for want in [
+        "    $ name = \"Lydia\"\n    input name \"Your name? {color=#f00}*{/color}\"\n",
+        "    $ answer = \"\"\n    input answer \"Why?\"\n",
+        "    input \"Anything else?\"\n",
+        "    # Ren'Py: $ _x = renpy.input(\"No.\")\n",
+    ] {
+        assert!(out.contains(want), "missing\n{want}\nin\n{out}");
+    }
+    has_note(&c, "`renpy.input` options `length=` were left out");
+}

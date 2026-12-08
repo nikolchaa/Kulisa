@@ -148,7 +148,7 @@ fn matching(toks: &[Tok], open: usize) -> Result<usize> {
 }
 
 /// Splits at top-level commas.
-fn split_commas(toks: &[Tok]) -> Vec<&[Tok]> {
+pub(crate) fn split_commas(toks: &[Tok]) -> Vec<&[Tok]> {
     let mut parts = Vec::new();
     let (mut depth, mut start) = (0, 0);
     for (i, t) in toks.iter().enumerate() {
