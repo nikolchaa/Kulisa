@@ -271,10 +271,9 @@ fn import(a: &Args) -> Result {
     for (path, _) in stories(&dest) {
         fs::remove_file(dest.join(&path)).map_err(|e| format!("{path}: {e}"))?;
     }
-    // So do its sample images; the main menu shows the game's own art, or black.
-    if dest.join("images").is_dir() {
-        fs::remove_dir_all(dest.join("images")).map_err(|e| format!("images: {e}"))?;
-    }
+    // So do its sample images, except those its own Luau shows by path (a title screen's art);
+    // the main menu shows the game's own art, or black.
+    remove_sample_images(&dest)?;
     let menu = match &imported.menu_background {
         Some(name) => {
             let words: Vec<String> = name.split_whitespace().map(|w| format!("{w:?}")).collect();
@@ -339,6 +338,34 @@ fn import(a: &Args) -> Result {
     match compiled {
         Ok(()) => println!("The story compiles. Play it with:\n  cd {}\n  kulisa run", dest.display()),
         Err(e) => println!("The story does not compile yet (also in IMPORT.md):\n{e}"),
+    }
+    Ok(())
+}
+
+/// Deletes the files under the game's `images/` that no `.luau` code of the game names by path
+/// (comments, which name sample files to explain things, do not count).
+fn remove_sample_images(game: &Path) -> Result {
+    fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+        for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() { walk(&p, out) } else { out.push(p) }
+        }
+    }
+    let mut files = Vec::new();
+    walk(game, &mut files);
+    let luau: String = files
+        .iter()
+        .filter(|p| p.extension().is_some_and(|e| e == "luau"))
+        .filter_map(|p| fs::read_to_string(p).ok())
+        .flat_map(|src| {
+            src.lines().map(|l| format!("{}\n", l.split("--").next().unwrap_or(""))).collect::<Vec<_>>()
+        })
+        .collect();
+    for p in files.iter().filter(|p| p.starts_with(game.join("images"))) {
+        let rel = p.strip_prefix(game).unwrap_or(p).to_string_lossy().replace('\\', "/");
+        if !luau.contains(&rel) {
+            fs::remove_file(p).map_err(|e| format!("{rel}: {e}"))?;
+        }
     }
     Ok(())
 }
