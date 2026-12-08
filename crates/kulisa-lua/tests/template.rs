@@ -98,6 +98,23 @@ fn classic_vn_plays() {
     frames(&mut g, 2);
     assert!(eval::<bool>(&g, "kulisa.ui.shown('main_menu')"));
     shot(&mut g, "classic-vn-1-menu");
+
+    // Layered looks: a look can stand for several, `default` first, the last one asked wins.
+    let layered = r#"(function()
+        require('game/config').looks.kid = { default = "calm", calm = "open smile", cross = "frown" }
+        local layers = {
+            ["1 eyes"] = { open = "e/open", shut = "e/shut" },
+            ["2 mouth"] = { default = "m/default", smile = "m/smile", frown = "m/frown" },
+        }
+        local function pick(...)
+            local images, missing = require('game/stage').layer_images({ "kid", ... }, layers)
+            return table.concat(images, ",") .. "|" .. table.concat(missing, ",")
+        end
+        local got = { pick(), pick("cross", "shut"), pick("smile", "hat") }
+        require('game/config').looks.kid = nil
+        return table.concat(got, " ; ")
+    end)()"#;
+    assert_eq!(eval::<String>(&g, layered), "e/open,m/smile| ; e/shut,m/frown| ; e/open,m/smile|hat");
     click(&mut g, "main_menu", "start");
     frames(&mut g, 40);
     assert!(eval::<bool>(&g, "kulisa.ui.shown('say') and not kulisa.ui.shown('main_menu')"));

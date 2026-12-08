@@ -9,6 +9,7 @@
 -- Layered characters are a folder: images/kitty/base.png, then a folder per layer with a png per
 -- look, like images/kitty/face/happy.png. `show kitty happy blush` picks those looks, and a
 -- layer's default.png shows when none is asked for. Layers stack by folder name.
+-- config.looks lets one look stand for several (see game/config.luau).
 --
 -- Sprite sheets: config.sheets["kitty walk"] = { cols = 4, rows = 2, fps = 8 } plays
 -- images/kitty walk.png (see kulisa.frames).
@@ -57,32 +58,66 @@ local function layer_folders(tag: string)
     return layers
 end
 
--- The base image with a child sprite per layer, all the size of the base.
-local function layered_sprite(words, layers)
+-- The image of each layer for `words` (tag first), in stacking order, and the looks no layer
+-- has. A look named in config.looks[tag] stands for the looks it lists; its `default` entry
+-- comes before the words, so they replace it layer by layer. In a layer, the last look asked
+-- for wins, then the layer's default.png.
+function stage.layer_images(words, layers)
     local tag = words[1]
-    local node = kulisa.sprite({ parent = sprite_layer, image = `images/{tag}/base.png` })
-    local wanted = {}
+    local aliases = (config.looks and config.looks[tag]) or {}
+    local asked = {}
+    local function add(look: string, depth: number)
+        local more = aliases[look]
+        if more and depth < 8 then
+            for w in more:gmatch("%S+") do
+                add(w, depth + 1)
+            end
+        else
+            table.insert(asked, look)
+        end
+    end
+    if aliases.default then
+        add("default", 0)
+    end
     for i = 2, #words do
-        wanted[words[i]] = true
+        add(words[i], 0)
     end
     local names = {}
     for name in layers do
         table.insert(names, name)
     end
     table.sort(names)
-    for i, name in names do
+    local images, used = {}, {}
+    for _, name in names do
         local path = layers[name].default
-        for look, file in layers[name] do
-            if wanted[look] then
-                path = file
-                wanted[look] = nil
+        for _, look in asked do
+            if layers[name][look] then
+                path = layers[name][look]
+                used[look] = true
             end
         end
         if path then
-            kulisa.sprite({ parent = node, image = path, z = i })
+            table.insert(images, path)
         end
     end
-    for look in wanted do
+    local missing = {}
+    for i = 2, #words do
+        if not used[words[i]] and not aliases[words[i]] then
+            table.insert(missing, words[i])
+        end
+    end
+    return images, missing
+end
+
+-- The base image with a child sprite per layer, all the size of the base.
+local function layered_sprite(words, layers)
+    local tag = words[1]
+    local node = kulisa.sprite({ parent = sprite_layer, image = `images/{tag}/base.png` })
+    local images, missing = stage.layer_images(words, layers)
+    for i, path in images do
+        kulisa.sprite({ parent = node, image = path, z = i })
+    end
+    for _, look in missing do
         print(`{tag} has no look \`{look}\` in images/{tag}/`)
     end
     return node

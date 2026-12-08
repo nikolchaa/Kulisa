@@ -74,10 +74,15 @@ config.transitions = {
     -- heart = { shader = "shaders/wipe.wgsl", time = 1.0, params = { 4, 0.1 }, mask = "masks/heart.png" },
 }
 
--- Preference defaults (players change them in Preferences).
 -- Sprite sheets by image name: config.sheets["kitty walk"] = { cols = 4, rows = 2, fps = 8 }.
 config.sheets = {}
 
+-- Looks that stand for several, for layered characters (images/<tag>/<layer>/<look>.png), per
+-- tag. `default` is put on before the looks asked for:
+-- config.looks.kitty = { default = "calm", calm = "eyes_open mouth_smile", cross = "brows_down mouth_frown" }
+config.looks = {}
+
+-- Preference defaults (players change them in Preferences).
 config.prefs = {
     cps = 50, -- characters per second; 0 is instant
     auto_delay = 1.5, -- seconds after a line finishes, plus a little per character

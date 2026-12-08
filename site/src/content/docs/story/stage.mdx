@@ -187,6 +187,16 @@ images/kitty/hat/crown.png
 shows when no look is asked for, and folders stack in name order. All the images are the size of
 the base.
 
+One look can stand for several. In `game/config.luau`:
+
+```luau
+config.looks.kitty = { default = "calm", calm = "eyes_open mouth_smile", cross = "brows_down mouth_frown" }
+```
+
+Now `show kitty cross` puts on `brows_down` and `mouth_frown`. The `default` entry goes on
+first, so `show kitty` is calm, and `show kitty cross` keeps the open eyes. When two looks
+fall in the same layer, the one named last wins.
+
 ## Sprite sheets
 
 An image can hold the frames of an animation. In `classic-vn`, name it in `game/config.luau`:
