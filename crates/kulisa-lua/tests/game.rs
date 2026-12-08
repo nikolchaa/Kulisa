@@ -1952,3 +1952,25 @@ fn speaker_names_fill_in_expressions() {
     let pattern: String = g.eval("t", "return kulisa.story.vars().hero.name").unwrap();
     assert_eq!(pattern, "[player_name] ([[you])");
 }
+
+#[test]
+fn input_prompts_store_what_the_player_types() {
+    let story = "define hero = Character(\"[player_name]\")\ndefault player_name = \"Lydia\"\n\nlabel start:\n    input player_name \"Your name?\"\n    hero \"I am [player_name].\"\n";
+    let main = r#"
+        kulisa.display(64, 64, "fit")
+        events = {}
+        kulisa.on("input", function(prompt, value)
+            table.insert(events, "input " .. prompt.var .. ": " .. prompt.text .. " = " .. value)
+        end)
+        kulisa.on("say", function(line) table.insert(events, line.who.name .. ": " .. line.text) end)
+        kulisa.on("error", function(m) table.insert(events, "error " .. m) end)
+        kulisa.story.load()
+        kulisa.story.start()
+    "#;
+    let mut g = game!("main.luau" => main, "story/s.kulisa" => story);
+    assert_eq!(events(&g), ["input player_name: Your name? = Lydia"]);
+    // What the player types is text, even when it looks like markup or Luau.
+    g.eval::<()>("t", "events = {}; kulisa.story.answer('{b}[x] \") os.exit()')").unwrap();
+    g.frame(0.016);
+    assert_eq!(events(&g), ["{b}[x] \") os.exit(): I am {b}[x] \") os.exit()."]);
+}

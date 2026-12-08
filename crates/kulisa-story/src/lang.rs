@@ -184,6 +184,7 @@ fn walk(body: &[Stmt], out: &mut Vec<LangSource>) {
             StmtKind::Say(say) => {
                 add(out, say.who.as_ref().map(|(w, _)| w.clone()), &say.text, &say.text_loc);
             }
+            StmtKind::Input { prompt, .. } => add(out, None, &prompt.text, &prompt.text_loc),
             StmtKind::Menu { caption, choices } => {
                 if let Some(c) = caption {
                     add(out, c.who.as_ref().map(|(w, _)| w.clone()), &c.text, &c.text_loc);

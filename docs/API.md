@@ -366,7 +366,7 @@ end)
 | `display` | `{ profile, orientation, mismatch }`, see Display |
 | `quality` | the tier, when it changed (see Quality) |
 | `reload` | a save slot, or nil: the game restarted for live reload (see Development runs) |
-| `say`, `menu`, `pause`, `end`, `stage`, `restore` | see Story |
+| `say`, `menu`, `input`, `pause`, `end`, `stage`, `restore` | see Story |
 
 `kulisa.input.cursor(name?)` sets the mouse cursor (desktop and browsers): `default`, `pointer`,
 `text`, `move`, `grab`, `grabbing`, `crosshair`, `wait`, `progress`, `help`, `not_allowed`,
@@ -421,13 +421,15 @@ Text fields are made in Luau on top of a few engine pieces, so games can build t
   `enter`, `escape`, ...) still arrive as `key`, and repeat while held. Keyboard navigation of
   UI screens gives its keys back to the field.
 - `ui.input{ id, value = signal, placeholder, max_length, password, on_change, on_submit,
-  size, font, color, placeholder_color, ... }` is a text field widget: a button (it takes any
+  edit, size, font, color, placeholder_color, ... }` is a text field widget: a button (it takes any
   button property, `hover_*` included) showing the text with a blinking caret. Clicking it, or
   Enter / A on it, starts editing: typing inserts at the caret, Backspace, Delete, arrows,
   Home and End edit, Enter calls `on_submit(text)` and stops, Escape stops. `value` is a
   signal that always holds the text; `id` is required. The field stops editing after the
   frame's handlers have run, so a game's own `enter` handler can still check
   `kulisa.input.text_active()` to tell Enter was meant for the field.
+  `edit = true` starts editing as soon as the field shows (once for each `value` signal), as for
+  a question that waits for the answer.
 
 ## Sensors and haptics
 
@@ -750,6 +752,8 @@ tap or key. Its volume is the channel's at that moment times `volume`.
 - `kulisa.story.start(label?)` runs from `label` (default `start`).
 - `kulisa.story.next()` continues past the current line or pause; false while a menu waits.
 - `kulisa.story.choose(index)` picks a menu item by its `index`.
+- `kulisa.story.answer(text)` answers an `input` prompt: `text` goes into the story variable as
+  a string (never run as code).
 - `kulisa.story.rollback()`, `kulisa.story.roll_forward()` → whether it moved;
   `kulisa.story.can_rollback()`, `kulisa.story.can_roll_forward()`, `kulisa.story.ended()`.
 - `kulisa.story.block_rollback()`: the player cannot roll back past the current line.
@@ -766,11 +770,12 @@ like:
 |---|---|
 | `say` | `{ text, who, seen }`; `who` is a copy of the `Character` table (`name`, `color`, ...) plus `id`, with `[expressions]` in `name` filled in; `seen` whether the player saw this line before |
 | `menu` | `items` (`{ index, text, chosen }`, hidden choices left out; `chosen` if the player picked it before), `caption` (a line or nil) |
+| `input` | `prompt` (a line, like `say`'s, plus `var`: the variable it fills, or nil), `value` (what the variable holds now as text, `""` when nothing): the game shows a field and calls `answer(text)` |
 | `pause` | seconds, or nil to wait for `next()` |
 | `movie` | the file of a `movie` line; the game plays it and calls `next()` (see [Video](#video)). A load or rollback onto it fires this again. |
 | `stage` | `{ kind = "scene" \| "show" \| "hide" \| "with", image, at, tag, with }` |
 | `end` | |
-| `restore` | the stage `{ scene, shown = { { image, at } }, tracks }` after rollback or load; rebuild visuals from it. The current line follows as a `say` or `menu`. |
+| `restore` | the stage `{ scene, shown = { { image, at } }, tracks }` after rollback or load; rebuild visuals from it. The current line follows as a `say`, `menu` or `input`. |
 
 `play` and `stop` lines are handled by the engine (asset paths, `fadein`/`fadeout`).
 

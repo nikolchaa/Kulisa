@@ -42,6 +42,7 @@ const EVENTS: &[&str] = &[
     "menu",
     "pause",
     "movie",
+    "input",
     "end",
     "stage",
     "restore",
@@ -1312,6 +1313,15 @@ fn story_api(lua: &Lua) -> mlua::Result<Table> {
                 let mut st = sh.borrow_mut();
                 st.seen_dirty |= st.seen.insert(choice_key(k, index.wrapping_sub(1)));
             }
+            rt(story_advance(lua, &sh))
+        })?,
+    )?;
+    // Answers an `input` with what the player typed (stored as text, never run).
+    s.set(
+        "answer",
+        lua.create_function(|lua, text: String| {
+            let sh = shared(lua);
+            rt(with_story(&sh, true, |s| s.vm.answer(&mut s.host, &text).map_err(|e| e.to_string())))?;
             rt(story_advance(lua, &sh))
         })?,
     )?;

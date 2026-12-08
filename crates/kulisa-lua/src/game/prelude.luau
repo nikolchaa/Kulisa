@@ -485,7 +485,10 @@ do
     end
 
     local CONTROL = { value = true, placeholder = true, max_length = true, password = true, on_change = true,
-        on_submit = true, placeholder_color = true, size = true, font = true, color = true, align = true }
+        on_submit = true, placeholder_color = true, size = true, font = true, color = true, align = true , edit = true }
+
+    -- Value signals whose field already started editing by itself (`edit = true`).
+    local autostarted = setmetatable({}, { __mode = "k" })
 
     function ui.input(opts)
         opts = opts or {}
@@ -499,6 +502,13 @@ do
         end
         local text = value() or ""
         local editing = active_id() == id
+        -- `edit = true`: start editing as soon as the field shows, once per value signal.
+        if opts.edit and not editing and not autostarted[value] then
+            autostarted[value] = true
+            kulisa.after(0, function()
+                start(id, value, opts)
+            end)
+        end
         revision() -- rebuild on caret moves
         local shown
         if text == "" and not editing then

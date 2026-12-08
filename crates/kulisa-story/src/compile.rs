@@ -96,6 +96,13 @@ pub enum Op {
     },
     Pause(Option<f32>),
     Movie(String),
+    /// Asks the player to type; the answer goes to story variable `var` (`current` reads its
+    /// value, to start the field with).
+    Input {
+        var: Option<String>,
+        current: Option<ChunkId>,
+        prompt: SayOp,
+    },
     Animate {
         tag: String,
         transform: Option<String>,
@@ -105,7 +112,7 @@ pub enum Op {
 impl Op {
     /// Ops that wait for the player (and where checkpoints and saves happen).
     pub fn blocks(&self) -> bool {
-        matches!(self, Op::Say(_) | Op::Menu { .. } | Op::Pause(_) | Op::Movie(_))
+        matches!(self, Op::Say(_) | Op::Menu { .. } | Op::Pause(_) | Op::Movie(_) | Op::Input { .. })
     }
 }
 
@@ -525,6 +532,11 @@ impl Compiler<'_> {
             }
             StmtKind::Movie(file) => {
                 Self::emit(code, Op::Movie(file.clone()));
+            }
+            StmtKind::Input { var, prompt } => {
+                let prompt = self.say(prompt);
+                let current = var.as_ref().map(|(v, loc)| self.chunk(ChunkKind::Expr, v, loc));
+                Self::emit(code, Op::Input { var: var.as_ref().map(|(v, _)| v.clone()), current, prompt });
             }
         }
     }

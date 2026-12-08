@@ -396,6 +396,18 @@ impl<'a> Parser<'a> {
             ensure_end(&mut c, "the file name")?;
             return Ok(stmt(StmtKind::Movie(file)));
         }
+        if c.keyword("input") {
+            c.skip_ws();
+            let var_loc = c.loc();
+            let var = c.ident(false).map(|v| (v, var_loc));
+            c.skip_ws();
+            let text_loc = c.loc();
+            let text = c.string()?.ok_or_else(|| {
+                c.error("expected a variable and a quoted prompt, like `input name \"What is your name?\"`")
+            })?;
+            ensure_end(&mut c, "the prompt")?;
+            return Ok(stmt(StmtKind::Input { var, prompt: Say { who: None, text, text_loc } }));
+        }
         if c.keyword("animate") {
             let tag =
                 c.ident(false).ok_or_else(|| c.error("expected what to animate, like `animate mila bob`"))?;

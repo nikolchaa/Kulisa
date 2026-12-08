@@ -57,6 +57,27 @@ back. A plain Luau global set somewhere else is not. If the story depends on it,
 `default`.
 </Aside>
 
+## Asking the player: `input`
+
+`input` asks the player to type, and keeps the answer in a story variable:
+
+```kulisa
+default player_name = "Lydia"
+define me = Character("[player_name]")
+
+label start:
+    input player_name "What is your name?"
+    me "I'm [player_name]."
+```
+
+The prompt shows like a line of narration, and the field starts with what the variable
+holds (here `Lydia`). The answer is always text, kept as typed (the `classic-vn` template
+drops spaces around it), and is saved and rolled back like any `$` assignment: rolling back
+to the prompt asks again. `input "Prompt"` without a variable asks and keeps nothing.
+
+An empty answer is the empty string `""`, which Luau counts as true. Check `player_name == ""`
+rather than `not player_name`.
+
 ## Longer code: `lua:`
 
 A `lua:` line followed by an indented block runs several lines of Luau. Inside a label it

@@ -246,6 +246,11 @@ impl Host for StoryHost {
         Ok(())
     }
 
+    fn set(&mut self, name: &str, value: Value) -> Result<(), String> {
+        let v = from_value(&self.lua, &value).map_err(|e| e.to_string())?;
+        self.vars.raw_set(name, v).map_err(|e| e.to_string())
+    }
+
     fn eval(&mut self, chunk: &Chunk) -> Result<Value, String> {
         let v = self.call(chunk)?;
         to_value(&v, &chunk.source, false, 0)

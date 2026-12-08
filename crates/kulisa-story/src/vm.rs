@@ -21,6 +21,8 @@ pub trait Host {
     /// Story variables as plain data (for checkpoints and saves).
     fn snapshot(&mut self) -> Result<Value, String>;
     fn restore(&mut self, vars: &Value) -> Result<(), String>;
+    /// Sets story variable `name` (what the player typed at an `input`).
+    fn set(&mut self, name: &str, value: Value) -> Result<(), String>;
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -87,14 +89,34 @@ pub enum Event {
         channel: String,
         fade: Option<f32>,
     },
+    /// Ask the player to type and wait for [`Vm::answer`]. `value` is what the variable holds
+    /// now (empty when nothing), to start the field with.
+    Input {
+        prompt: Line,
+        var: Option<String>,
+        value: String,
+    },
     /// The story finished.
     End,
 }
 
 impl Event {
+    /// Whether the story waits for a decision ([`Vm::choose`] or [`Vm::answer`]), not for `next`.
+    fn decides(&self) -> bool {
+        matches!(self, Event::Menu { .. } | Event::Input { .. })
+    }
+
     /// Whether the runtime must wait before calling [`Vm::next`] again.
     pub fn blocks(&self) -> bool {
-        matches!(self, Event::Say(_) | Event::Menu { .. } | Event::Pause(_) | Event::Movie(_) | Event::End)
+        matches!(
+            self,
+            Event::Say(_)
+                | Event::Menu { .. }
+                | Event::Input { .. }
+                | Event::Pause(_)
+                | Event::Movie(_)
+                | Event::End
+        )
     }
 }
 
@@ -293,7 +315,7 @@ impl Vm {
     /// Returns whether it waits at one.
     pub fn reshow(&mut self) -> bool {
         let waiting = matches!(self.state, State::Waiting | State::Choosing)
-            && self.op().is_ok_and(|op| matches!(op, Op::Say(_) | Op::Menu { .. }));
+            && self.op().is_ok_and(|op| matches!(op, Op::Say(_) | Op::Menu { .. } | Op::Input { .. }));
         if waiting {
             self.state = State::Restored;
         }
@@ -407,6 +429,16 @@ impl Vm {
             Op::Say(s) => Event::Say(self.line(host, &s)?),
             Op::Pause(secs) => Event::Pause(secs),
             Op::Movie(file) => Event::Movie(file),
+            Op::Input { var, current, prompt } => {
+                let value = match current {
+                    Some(id) => match self.eval(host, id)? {
+                        Value::Nil => String::new(),
+                        v => display(&v),
+                    },
+                    None => String::new(),
+                };
+                Event::Input { prompt: self.line(host, &prompt)?, var, value }
+            }
             Op::Menu { caption, choices } => {
                 let caption = caption.as_ref().map(|c| self.line(host, c)).transpose()?;
                 let mut items = Vec::new();
@@ -464,10 +496,12 @@ impl Vm {
         match self.state {
             State::NotStarted => return Err(err("call `start` before `next`")),
             State::Ended => return Ok(Event::End),
-            State::Choosing => return Err(err("waiting for a menu choice; call `choose`")),
+            State::Choosing => {
+                return Err(err("waiting for a menu choice or an answer; call `choose` or `answer`"));
+            }
             State::Restored => {
                 let ev = self.blocking_event(host)?;
-                self.state = if matches!(ev, Event::Menu { .. }) { State::Choosing } else { State::Waiting };
+                self.state = if ev.decides() { State::Choosing } else { State::Waiting };
                 return Ok(ev);
             }
             State::Waiting => {
@@ -483,7 +517,7 @@ impl Vm {
                 let ev = self.blocking_event(host)?;
                 let cp = self.checkpoint(host)?;
                 self.record(cp);
-                self.state = if matches!(ev, Event::Menu { .. }) { State::Choosing } else { State::Waiting };
+                self.state = if ev.decides() { State::Choosing } else { State::Waiting };
                 return Ok(ev);
             }
             let frame = self.frames.last_mut().unwrap();
@@ -553,7 +587,9 @@ impl Vm {
                     self.stage.tracks.remove(&channel);
                     return Ok(Event::Stop { channel, fade });
                 }
-                Op::Say(_) | Op::Menu { .. } | Op::Pause(_) | Op::Movie(_) => unreachable!("handled above"),
+                Op::Say(_) | Op::Menu { .. } | Op::Pause(_) | Op::Movie(_) | Op::Input { .. } => {
+                    unreachable!("handled above")
+                }
             }
         }
     }
@@ -563,7 +599,9 @@ impl Vm {
         if self.state != State::Choosing {
             return Err(err("there is no menu to choose from"));
         }
-        let Op::Menu { choices, .. } = self.op()?.clone() else { unreachable!("choosing at a menu") };
+        let Op::Menu { choices, .. } = self.op()?.clone() else {
+            return Err(err("there is no menu to choose from"));
+        };
         let choice = choices.get(index).ok_or_else(|| err(format!("menu has no choice {index}")))?;
         if let Some(g) = choice.guard
             && !truthy(&self.eval(host, g)?)
@@ -571,6 +609,23 @@ impl Vm {
             return Err(err(format!("choice {index} is hidden by its condition")));
         }
         self.frames.last_mut().unwrap().pc = choice.target;
+        self.state = State::Running;
+        Ok(())
+    }
+
+    /// Answers an `input` with what the player typed.
+    pub fn answer(&mut self, host: &mut dyn Host, text: &str) -> Result<(), RuntimeError> {
+        let Op::Input { var, .. } = self.op()?.clone() else {
+            return Err(err("the story is not asking for input"));
+        };
+        if self.state != State::Choosing {
+            return Err(err("the story is not asking for input"));
+        }
+        if let Some(var) = var {
+            host.set(&var, Value::Str(text.to_string()))
+                .map_err(|message| RuntimeError { loc: self.position_loc(), message })?;
+        }
+        self.frames.last_mut().unwrap().pc += 1;
         self.state = State::Running;
         Ok(())
     }
@@ -773,6 +828,9 @@ mod animate_tests {
         fn restore(&mut self, _: &Value) -> Result<(), String> {
             Ok(())
         }
+        fn set(&mut self, _: &str, _: Value) -> Result<(), String> {
+            Ok(())
+        }
     }
 
     const STORY: &str = "transform bob:\n    y -20 x 5 over 0.5 out_quad\n    pause 1\n    y 0 over 0.5\n    repeat\n\ntransform pop:\n    scale 1.2\n\nlabel start:\n    show mila\n    animate mila bob\n    \"One.\"\n    animate mila\n    \"Two.\"\n";
@@ -902,6 +960,10 @@ mod tests {
                 let v = self.value(v);
                 self.vars.insert(name.trim().into(), v);
             }
+            Ok(())
+        }
+        fn set(&mut self, name: &str, value: Value) -> Result<(), String> {
+            self.vars.insert(name.into(), value);
             Ok(())
         }
         fn snapshot(&mut self) -> Result<Value, String> {
@@ -1102,6 +1164,47 @@ label leave:
         vm2.load(&mut h2, &save).unwrap();
         let Event::Say(l) = vm2.next(&mut h2).unwrap() else { panic!("expected a line") };
         assert_eq!(l.who.unwrap().data.get("name").as_str(), Some("Mila"));
+    }
+
+    #[test]
+    fn input_asks_and_stores_the_answer() {
+        let src = "default name = \"Lydia\"\n\nlabel start:\n    \"Hello.\"\n    input name \"Your name, [name]?\"\n    \"Hi, [name].\"\n    input \"Anything else?\"\n    \"Bye.\"\n";
+        let (mut vm, mut h) = vm(src);
+        let asked = |vm: &mut Vm, h: &mut Fake| loop {
+            match vm.next(h).unwrap() {
+                Event::Input { prompt, var, value } => return (prompt.text, var, value),
+                Event::Say(_) => {}
+                e => panic!("{e:?}"),
+            }
+        };
+        assert_eq!(next_line(&mut vm, &mut h), "Hello.");
+        let (prompt, var, value) = asked(&mut vm, &mut h);
+        assert_eq!(
+            (prompt.as_str(), var.as_deref(), value.as_str()),
+            ("Your name, Lydia?", Some("name"), "Lydia")
+        );
+        assert!(vm.next(&mut h).is_err(), "waits for the answer");
+        assert!(vm.choose(&mut h, 0).is_err(), "not a menu");
+        // Saved at the prompt, a load asks again.
+        let save = vm.save().unwrap();
+        vm.answer(&mut h, "Sam").unwrap();
+        assert_eq!(h.vars["name"], Value::Str("Sam".into()));
+        assert_eq!(next_line(&mut vm, &mut h), "Hi, Sam.");
+        // Rolling back returns to the prompt with the old value.
+        assert!(vm.rollback(&mut h).unwrap());
+        let (_, _, value) = asked(&mut vm, &mut h);
+        assert_eq!(value, "Lydia");
+        vm.answer(&mut h, "Alex").unwrap();
+        assert_eq!(next_line(&mut vm, &mut h), "Hi, Alex.");
+        // Without a variable the answer goes nowhere.
+        asked(&mut vm, &mut h);
+        vm.answer(&mut h, "no").unwrap();
+        assert_eq!(next_line(&mut vm, &mut h), "Bye.");
+        assert!(vm.answer(&mut h, "late").is_err());
+
+        let (mut vm2, mut h2) = super::tests::vm(src);
+        vm2.load(&mut h2, &save).unwrap();
+        assert_eq!(asked(&mut vm2, &mut h2).2, "Lydia");
     }
 
     #[test]

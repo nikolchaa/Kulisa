@@ -211,7 +211,7 @@ pub(super) fn install(lua: &Lua, k: &Table) -> mlua::Result<()> {
             if sh.borrow().story.is_some() {
                 let reshow = rt(with_story(&sh, false, |s| {
                     s.vm.set_language(language);
-                    Ok(matches!(s.waiting, Waiting::Line | Waiting::Menu) && s.vm.reshow())
+                    Ok(matches!(s.waiting, Waiting::Line | Waiting::Menu | Waiting::Input) && s.vm.reshow())
                 }))?;
                 if reshow {
                     sh.borrow_mut().lang.replaying = true;

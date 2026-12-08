@@ -27,6 +27,7 @@ pub const KEYWORDS: &[&str] = &[
     "animate",
     "transform",
     "movie",
+    "input",
 ];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -162,6 +163,12 @@ pub enum StmtKind {
     Pause(Option<f32>),
     /// `movie "intro.mp4"`: plays a video and waits for it.
     Movie(String),
+    /// `input name "Prompt"`: asks the player to type, and stores the text in story variable
+    /// `name` (or nowhere, without a name).
+    Input {
+        var: Option<(String, Loc)>,
+        prompt: Say,
+    },
     /// `animate tag name`, or `animate tag` to stop.
     Animate {
         tag: String,

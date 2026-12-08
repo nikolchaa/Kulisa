@@ -64,6 +64,7 @@ pub(crate) enum Waiting {
     Nothing,
     Line,
     Menu,
+    Input,
     Pause,
     Ended,
 }
@@ -364,6 +365,7 @@ pub(crate) fn story_advance(lua: &Lua, shared: &Shared) -> Result<(), String> {
                     s.waiting = Waiting::Line;
                 }
                 Event::Menu { .. } => s.waiting = Waiting::Menu,
+                Event::Input { .. } => s.waiting = Waiting::Input,
                 Event::Pause(secs) => {
                     s.timer = *secs;
                     s.waiting = Waiting::Pause;
@@ -388,7 +390,7 @@ pub(crate) fn story_advance(lua: &Lua, shared: &Shared) -> Result<(), String> {
                 .unwrap_or_default(),
         };
         if let Some(k) = key
-            && matches!(events.last(), Some(Event::Say(_) | Event::Menu { .. }))
+            && matches!(events.last(), Some(Event::Say(_) | Event::Menu { .. } | Event::Input { .. }))
         {
             st.line_seen = seen.line;
             st.seen_dirty |= st.seen.insert(k);
@@ -469,6 +471,12 @@ fn dispatch(lua: &Lua, shared: &Shared, events: Vec<Event>, seen: &Seen) -> mlua
                     list.push(t)?;
                 }
                 emit(shared, "menu", (list, caption));
+            }
+            Event::Input { prompt, var, value } => {
+                let t = line_table(lua, &prompt, seen.line, vars.as_ref())?;
+                t.set("replay", shared.borrow().lang.replaying)?;
+                t.set("var", var)?;
+                emit(shared, "input", (t, value));
             }
             Event::Pause(secs) => emit(shared, "pause", secs),
             Event::Movie(file) => emit(shared, "movie", file),
