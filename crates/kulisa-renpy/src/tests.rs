@@ -453,6 +453,7 @@ label start:
     for part in [
         "a base, 4 layers and 4 looks",
         "(calm, cross) can stand for other looks with `config.looks`",
+        "layers without a default (hat) show nothing",
         "`attribute_function` (Python)",
         "`if` layers",
         "images not found: `frown`",

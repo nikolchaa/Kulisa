@@ -1749,6 +1749,8 @@ fn lay_out(
         parts.insert(n.clone());
     }
     let (mut layers, mut looks_count, mut missing) = (0, 0, Vec::new());
+    // Layers that show nothing until a look is asked for (a face, often).
+    let mut no_default = Vec::new();
     for (n, layer) in li.layers.iter().skip(1).enumerate() {
         let folder = format!("{:02}_{}", n + 1, layer.name);
         let mut looks = layer.looks.clone();
@@ -1781,11 +1783,20 @@ fn lay_out(
         }
         if copies.len() > before {
             layers += 1;
+            if !copies[before..].iter().any(|(_, to)| to.ends_with("/default.png")) {
+                no_default.push(layer.name.clone());
+            }
         }
     }
     let mut note = format!(
         "layeredimage `{tag}` became images/{tag}/: a base, {layers} layers and {looks_count} looks, named by Ren'Py's attributes (`show {tag} <attribute>`)"
     );
+    if !no_default.is_empty() {
+        note.push_str(&format!(
+            "; layers without a default ({}) show nothing on `show {tag}` alone until `config.looks` in game/config.luau gives it a default look",
+            no_default.join(", ")
+        ));
+    }
     if !li.bare.is_empty() {
         note.push_str(&format!(
             "; attributes without an image ({}) can stand for other looks with `config.looks` in game/config.luau",
