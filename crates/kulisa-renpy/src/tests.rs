@@ -399,7 +399,11 @@ fn layered_images_become_layer_folders() {
         std::fs::write(images.join(format!("{f}.png")), b"png").unwrap();
     }
     std::fs::write(dir.join("game/images/scarf.png"), b"png").unwrap();
+    std::fs::create_dir_all(dir.join("game/gui")).unwrap();
+    std::fs::write(dir.join("game/gui/main_menu.png"), b"png").unwrap();
     let script = r#"
+define gui.main_menu_background = "gui/main_menu.png"
+
 layeredimage kid:
     always "kid_base"
     group eyes auto prefix "eyes":
@@ -441,8 +445,11 @@ label start:
     // The parts are in the layer folders only; images the layered image does not use stay.
     assert!(!to.contains(&"images/kid_base.png"), "{to:#?}");
     assert!(to.contains(&"images/kid_glasses_round.png"), "{to:#?}");
+    // The main menu's art comes along.
+    assert!(to.contains(&"images/main menu.png"), "{to:#?}");
+    assert_eq!(out.menu_background.as_deref(), Some("main menu"));
     let note = out.notes.iter().find(|n| n.message.starts_with("layeredimage `kid`")).unwrap();
-    assert_eq!(note.line, 2);
+    assert_eq!(note.line, 4);
     for part in [
         "a base, 4 layers and 4 looks",
         "(calm, cross) can stand for other looks with `config.looks`",

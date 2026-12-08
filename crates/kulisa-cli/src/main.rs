@@ -271,6 +271,31 @@ fn import(a: &Args) -> Result {
     for (path, _) in stories(&dest) {
         fs::remove_file(dest.join(&path)).map_err(|e| format!("{path}: {e}"))?;
     }
+    // So do its sample images; the main menu shows the game's own art, or black.
+    if dest.join("images").is_dir() {
+        fs::remove_dir_all(dest.join("images")).map_err(|e| format!("images: {e}"))?;
+    }
+    let menu = match &imported.menu_background {
+        Some(name) => {
+            let words: Vec<String> = name.split_whitespace().map(|w| format!("{w:?}")).collect();
+            format!("{{ {} }}", words.join(", "))
+        }
+        None => "{ \"black\" }".into(),
+    };
+    let config = dest.join("game/config.luau");
+    if let Ok(src) = fs::read_to_string(&config) {
+        let edited: Vec<String> = src
+            .lines()
+            .map(|l| {
+                if l.starts_with("config.menu_background =") {
+                    format!("config.menu_background = {menu}")
+                } else {
+                    l.to_string()
+                }
+            })
+            .collect();
+        fs::write(&config, edited.join("\n") + "\n").map_err(|e| format!("{}: {e}", config.display()))?;
+    }
     for (path, source) in &imported.stories {
         let p = dest.join(path);
         fs::create_dir_all(p.parent().unwrap()).map_err(|e| e.to_string())?;
@@ -380,7 +405,10 @@ fn import_report(
          (see `ui/` and `game/` in this template, and docs/API.md).\n\
          - Sprites stand at the template's positions (`left`, `center`, `right`); transitions are the \
          template's (`fade`, `dissolve`, wipes).\n\
-         - The template's sample images are still in `images/`; delete the ones the game does not use.\n\n",
+         - Layered images are folders in `images/`; `config.looks` in `game/config.luau` can give an \
+         attribute several layers, as an `attribute_function` did.\n\
+         - The main menu shows the game's `gui.main_menu_background` (or black): `config.menu_background` \
+         in `game/config.luau`.\n\n",
     );
     if !missing.is_empty() {
         r.push_str("## Files that could not be copied\n\n");

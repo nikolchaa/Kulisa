@@ -32,6 +32,8 @@ pub struct GameInfo {
     pub size: Option<(u32, u32)>,
     /// `config.window_icon`: the game's icon, a path in the game.
     pub icon: Option<String>,
+    /// `gui.main_menu_background`: a path in the game.
+    pub menu_background: Option<String>,
 }
 
 /// One logical line: continuation lines joined, the trailing comment removed.
@@ -394,6 +396,7 @@ impl Converter {
                     "config.name" => self.info.title = string(),
                     "config.version" => self.info.version = string(),
                     "config.window_icon" => self.info.icon = string(),
+                    "gui.main_menu_background" => self.info.menu_background = string(),
                     n if is_ident(n)
                         && TRANSITION_CLASSES.iter().any(|c| value.starts_with(&format!("{c}("))) =>
                     {
@@ -1586,6 +1589,8 @@ pub struct Import {
     pub copies: Vec<(PathBuf, String)>,
     pub info: GameInfo,
     pub notes: Vec<Note>,
+    /// The image the main menu shows (`images/<name>.png`), from `gui.main_menu_background`.
+    pub menu_background: Option<String>,
 }
 
 fn walk(dir: &Path, base: &Path, out: &mut Vec<String>) {
@@ -1830,6 +1835,20 @@ pub fn import(project: &Path) -> Result<Import, String> {
         })
         .collect();
     out.copies.retain(|(_, to)| !unused.contains(to));
+    // The main menu's background (Ren'Py's gui/main_menu.png) is an image of the game (a
+    // color is skipped).
+    if let Some(bg) = conv.info.menu_background.clone().filter(|b| !b.starts_with('#')) {
+        let ext = bg.rsplit_once('.').map_or(String::new(), |(_, e)| e.to_lowercase());
+        conv.file = "gui.rpy".into();
+        if !files.contains(&bg) {
+            conv.note(0, format!("the main menu background `{bg}` was not found"));
+        } else if IMAGE_EXTENSIONS.contains(&ext.as_str()) {
+            out.copies.push((game.join(&bg), format!("images/main menu.{ext}")));
+            out.menu_background = Some("main menu".into());
+        } else {
+            conv.note(0, format!("the main menu background `{bg}` is not an image file"));
+        }
+    }
     // The window icon becomes the app icon (Ren'Py projects start with gui/window_icon.png).
     match &conv.info.icon {
         Some(icon) if files.contains(icon) => out.copies.push((game.join(icon), "icon.png".into())),
