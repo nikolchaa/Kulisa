@@ -1,0 +1,30 @@
+---
+title: The launcher
+description: A desktop app to make, run, build and import Kulisa games without a terminal.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+The launcher does what the `kulisa` command does, with buttons. It sits next to `kulisa` in the
+download from the release after 0.1.1 on: start `kulisa-launcher` (`kulisa-launcher.exe` on
+Windows). From the engine's source, run `cargo run -p kulisa-launcher`.
+
+- **Projects.** The list on the left is every game in your projects folder
+  (`Documents\Kulisa` until you choose another with **Change folder** or **Settings**).
+- **New project** makes a game from a template, like `kulisa new`.
+- **Import Ren'Py** turns a Ren'Py project into a new Kulisa game, like `kulisa import`. Read
+  `IMPORT.md` in the new game afterwards.
+- **Run** plays the game with live reload, like `kulisa run`. Save a story or a script and the
+  running game picks it up. **Run in browser** does the same in your browser.
+- **Check** lists every error in the stories, like `kulisa check`.
+- **Build** makes the game for Windows, Linux, macOS, the web or Android, like
+  `kulisa build`. **Open builds** opens the `dist` folder.
+- **Open in editor** opens the game's folder in your editor (`code`, for VS Code, until you
+  set another command in **Settings**). **Open folder** opens it in your file manager.
+
+The output of each command shows at the bottom, and **Stop** ends it (a running game too).
+
+<Aside>
+The launcher is itself a Kulisa game: its screens are Luau using `kulisa.ui`, in
+`crates/kulisa-launcher/game` in the repository.
+</Aside>

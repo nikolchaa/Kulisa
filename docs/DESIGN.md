@@ -61,6 +61,7 @@ kulisa-story  kulisa-ui  kulisa-audio  kulisa-text --> kulisa-render
                           kulisa-platform  (files, packs, save paths, logging; no engine deps)
 
    kulisa-cli  (new | run | build <target>; host-only tool, not shipped in games)
+   kulisa-launcher  (desktop app over kulisa-runtime + kulisa-cli; runs the `kulisa` command)
 ```
 
 | Crate | Owns | Depends on |
@@ -77,6 +78,7 @@ kulisa-story  kulisa-ui  kulisa-audio  kulisa-text --> kulisa-render
 | `kulisa-player` | Per-target entry points, `cdylib` for Android/web | `kulisa-runtime` |
 | `kulisa-renpy` | Ren'Py import: `.rpy` to `.kulisa`, Python expressions to Luau, image and audio names, notes on what was left out | std only (host-only) |
 | `kulisa-cli` | `kulisa new/import/run/build/pack/serve`, packaging (desktop folder, APK, web page, .app) from `kulisa.toml`; `cargo xtask` is a shim over it | `kulisa-platform` (host-only) |
+| `kulisa-launcher` | The desktop launcher: a Kulisa game (`game/`, Luau and `kulisa.ui`) run by the engine with a `launcher` table of its own (projects, templates, running `kulisa`, opening folders, a folder picker) | `kulisa-runtime`, `kulisa-cli`, `rfd` (host-only) |
 
 Rules:
 
@@ -84,8 +86,9 @@ Rules:
   scripting code, so story/VM/rollback logic is testable headless.
 - `kulisa-story` does not know about Luau. Expressions and `$` lines compile to
   opaque chunk IDs that the runtime hands to `kulisa-lua`.
-- `kulisa-lua` is the only crate that touches `mlua`. Every binding is a thin
-  wrapper over a public Rust API in a lower crate.
+- `kulisa-lua` is the only crate that depends on `mlua`. Every binding is a thin
+  wrapper over a public Rust API in a lower crate. A program that embeds the engine (the
+  launcher) adds its own functions through `kulisa_lua::HostApi` and the re-exported `mlua`.
 - Crates are created when a milestone needs them, not before.
 
 ## 3. Runtime and frame loop
@@ -956,6 +959,36 @@ top-level `label`/`define`/`default`/`transform` (`src/scan.js`, tested with `no
 Run opens a terminal on `kulisa run`. Grammar tests use vscode-tmgrammar-test with stand-in
 Luau and Lua grammars. CI job `vscode` runs both test suites.
 
+### Launcher
+
+`crates/kulisa-launcher` is a desktop app, like Ren'Py's launcher. It lists the games in a
+projects folder and can make one from a template, run it with live reload, run it in the
+browser, check it, build it for a target, import a Ren'Py project, and open the folder or an
+editor. It is itself a Kulisa game. Its screens are `game/main.luau`, written with `kulisa.ui`
+and the public API only. The program runs them through `kulisa_runtime::run_hosted`, which
+passes a `HostApi` to `Game::start_with`. That host function adds a `launcher` table after
+the `kulisa` API and before the sandbox makes globals read-only, so the table is read-only to
+the screens. The player passes no host function, so games still cannot start programs or
+touch files outside their own.
+
+Everything the launcher does to a game, it does by running the `kulisa` command
+(`launcher.start/poll/stop`). It runs one command at a time and shows its output line by line.
+Stop ends the command and every process it started (`taskkill /T` on Windows, the process group
+on Unix). It reads from the `kulisa-cli` library only (`Game::open` for titles,
+`Engine::locate` for templates). The commands stay one implementation, and a crashing build
+cannot take the launcher down. It looks for `kulisa` beside its own program first, then
+compiles it from the engine source with cargo, then uses the PATH. Its screens come from
+`launcher/` or `launcher.kpak` beside it, or `game/` in the source tree (`--dev` reloads
+them). Settings (the projects folder and the editor command) are `kulisa.persist` data under
+the game id `kulisa_launcher`. There is one Run button, with live reload, since `kulisa run`
+always turns it on. Builds are how to see the game as players get it. The folder picker is
+`rfd` (common dialogs on Windows, the XDG portal on Linux).
+
+`players::package_tool` puts `kulisa-launcher` and `launcher.kpak` into the tool's folder,
+so every desktop download has it. On macOS it is a bare universal program like `kulisa`, not
+yet an `.app`. Tests: `host.rs` (projects, templates, running `kulisa` and reading its output)
+and a headless screen test that opens and closes every dialog.
+
 ### Website
 
 `site/` is the website: a Starlight (Astro) project with the landing page, getting started
@@ -1111,3 +1144,5 @@ Screenshots come from the headless tests (`KULISA_SHOTS`) into `docs/media/`.
 | 2026-12-08 | Stories get `persistent`, data that outlasts playthroughs and saves (endings seen, achievements, settings a story checks), as in Ren'Py, where conditions on it are common (16 in Learn to Code RPG). Unset fields read nil, as Ren'Py's read `None`, so a story needs no `default` to test a flag. Like Ren'Py it does not roll back: a flag set and then scrolled back past stays set, and a replayed `$ persistent.n += 1` counts again; rolling it back would make "seen the ending" depend on where the player scrolled. It is one plain-data map in the existing persistent storage, compared as data rather than watched with metatables, so changes deep inside tables count and game Luau can use the same table (`kulisa.story.persistent()`). The importer converts `persistent.x` reads and writes, `default persistent.x`, and `x is None` / `is not None` (as `== nil` / `~= nil`). |
 | 2026-12-08 | Editor tooling lives in this repository (`editors/vscode`, and the launcher as a crate), so the grammar, the story language and the CLI change together. The extension is plain JavaScript with one test-only dependency, and asks the `kulisa` command for errors (`kulisa check --json`) rather than reimplementing the parser in JavaScript or shipping a language server. Errors then match the engine's exactly, and the cost is one process per save. |
 | 2026-12-08 | The extension brings no Luau grammar. Embedded Luau uses `source.luau` when a Luau extension provides it and VS Code's built-in Lua grammar otherwise. Shipping our own `source.luau` would compete with a real Luau extension's grammar for the same scope. |
+| 2026-12-08 | The launcher is a Kulisa game (Luau screens on `kulisa.ui`), as Ren'Py's launcher is a Ren'Py game, rather than a native UI such as egui: it tests the engine on an app-like interface and adds no GUI framework. The engine gained one general hook for it, `HostApi`: a program that embeds the engine adds its own Luau functions before the sandbox closes. Games run by the player never get any, so the sandbox for games is unchanged. |
+| 2026-12-08 | The launcher runs the `kulisa` command for everything it does to games, instead of calling `new`, `run`, `build` and `import` from the library (they are private to the command's `main.rs`). The output streams line by line, Stop ends the whole process tree, and one implementation serves both. Moving those commands into the library can come later. It has one Run button, with live reload. |

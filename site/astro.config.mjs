@@ -42,6 +42,7 @@ export default defineConfig({
 					items: [
 						{ label: 'Installation', slug: 'start/install' },
 						{ label: 'Your first game', slug: 'start/first-game' },
+						{ label: 'The launcher', slug: 'start/launcher' },
 						{ label: 'Editor setup', slug: 'start/editor' },
 						{ label: 'Building and shipping', slug: 'start/building' },
 						{ label: 'Play the demos', slug: 'play' },
