@@ -90,7 +90,8 @@ Question also played through in the window:
 ## What still doesn't convert, and how often
 
 Counts are from the `IMPORT.md` reports of the three games (statements, not lines), after
-the second round; where a count changed, the first round's is in brackets.
+the second round and `persistent` (item 3 below); where a count changed, the first round's
+is in brackets.
 
 | Gap | The Question | Tutorial | Learn to Code RPG |
 |---|---:|---:|---:|
@@ -103,13 +104,13 @@ the second round; where a count changed, the first round's is in brackets.
 | `layeredimage` left out | 0 | 0 | 0 (16) |
 | of the converted, with a Python `attribute_function` | 0 | 0 | 16 |
 | Python blocks (`init python`, `python:`) left out whole | 3 | 12 (15) | 24 (37) |
-| `$` lines not converted (flat `python:` blocks now count here) | 0 | 15 (14) | 246 (228) |
+| `$` lines not converted (flat `python:` blocks now count here) | 0 | 15 (14) | 240 (228) |
 | of which: methods (`todo_list.add_todo(...)`) | 0 | 1 | 141 (143) |
 | of which: the game's Python functions | 0 | 6 | 39 (38) |
-| of which: Ren'Py's API (`renpy.*`, `_return`) | 0 | 7 | 48 (38) |
+| of which: Ren'Py's API (`renpy.*`, `_return`) | 0 | 7 | 42 (38) |
 | of which: indexing | 0 | 0 | 12 (6) |
-| Conditions skipped (Ren'Py API, indexing, methods) | 0 | 1 (3) | 28 (28, of them 15 `in`) |
-| of which: `persistent.*` (Ren'Py's saved-across-games data) | 0 | 0 | 16 |
+| Conditions skipped (Ren'Py API, indexing, methods) | 0 | 1 (3) | 12 (28) |
+| of which: `persistent.*` (Ren'Py's saved-across-games data) | 0 | 0 | 0 (16) |
 | `renpy.input` | 0 | 0 | 0 (4) |
 | Opus audio files that do not play | 0 (1) | 0 (1) | 0 |
 | Positions other than left/center/right | 0 | 29 | 0 |
@@ -122,11 +123,14 @@ What a port needs most, judging by these games:
    already replaces. The rest are game-specific interfaces. The one most players see first is
    the main menu: the SDK games use Ren'Py's stock layout, which the template matches, while
    Learn to Code RPG has its own (a row of sticky-note buttons).
-2. **Python methods on the game's own objects** dominate Learn to Code RPG (141 of 246 lines).
+2. **Python methods on the game's own objects** dominate Learn to Code RPG (141 of 240 lines).
    They need the classes ported to Luau first; converting the calls alone would not help.
-3. **`persistent`**: 16 conditions in Learn to Code RPG read Ren'Py's data kept across
-   playthroughs (achievements, reminders). Kulisa keeps such data for seen lines; stories
-   cannot reach it yet.
+3. **`persistent`** (done): 16 conditions in Learn to Code RPG read Ren'Py's data kept across
+   playthroughs (achievements, reminders). Stories now have `persistent` too, and all 16
+   convert, with the 6 `$` lines that read or set it. The achievements are a Python set filled by
+   `persistent.achievements.add(...)`, a method call that stays left out, so those conditions
+   read "not unlocked yet". Conditions on `persistent` inside `while` loops, screens and Python
+   blocks are left out with them.
 4. **Expressions picked in Python** (`attribute_function`): the layers import, the choice of
    layers per expression is a `config.looks` table a person writes.
 5. **ATL** is everywhere in the Tutorial, which demonstrates it, and rare in the games.

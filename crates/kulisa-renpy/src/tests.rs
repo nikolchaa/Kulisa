@@ -496,3 +496,31 @@ fn flat_python_blocks_convert_line_by_line() {
     // A block with statements inside stays whole, as a comment.
     assert!(out.contains("    # Ren'Py: python:\n    #    if x:"), "{out}");
 }
+
+#[test]
+fn persistent_data_converts() {
+    let script = "default persistent.timed_choices = True\ndefault persistent.reminder = None\ndefine persistent.odd = 1\n\nlabel start:\n    if not persistent.seen_ending:\n        \"First time here?\"\n    if persistent.reminder is None:\n        $ persistent.reminder = True\n    menu:\n        \"Rate it\" if not persistent.rated:\n            $ persistent.rated = True\n        \"Skip\" if not plot_park in persistent.achievements:\n            pass\n    $ persistent.seen_ending = True\n    return\n";
+    let mut c = Converter::default();
+    c.prescan(script);
+    let out = c.convert("t.rpy", script);
+    for want in [
+        "default persistent.timed_choices = true\n",
+        "default persistent.reminder = nil\n",
+        "    if not persistent.seen_ending:\n",
+        "    if persistent.reminder == nil:\n        $ persistent.reminder = true\n",
+        "        \"Rate it\" if not persistent.rated:\n            $ persistent.rated = true\n",
+        "        \"Skip\" if not renpy_in(plot_park, persistent.achievements):\n",
+        "    $ persistent.seen_ending = true\n",
+    ] {
+        assert!(out.contains(want), "missing {want:?} in\n{out}");
+    }
+    assert!(!out.contains("persistent.odd"), "only defaults of persistent fields convert\n{out}");
+    has_note(&c, "`define persistent.odd` was left out");
+    // Nothing reads as left out: `persistent` is always there.
+    let mut stories = vec![("story/t.kulisa".to_string(), out.clone())];
+    let mut notes = Vec::new();
+    drop_unresolved(&mut stories, &mut notes);
+    assert_eq!(stories[0].1, out, "{notes:?}");
+    let program = kulisa_story::compile(&[("t.kulisa", &out)]);
+    assert!(program.is_ok(), "{}", program.err().unwrap());
+}

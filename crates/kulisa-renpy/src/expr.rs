@@ -310,7 +310,23 @@ pub(crate) fn expr_toks(toks: &[Tok]) -> Result<String> {
                     return Err("`not in` is not converted".into());
                 }
                 "not" => out.push("not".into()),
-                "in" | "is" | "lambda" | "for" | "if" | "else" | "yield" | "await" => {
+                // `x is None` / `x is not None` (and True, False): there is one of each, so
+                // identity is equality.
+                "is" => {
+                    let negated = matches!(toks.get(i + 1), Some(Tok::Ident(n)) if n == "not");
+                    let constant = toks.get(i + 1 + negated as usize);
+                    if !matches!(constant, Some(Tok::Ident(c)) if ["None", "True", "False"].contains(&c.as_str()))
+                    {
+                        return Err(
+                            "`is` expressions are not converted (only `is None`, `is True`, `is False`)"
+                                .into(),
+                        );
+                    }
+                    out.push(if negated { "~=" } else { "==" }.into());
+                    i += 1 + negated as usize;
+                    continue;
+                }
+                "in" | "lambda" | "for" | "if" | "else" | "yield" | "await" => {
                     return Err(format!("`{name}` expressions are not converted"));
                 }
                 _ => {
@@ -338,10 +354,9 @@ pub(crate) fn expr_toks(toks: &[Tok]) -> Result<String> {
                         i = close + 1;
                         continue;
                     }
-                    if path.starts_with("renpy.")
-                        || path.starts_with("persistent.")
-                        || path.starts_with("config.")
-                    {
+                    // `persistent.x` reads the story's `persistent` table as it is (unset fields are
+                    // nil there, as they are `None` in Ren'Py).
+                    if path.starts_with("renpy.") || path.starts_with("config.") {
                         return Err(format!("`{path}` is Ren'Py's own and is not converted"));
                     }
                     // Ren'Py reserves names starting with `_` (`_return`, `_preferences`).
@@ -515,8 +530,10 @@ pub(crate) fn statement(src: &str) -> Result<String> {
         }
         let name = expr_toks(target)?;
         // `obj.field = x`: only Python objects (the game's classes, Ren'Py's modules) have
-        // attributes, and none of them exist in the converted story.
-        if name.contains(['.', '[']) {
+        // attributes, and none of them exist in the converted story. `persistent.x` is the
+        // story's own `persistent` table.
+        let persistent = name.strip_prefix("persistent.").is_some_and(is_ident);
+        if name.contains(['.', '[']) && !persistent {
             return Err(format!("assigning to `{name}` (an attribute of a Python object) is not converted"));
         }
         let Tok::Op(op) = &toks[at] else { unreachable!() };
@@ -554,6 +571,23 @@ mod tests {
         assert_eq!(expr("_p(\"Para\")").unwrap(), "\"Para\"");
         assert_eq!(expr("Character(what_italic=True)").unwrap(), "Character(\"\", { what_italic = true })");
         assert!(expr("end + 1").is_err());
+    }
+
+    #[test]
+    fn persistent_data_and_identity() {
+        assert_eq!(expr("not persistent.has_visited_github").unwrap(), "not persistent.has_visited_github");
+        assert_eq!(
+            expr("not plot_park in persistent.achievements").unwrap(),
+            "not renpy_in(plot_park, persistent.achievements)"
+        );
+        assert_eq!(expr("persistent.reminder is None").unwrap(), "persistent.reminder == nil");
+        assert_eq!(expr("x is not None and y").unwrap(), "x ~= nil and y");
+        assert_eq!(expr("done is True").unwrap(), "done == true");
+        assert!(expr("a is b").unwrap_err().contains("only `is None`"));
+        assert_eq!(statement("persistent.seen_ending = True").unwrap(), "persistent.seen_ending = true");
+        assert_eq!(statement("persistent.runs += 1").unwrap(), "persistent.runs += 1");
+        assert!(statement("persistent.scores.best = 1").is_err());
+        assert!(expr("config.name").is_err());
     }
 
     #[test]

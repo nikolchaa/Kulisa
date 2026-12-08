@@ -61,6 +61,7 @@ line.
 | text tags `{b}`, `{i}`, `{color}`, `{size}`, `{w}`, `{p}`, `{cps=*n}` | the same or the nearest Kulisa tag; others are dropped and the text kept |
 | `[name]`, `[name!t]` | `[name]` |
 | `renpy.movie_cutscene` | `movie` |
+| `persistent.x`, `$ persistent.x = True`, `default persistent.x = False` | the same: the story's [`persistent`](../../story/variables/#kept-across-playthroughs-persistent), kept across playthroughs and saves, not rolled back |
 | `x in c`, `x not in c` | `renpy_in(x, c)`: an item of a list, a key of a dict, or part of a string (the helper is in `story/renpy.kulisa`) |
 | `$ name = renpy.input("Name?", default="Sam")` | `$ name = "Sam"` then `input name "Name?"`: the player types the answer |
 | `layeredimage` | the template's layer folders (see [Layered characters](#layered-characters)) |
@@ -68,8 +69,9 @@ line.
 | `.opus` music and sounds | play as they are |
 
 Python expressions become Luau: `True`/`False`/`None`, `and`/`or`/`not`, `!=` as `~=`, `**`,
-string `+` with a literal as `..`, lists and dicts as tables, `len(x)` as `#x`, `_()` as the
-text itself, and a few builtins (`str`, `int`, `abs`, `min`, `max`, `renpy.random.randint`).
+string `+` with a literal as `..`, `is None` and `is not None` as `== nil` and `~= nil`, lists
+and dicts as tables, `len(x)` as `#x`, `_()` as the text itself, and a few builtins (`str`,
+`int`, `abs`, `min`, `max`, `renpy.random.randint`).
 
 ## What doesn't
 
@@ -84,7 +86,8 @@ These are reported, never guessed:
   indexing (`bag[0]`), comprehensions, f-strings and `%` formatting, and calls to the
   game's own functions. Lines and bindings that use something left out are left out with it,
   so the game still starts.
-- **Ren'Py's own APIs**: `renpy.*`, `persistent`, `config`, `_return`.
+- **Ren'Py's own APIs**: `renpy.*`, `config`, `_return`. Methods on `persistent` values
+  (`persistent.achievements.add(x)`) are Python method calls and are left out too.
 - A `layeredimage`'s `attribute_function` (Python that picks layers), `nvl` mode,
   `window show`/`hide`, partial audio (`<from 1 to 2>`).
 

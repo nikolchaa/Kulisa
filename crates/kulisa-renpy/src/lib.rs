@@ -666,6 +666,16 @@ impl Converter {
             return None;
         };
         let (name, value) = (name.trim(), value.trim());
+        // Data kept across playthroughs: the story's own `persistent` table.
+        if kw == "default" && name.strip_prefix("persistent.").is_some_and(is_ident) {
+            return match expr::expr(value) {
+                Ok(v) => Some(format!("default {name} = {v}")),
+                Err(e) => {
+                    self.note(line.no, format!("`default {name}`: {e}; it is left as a comment"));
+                    Some(format!("# Ren'Py: {}", line.text))
+                }
+            };
+        }
         if name.contains('.') {
             let quiet = ["config.", "gui.", "build.", "style.", "audio.", "_game_menu", "preferences."]
                 .iter()
@@ -1499,6 +1509,8 @@ const LUAU_GLOBALS: &[&str] = &[
     "pcall",
     "Character",
     "kulisa",
+    // The story's data kept across playthroughs: always there, unset fields are nil.
+    "persistent",
     expr::IN_HELPER,
 ];
 
