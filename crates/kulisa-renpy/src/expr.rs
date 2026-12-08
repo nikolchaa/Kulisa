@@ -279,6 +279,55 @@ fn membership(toks: &[Tok]) -> Option<Vec<Tok>> {
     Some(out)
 }
 
+/// Python's `not` binds more loosely than comparisons (`not a == b` is `not (a == b)`), Luau's
+/// more tightly: brackets the first top-level `not` whose operand compares. None when there is
+/// none to bracket.
+fn negated_comparison(toks: &[Tok]) -> Option<Vec<Tok>> {
+    let word = |t: &Tok, w: &[&str]| matches!(t, Tok::Ident(n) if w.contains(&n.as_str()));
+    let mut depth = 0;
+    for (k, t) in toks.iter().enumerate() {
+        match t {
+            Tok::Open(_) => depth += 1,
+            Tok::Close(_) => depth -= 1,
+            _ if depth == 0 && word(t, &["not"]) => {
+                let mut d = 0;
+                let mut end = k + 1;
+                let mut compares = false;
+                while end < toks.len() {
+                    match &toks[end] {
+                        Tok::Open(_) => d += 1,
+                        Tok::Close(_) => d -= 1,
+                        t if d == 0
+                            && (matches!(t, Tok::Comma | Tok::Colon)
+                                || word(t, &["and", "or", "not", "if", "else", "lambda"])) =>
+                        {
+                            break;
+                        }
+                        Tok::Op(op)
+                            if d == 0 && ["==", "!=", "<", ">", "<=", ">="].contains(&op.as_str()) =>
+                        {
+                            compares = true
+                        }
+                        t if d == 0 && word(t, &["is"]) => compares = true,
+                        _ => {}
+                    }
+                    end += 1;
+                }
+                if compares {
+                    let mut out = toks[..=k].to_vec();
+                    out.push(Tok::Open('('));
+                    out.extend_from_slice(&toks[k + 1..end]);
+                    out.push(Tok::Close(')'));
+                    out.extend_from_slice(&toks[end..]);
+                    return Some(out);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 pub(crate) fn expr_toks(toks: &[Tok]) -> Result<String> {
     if toks.is_empty() {
         return Err("empty expression".into());
@@ -286,13 +335,18 @@ pub(crate) fn expr_toks(toks: &[Tok]) -> Result<String> {
     if let Some(rewritten) = membership(toks) {
         return expr_toks(&rewritten);
     }
+    if let Some(rewritten) = negated_comparison(toks) {
+        return expr_toks(&rewritten);
+    }
     let mut out: Vec<String> = Vec::new();
     let mut i = 0;
     while i < toks.len() {
         let t = &toks[i];
         // What came before decides whether `(` calls and `[` indexes.
-        let after_value =
-            matches!(i.checked_sub(1).map(|p| &toks[p]), Some(Tok::Ident(_) | Tok::Str(_) | Tok::Close(_)));
+        let after_value = match i.checked_sub(1).map(|p| &toks[p]) {
+            Some(Tok::Ident(w)) => !["not", "and", "or", "in", "is", "if", "else"].contains(&w.as_str()),
+            prev => matches!(prev, Some(Tok::Str(_) | Tok::Close(_))),
+        };
         match t {
             Tok::Str(s) => out.push(quote(s)),
             Tok::Num(n) => {
@@ -575,15 +629,19 @@ mod tests {
 
     #[test]
     fn persistent_data_and_identity() {
-        assert_eq!(expr("not persistent.has_visited_github").unwrap(), "not persistent.has_visited_github");
+        assert_eq!(expr("not persistent.visited_site").unwrap(), "not persistent.visited_site");
         assert_eq!(
-            expr("not plot_park in persistent.achievements").unwrap(),
-            "not renpy_in(plot_park, persistent.achievements)"
+            expr("not badge_garden in persistent.achievements").unwrap(),
+            "not renpy_in(badge_garden, persistent.achievements)"
         );
         assert_eq!(expr("persistent.reminder is None").unwrap(), "persistent.reminder == nil");
         assert_eq!(expr("x is not None and y").unwrap(), "x ~= nil and y");
         assert_eq!(expr("done is True").unwrap(), "done == true");
         assert!(expr("a is b").unwrap_err().contains("only `is None`"));
+        assert_eq!(expr("not x is None").unwrap(), "not (x == nil)");
+        assert_eq!(expr("not a == b and not c").unwrap(), "not (a == b) and not c");
+        assert_eq!(expr("not (a < b) or x").unwrap(), "not (a < b) or x");
+        assert_eq!(expr("a and (b or c)").unwrap(), "a and (b or c)");
         assert_eq!(statement("persistent.seen_ending = True").unwrap(), "persistent.seen_ending = true");
         assert_eq!(statement("persistent.runs += 1").unwrap(), "persistent.runs += 1");
         assert!(statement("persistent.scores.best = 1").is_err());

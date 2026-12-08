@@ -499,17 +499,17 @@ fn flat_python_blocks_convert_line_by_line() {
 
 #[test]
 fn persistent_data_converts() {
-    let script = "default persistent.timed_choices = True\ndefault persistent.reminder = None\ndefine persistent.odd = 1\n\nlabel start:\n    if not persistent.seen_ending:\n        \"First time here?\"\n    if persistent.reminder is None:\n        $ persistent.reminder = True\n    menu:\n        \"Rate it\" if not persistent.rated:\n            $ persistent.rated = True\n        \"Skip\" if not plot_park in persistent.achievements:\n            pass\n    $ persistent.seen_ending = True\n    return\n";
+    let script = "default persistent.quick_menus = True\ndefault persistent.reminder = None\ndefine persistent.odd = 1\n\nlabel start:\n    if not persistent.seen_ending:\n        \"First time here?\"\n    if persistent.reminder is None:\n        $ persistent.reminder = True\n    menu:\n        \"Rate it\" if not persistent.rated:\n            $ persistent.rated = True\n        \"Skip\" if not badge_garden in persistent.achievements:\n            pass\n    $ persistent.seen_ending = True\n    return\n";
     let mut c = Converter::default();
     c.prescan(script);
     let out = c.convert("t.rpy", script);
     for want in [
-        "default persistent.timed_choices = true\n",
+        "default persistent.quick_menus = true\n",
         "default persistent.reminder = nil\n",
         "    if not persistent.seen_ending:\n",
         "    if persistent.reminder == nil:\n        $ persistent.reminder = true\n",
         "        \"Rate it\" if not persistent.rated:\n            $ persistent.rated = true\n",
-        "        \"Skip\" if not renpy_in(plot_park, persistent.achievements):\n",
+        "        \"Skip\" if not renpy_in(badge_garden, persistent.achievements):\n",
         "    $ persistent.seen_ending = true\n",
     ] {
         assert!(out.contains(want), "missing {want:?} in\n{out}");
