@@ -33,6 +33,8 @@ define narrator_cat = Character("The Cat")
   a side image.
 - Speaking as a name that was never defined is an error, with a suggestion if it looks like
   a typo: ``unknown character `mlia`; did you mean `mila`?``
+- Defines can use each other in any order and in any file:
+  `define echo = Character(mila.name .. " (echo)")` works even if `mila` is defined later.
 
 ## Strings
 

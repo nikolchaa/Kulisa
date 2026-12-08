@@ -277,6 +277,37 @@ impl Compiler<'_> {
             }
         }
         self.labels = label_locs.into_keys().collect();
+        self.order_defines();
+    }
+
+    /// Puts each `define` after the defines it uses, so they may refer to each other whatever
+    /// file they are in (`define narrator2 = Character(mila.name)` before `define mila`). The
+    /// order is otherwise kept; names in a cycle keep theirs too.
+    fn order_defines(&mut self) {
+        let names: HashSet<&str> = self.program.defines.iter().map(|(n, _)| n.as_str()).collect();
+        let deps: Vec<HashSet<String>> = self
+            .program
+            .defines
+            .iter()
+            .map(|(name, id)| {
+                names_used(&self.program.chunks[*id as usize].source)
+                    .into_iter()
+                    .filter(|n| n != name && names.contains(n.as_str()))
+                    .collect()
+            })
+            .collect();
+        let mut left: Vec<usize> = (0..deps.len()).collect();
+        let mut done: HashSet<&str> = HashSet::new();
+        let mut order = Vec::with_capacity(left.len());
+        while !left.is_empty() {
+            let ready =
+                left.iter().position(|&i| deps[i].iter().all(|d| done.contains(d.as_str()))).unwrap_or(0);
+            let i = left.remove(ready);
+            done.insert(self.program.defines[i].0.as_str());
+            order.push(i);
+        }
+        let old = self.program.defines.clone();
+        self.program.defines = order.into_iter().map(|i| old[i].clone()).collect();
     }
 
     fn label(&mut self, l: &Label) -> LabelCode {
@@ -499,6 +530,38 @@ impl Compiler<'_> {
     }
 }
 
+/// The names a Luau expression mentions, leaving out strings and fields (`a.b` uses `a`).
+fn names_used(src: &str) -> Vec<String> {
+    let chars: Vec<char> = src.chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '"' || c == '\'' || c == '`' {
+            i += 1;
+            while i < chars.len() && chars[i] != c {
+                i += if chars[i] == '\\' { 2 } else { 1 };
+            }
+            i += 1;
+        } else if c.is_alphabetic() || c == '_' {
+            let start = i;
+            while i < chars.len() && (chars[i].is_alphanumeric() || chars[i] == '_') {
+                i += 1;
+            }
+            // After `.` (but not `..`, joining strings) the name is a field.
+            let before: Vec<&char> =
+                chars[..start].iter().rev().filter(|c| !c.is_whitespace()).take(2).collect();
+            let field = before.first() == Some(&&'.') && before.get(1) != Some(&&'.');
+            if !field {
+                out.push(chars[start..i].iter().collect());
+            }
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -589,5 +652,18 @@ mod tests {
         assert_eq!(p.chunk(p.defaults[0].1).source, "a + 1");
         assert_eq!(p.chunk(p.init[0]).kind, ChunkKind::Stmt);
         assert!(matches!(p.labels["s"].ops[0], Op::Exec(_)));
+    }
+
+    #[test]
+    fn defines_come_after_the_defines_they_use() {
+        let p = compile(&[
+            ("a.kulisa", "define echo = Character(mila.name .. \" (echo)\", { kind = mila })\ndefine cycle_a = cycle_b\n"),
+            ("b.kulisa", "define x = \"mila\"\ndefine cycle_b = cycle_a\ndefine mila = Character(\"Mila\")\n"),
+        ])
+        .unwrap();
+        let order: Vec<&str> = p.defines.iter().map(|(n, _)| n.as_str()).collect();
+        // A string or a field with a define's name is no use of it; a cycle keeps file order.
+        assert_eq!(order, ["x", "mila", "echo", "cycle_a", "cycle_b"]);
+        assert_eq!(names_used("a.b .. c[\"d\"] .. 'e'"), ["a", "c"]);
     }
 }
