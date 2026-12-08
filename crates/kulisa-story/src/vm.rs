@@ -66,6 +66,8 @@ pub enum Event {
     },
     Show {
         image: Vec<String>,
+        /// [`Shown::earlier`] after this `show`.
+        earlier: Vec<String>,
         at: Option<String>,
         with: Option<String>,
     },
@@ -122,7 +124,13 @@ impl Event {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shown {
+    /// The words of the last `show` of this tag, tag first.
     pub image: Vec<String>,
+    /// Words after the tag from earlier `show`s since it came on stage, oldest first, each
+    /// once and none that `image` has. A runtime that builds a picture from parts (layered
+    /// characters) applies them before `image`'s own; one that shows an image by name ignores
+    /// them.
+    pub earlier: Vec<String>,
     /// Named position (`left`), resolved by the runtime for the current display.
     pub at: Option<String>,
     /// The `transform` it plays.
@@ -154,6 +162,19 @@ fn list(items: &[String]) -> Value {
     Value::List(items.iter().map(|s| s.as_str().into()).collect())
 }
 
+impl Shown {
+    /// Takes the words of a new `show` of the same tag.
+    fn replace(&mut self, image: Vec<String>) {
+        for word in self.image.drain(..).skip(1) {
+            // A word asked for again moves to the end: the later one wins.
+            self.earlier.retain(|w| *w != word);
+            self.earlier.push(word);
+        }
+        self.earlier.retain(|w| !image[1..].contains(w));
+        self.image = image;
+    }
+}
+
 impl Stage {
     pub fn to_value(&self) -> Value {
         let shown = self
@@ -162,6 +183,7 @@ impl Stage {
             .map(|s| {
                 Value::map()
                     .with("image", list(&s.image))
+                    .with("earlier", list(&s.earlier))
                     .with("at", s.at.clone())
                     .with("anim", s.anim.clone())
             })
@@ -188,6 +210,7 @@ impl Stage {
             .iter()
             .map(|s| Shown {
                 image: strings(s.get("image")),
+                earlier: strings(s.get("earlier")),
                 at: s.get("at").as_str().map(str::to_string),
                 anim: s.get("anim").as_str().map(str::to_string),
             })
@@ -548,20 +571,26 @@ impl Vm {
                     return Ok(Event::Scene { image, with });
                 }
                 Op::Show { image, at, with } => {
+                    let mut earlier = Vec::new();
                     match self.stage.shown.iter_mut().find(|s| s.image[0] == image[0]) {
                         // A new look for a shown tag keeps its place unless `at` gives a new one,
-                        // as in Ren'Py (saves and rollback must remember the place too).
+                        // and the words shown before, as in Ren'Py (saves and rollback must
+                        // remember both).
                         Some(existing) => {
-                            existing.image = image.clone();
+                            existing.replace(image.clone());
+                            earlier.clone_from(&existing.earlier);
                             if at.is_some() {
                                 existing.at = at.clone();
                             }
                         }
-                        None => {
-                            self.stage.shown.push(Shown { image: image.clone(), at: at.clone(), anim: None })
-                        }
+                        None => self.stage.shown.push(Shown {
+                            image: image.clone(),
+                            earlier: Vec::new(),
+                            at: at.clone(),
+                            anim: None,
+                        }),
                     }
-                    return Ok(Event::Show { image, at, with });
+                    return Ok(Event::Show { image, earlier, at, with });
                 }
                 Op::Hide { tag, with } => {
                     self.stage.shown.retain(|s| s.image[0] != tag);
@@ -1055,7 +1084,12 @@ label leave:
         assert!(vm.is_ended());
         assert_eq!(
             vm.stage().shown,
-            vec![Shown { image: vec!["mila".into(), "smile".into()], at: Some("left".into()), anim: None }]
+            vec![Shown {
+                image: vec!["mila".into(), "smile".into()],
+                earlier: Vec::new(),
+                at: Some("left".into()),
+                anim: None
+            }]
         );
     }
 
@@ -1282,11 +1316,66 @@ label leave:
         // `show a z` (no `at`) changed the look and kept the place.
         assert_eq!(
             st.shown,
-            vec![Shown { image: vec!["a".into(), "z".into()], at: Some("left".into()), anim: None }]
+            vec![Shown {
+                image: vec!["a".into(), "z".into()],
+                earlier: vec!["x".into(), "y".into()],
+                at: Some("left".into()),
+                anim: None
+            }]
         );
         assert_eq!(st.tracks.len(), 1, "one-shot sounds are not stage state");
         assert_eq!(Stage::from_value(&st.to_value()), st);
         assert_eq!(next_line(&mut vm, &mut h), "done");
         assert!(vm.stage().shown.is_empty() && vm.stage().tracks.is_empty());
+    }
+
+    #[test]
+    fn shows_keep_the_words_shown_before() {
+        let src = "label start:\n    show a serious\n    show a shut\n    \"1\"\n    show a serious at left\n    \"2\"\n    show a\n    \"3\"\n    show a hat serious\n    show a serious\n    \"4\"\n    hide a\n    show a shut\n    \"5\"\n    show a serious\n    scene bg\n    show a\n    \"6\"\n";
+        let words = |w: &[&str]| w.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let a = |vm: &Vm| (vm.stage().shown[0].earlier.clone(), vm.stage().shown[0].image[1..].to_vec());
+        let (mut vm, mut h) = vm(src);
+
+        // The event carries what the stage keeps: two shows before a line are both there.
+        let mut events = Vec::new();
+        loop {
+            match vm.next(&mut h).unwrap() {
+                Event::Show { image, earlier, .. } => events.push((earlier, image)),
+                Event::Say(_) => break,
+                e => panic!("{e:?}"),
+            }
+        }
+        assert_eq!(
+            events,
+            [(words(&[]), words(&["a", "serious"])), (words(&["serious"]), words(&["a", "shut"]))]
+        );
+        assert_eq!(next_line(&mut vm, &mut h), "2");
+        // A word asked for again counts from now: it follows what came after it before.
+        assert_eq!(a(&vm), (words(&["shut"]), words(&["serious"])));
+        let save = vm.save().unwrap();
+        assert_eq!(next_line(&mut vm, &mut h), "3");
+        assert_eq!(a(&vm), (words(&["shut", "serious"]), words(&[])));
+        assert_eq!(next_line(&mut vm, &mut h), "4");
+        assert_eq!(a(&vm), (words(&["shut", "hat"]), words(&["serious"])));
+
+        assert!(vm.rollback(&mut h).unwrap());
+        assert_eq!(a(&vm), (words(&["shut", "serious"]), words(&[])));
+        assert!(vm.roll_forward(&mut h).unwrap());
+        assert_eq!(a(&vm), (words(&["shut", "hat"]), words(&["serious"])));
+        assert_eq!(next_line(&mut vm, &mut h), "4");
+
+        // `hide` and `scene` forget them.
+        assert_eq!(next_line(&mut vm, &mut h), "5");
+        assert_eq!(a(&vm), (words(&[]), words(&["shut"])));
+        assert_eq!(next_line(&mut vm, &mut h), "6");
+        assert_eq!(a(&vm), (words(&[]), words(&[])));
+
+        let (mut loaded, mut h2) = super::tests::vm(src);
+        loaded.load(&mut h2, &save).unwrap();
+        assert_eq!(a(&loaded), (words(&["shut"]), words(&["serious"])));
+        // Saves from before have no earlier words.
+        let old = Value::map()
+            .with("shown", Value::List(vec![Value::map().with("image", Value::List(vec!["a".into()]))]));
+        assert!(Stage::from_value(&old).shown[0].earlier.is_empty());
     }
 }

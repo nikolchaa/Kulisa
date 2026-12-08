@@ -485,9 +485,10 @@ fn dispatch(lua: &Lua, shared: &Shared, events: Vec<Event>, seen: &Seen) -> mlua
                 let fields = [("image", image.into_lua(lua)?), ("with", with.into_lua(lua)?)];
                 emit(shared, "stage", stage_event(lua, "scene", &fields)?)
             }
-            Event::Show { image, at, with } => {
+            Event::Show { image, earlier, at, with } => {
                 let fields = [
                     ("image", image.into_lua(lua)?),
+                    ("earlier", earlier.into_lua(lua)?),
                     ("at", at.into_lua(lua)?),
                     ("with", with.into_lua(lua)?),
                 ];

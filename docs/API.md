@@ -774,9 +774,9 @@ like:
 | `input` | `prompt` (a line, like `say`'s, plus `var`: the variable it fills, or nil), `value` (what the variable holds now as text, `""` when nothing): the game shows a field and calls `answer(text)` |
 | `pause` | seconds, or nil to wait for `next()` |
 | `movie` | the file of a `movie` line; the game plays it and calls `next()` (see [Video](#video)). A load or rollback onto it fires this again. |
-| `stage` | `{ kind = "scene" \| "show" \| "hide" \| "with", image, at, tag, with }` |
+| `stage` | `{ kind = "scene" \| "show" \| "hide" \| "with", image, earlier, at, tag, with }`; `image` is the line's words, tag first. `earlier` (on `show`) is the words after the tag from earlier `show`s since the tag came on stage, oldest first, each once and none that `image` has: for pictures built from parts, apply them before `image`'s. |
 | `end` | |
-| `restore` | the stage `{ scene, shown = { { image, at } }, tracks }` after rollback or load; rebuild visuals from it. The current line follows as a `say`, `menu` or `input`. |
+| `restore` | the stage `{ scene, shown = { { image, earlier, at, anim } }, tracks }` after rollback or load; rebuild visuals from it. The current line follows as a `say`, `menu` or `input`. |
 
 `play` and `stop` lines are handled by the engine (asset paths, `fadein`/`fadeout`).
 
