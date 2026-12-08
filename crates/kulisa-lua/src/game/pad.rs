@@ -260,13 +260,12 @@ impl Game {
             if !st.ui.ui.nav_active() {
                 return false;
             }
+            // With nothing focused, Enter, Space and A are the game's: they also advance the
+            // story, and a player tapping through lines must not pick the first choice of a
+            // menu (or Start, after the ending). Focus starts with a direction, as in Ren'Py.
             match st.ui.ui.focus_activate() {
                 Some(events) => events,
-                None => {
-                    st.pads.focus_mode = true;
-                    st.ui.ui.focus_default();
-                    Vec::new()
-                }
+                None => return false,
             }
         };
         ui::run_events(&self.lua, &self.state, events);

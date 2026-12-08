@@ -602,11 +602,11 @@ either. On a focused slider, left/right (or up/down for a vertical one) change t
 `step`, or by a twentieth of its range. If nothing is focusable, the arrows scroll the screen's
 scroll widget.
 
-Focus starts after the first arrow, d-pad or stick press (or Enter/A on a navigable screen
-with nothing focused), on the widget with `autofocus = true` or else the first one; screens
-that open afterwards get a focus right away, until the mouse or a touch is used again, which
-drops it. A focused widget looks hovered (`hover_*` properties and the button's children
-follow), and a scroll moves to keep it on show.
+Focus starts after the first arrow, d-pad or stick press (Enter, Space and A do nothing to a
+screen with nothing focused: they also advance stories), on the widget with `autofocus = true`
+or else the first one; screens that open afterwards get a focus right away, until the mouse
+or a touch is used again, which drops it. A focused widget looks hovered (`hover_*` properties
+and the button's children follow), and a scroll moves to keep it on show.
 
 - `ui.screen(name, fn, { nav = true })`: whether a screen takes navigation.
 - Widget property `autofocus = true`: where focus starts.

@@ -111,6 +111,13 @@ fn classic_vn_plays() {
     advance(&mut g);
     assert!(eval::<bool>(&g, "kulisa.ui.shown('choice')"), "at the menu: {}", line(&g));
     shot(&mut g, "classic-vn-2-choice");
+    // Tapping Space through the lines does not pick a choice for the player.
+    for _ in 0..3 {
+        g.key("space", true);
+        g.key("space", false);
+        frames(&mut g, 2);
+    }
+    assert!(eval::<bool>(&g, "kulisa.ui.shown('choice')"), "Space picked a choice");
     assert!(eval::<bool>(&g, "kulisa.save.exists('auto')"), "autosave at menus");
 
     // Keys pick choices; rollback returns to the menu and the choice can change.
@@ -166,8 +173,17 @@ fn classic_vn_plays() {
     g.eval::<()>("t", "require('game/actions').main_menu()").unwrap();
     frames(&mut g, 2);
     assert!(eval::<bool>(&g, "kulisa.ui.shown('main_menu') and not kulisa.ui.shown('say')"));
-    // Keyboard and gamepad alone. The player has used the keys above, so the main menu opened
-    // with Start focused; Enter begins, then the pad plays on.
+    // Keyboard and gamepad alone. Enter with nothing focused does nothing (Space and Enter
+    // also advance the story, so tapping through the ending must not start a new game); the
+    // first arrow focuses Start, Enter begins, then the pad plays on.
+    frames(&mut g, 2);
+    assert!(eval::<bool>(&g, "kulisa.ui.focused() == nil"));
+    g.key("enter", true);
+    g.key("enter", false);
+    frames(&mut g, 2);
+    assert!(eval::<bool>(&g, "kulisa.ui.shown('main_menu')"), "Enter alone starts nothing");
+    g.key("down", true);
+    g.key("down", false);
     frames(&mut g, 2);
     assert_eq!(eval::<String>(&g, "select(2, kulisa.ui.focused())"), "start");
     g.key("enter", true);
