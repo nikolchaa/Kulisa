@@ -787,6 +787,14 @@ body:   the VM's save: frames, stage, story variables
 - **Persistent data** (M5): `kulisa.persist` keeps plain data per game outside
   saves and rollback (`<data>/<id>/persistent`, or localStorage); the engine keeps
   the seen set there too, flushed every few seconds and on suspend.
+- **Story `persistent`**: stories read and write `persistent.x` (Ren'Py's
+  `persistent`), a Luau table among the story constants, so snapshots, saves and
+  rollback never see it. The game keeps it under the persistent entry `story`:
+  loaded by `kulisa.save.setup` (stored fields win), written when its plain-data
+  encoding differs from the last one written, after every story advance (the lines
+  before `End` make no checkpoint) and with the seen set. `default persistent.x = v`
+  fills a field that is nil. Checkpoints check it is plain data, so a bad value is
+  reported at the story line.
 
 ## 11. Platforms and builds
 
@@ -1081,3 +1089,4 @@ Screenshots come from the headless tests (`KULISA_SHOTS`) into `docs/media/`.
 | 2026-12-08 | Stories ask the player to type with `input name "Prompt"` (Ren'Py's `renpy.input`). It waits like a menu (the VM's choosing state, so saves, loads and rollback at a prompt need nothing new), and the answer reaches the story through a new `Host::set` with a plain string value: text from the player never becomes Luau source. The engine sends an `input` event and the game draws the field, as with menus; `ui.input{ edit = true }` lets a field take typing as soon as it shows. An empty answer is `""`, truthy in Luau, unlike Python. |
 | 2026-12-08 | A window frame that would look like the one on screen is neither drawn nor presented, and the next frame waits for the display's refresh on a timer: an idle main menu went from 14–21% of a core to 4–6% (Ren'Py: 7–9%). "The same" is a hash of the frame's geometry and passes plus a renderer revision that every texture write, size, shader or target change bumps; frames with shaders, effects or particles (which read the clock) always draw. Kept in the renderer rather than tracked per node, so nothing Luau changes can be missed. A repaint the system asks for, an uncovered window or a scale change draws in full. Game logic still runs every refresh. |
 | 2026-12-08 | Layered characters keep their looks across `show`s, as Ren'Py keeps attributes, which replaces the 2026-10-31 choice of naming every look each time. The VM remembers the words, not the template: it takes a rollback checkpoint before the game's handlers see the lines leading to it, so anything the template remembered would lag a line behind. Each shown tag keeps the words of its earlier `show`s (each once, a repeated one moving to the end), and what they mean stays with the game: classic-vn applies them layer by layer, and plain images ignore them. Saves still describe the stage completely, with the words as written, so a changed `config.looks` applies to old saves too. |
+| 2026-12-08 | Stories get `persistent`, data that outlasts playthroughs and saves (endings seen, achievements, settings a story checks), as in Ren'Py, where conditions on it are common (16 in Learn to Code RPG). Unset fields read nil, as Ren'Py's read `None`, so a story needs no `default` to test a flag. Like Ren'Py it does not roll back: a flag set and then scrolled back past stays set, and a replayed `$ persistent.n += 1` counts again; rolling it back would make "seen the ending" depend on where the player scrolled. It is one plain-data map in the existing persistent storage, compared as data rather than watched with metatables, so changes deep inside tables count and game Luau can use the same table (`kulisa.story.persistent()`). The importer converts `persistent.x` reads and writes, `default persistent.x`, and `x is None` / `is not None` (as `== nil` / `~= nil`). |

@@ -54,8 +54,39 @@ rollback: when the player scrolls back past this line, the variable goes back to
 <Aside type="caution" title="Keep story state in story variables">
 Only variables made with `default` (and anything `$` lines assign) are saved and rolled
 back. A plain Luau global set somewhere else is not. If the story depends on it, make it a
-`default`.
+`default`. For something that should outlast the playthrough, use
+[`persistent`](#kept-across-playthroughs-persistent).
 </Aside>
+
+## Kept across playthroughs: `persistent`
+
+Some things belong to the player rather than to one playthrough: an ending they have seen, an
+achievement, a gallery picture, a reminder they turned off. Put those in `persistent`:
+
+```kulisa
+default persistent.seen_ending = false
+
+label start:
+    if persistent.seen_ending:
+        "Welcome back. You know how this ends."
+    "..."
+    $ persistent.seen_ending = true
+```
+
+A field of `persistent` keeps its value through new games, loading any save, and closing the
+game. A field nothing has set reads `nil`, so `if persistent.seen_ending:` works without a
+`default`. `default persistent.x = value` gives a field its first value; once the field has
+one, the `default` leaves it alone.
+
+`persistent` is not part of any save and does not roll back: scrolling back past
+`$ persistent.seen_ending = true` leaves it true. Taking that line again after scrolling back
+runs it again, so `$ persistent.runs += 1` counts twice.
+
+Fields hold the same plain data as story variables (`nil`, `true`/`false`, numbers, text and
+tables of those), tables included: `$ persistent.endings = { good = true }`. The game's Luau
+reaches the same table with `kulisa.story.persistent()`, say for an extras menu. It is kept
+with the game's other persistent data, so the game must call `kulisa.save.setup` (the
+templates do); without it, `persistent` lasts until the game closes.
 
 ## Asking the player: `input`
 

@@ -1701,6 +1701,50 @@ fn thumbnails_persistent_data_and_seen_lines() {
 }
 
 #[test]
+fn story_persistent_data_outlives_playthroughs() {
+    let id = format!("kulisa_test_{}_story_persistent", std::process::id());
+    let src = format!(
+        r##"
+        kulisa.save.setup{{ id = "{id}" }}
+        lines = {{}}
+        kulisa.on("say", function(l) table.insert(lines, l.text) end)
+        kulisa.story.load()
+        kulisa.story.start()
+    "##
+    );
+    let story = "default persistent.runs = 0\ndefault persistent.seen_ending = false\n\nlabel start:\n    if persistent.seen_ending:\n        \"Welcome back, run [persistent.runs].\"\n    else:\n        \"First time.\"\n    $ persistent.runs += 1\n    \"Middle, [persistent.unset].\"\n    $ persistent.seen_ending = true\n";
+    let g = game!("main.luau" => src, "s.kulisa" => story);
+    let lines = |g: &Game| g.eval::<Vec<String>>("t", "local l = lines; lines = {}; return l").unwrap();
+    assert_eq!(lines(&g), ["First time."]);
+    g.eval::<()>("t", "kulisa.story.next()").unwrap();
+    assert_eq!(lines(&g), ["Middle, nil."], "unset fields read nil");
+    // Rollback leaves it alone; replaying the line counts again, as in Ren'Py.
+    g.eval::<()>("t", "kulisa.story.rollback()").unwrap();
+    assert_eq!(g.eval::<i64>("t", "return kulisa.story.persistent().runs").unwrap(), 1);
+    g.eval::<()>("t", "kulisa.story.next()").unwrap();
+    assert_eq!(g.eval::<i64>("t", "return kulisa.story.persistent().runs").unwrap(), 2);
+    // A new game keeps it; the last line before the end is kept at once.
+    g.eval::<()>("t", "kulisa.story.start()").unwrap();
+    g.eval::<()>("t", "kulisa.story.next(); kulisa.story.next()").unwrap();
+    assert_eq!(lines(&g), ["First time.", "Middle, nil.", "First time.", "Middle, nil."]);
+    assert!(g.eval::<bool>("t", "return kulisa.story.ended()").unwrap());
+    assert_eq!(g.eval::<i64>("t", "return kulisa.persist.read('story').runs").unwrap(), 3);
+    assert!(g.eval::<bool>("t", "return kulisa.persist.read('story').seen_ending").unwrap());
+    // Game code shares the table; what it writes is kept when the game closes.
+    g.eval::<()>("t", "kulisa.story.persistent().endings = { good = true }").unwrap();
+    let err = g.eval::<()>("t", "kulisa.persist.write('story', {})").unwrap_err();
+    assert!(err.contains("reserved"), "{err}");
+    drop(g);
+
+    // After a restart the story sees what it stored (defaults do not overwrite it).
+    let g = game!("main.luau" => src, "s.kulisa" => story);
+    assert_eq!(lines(&g), ["Welcome back, run 3."]);
+    assert!(g.eval::<bool>("t", "return kulisa.story.persistent().endings.good").unwrap());
+    drop(g);
+    let _ = std::fs::remove_dir_all(kulisa_platform::data_dir(&id).unwrap());
+}
+
+#[test]
 fn ui_screens_rebuild_from_signals_and_take_input() {
     let mut g = game!("main.luau" => r##"
         kulisa.display(64, 64, "fit")

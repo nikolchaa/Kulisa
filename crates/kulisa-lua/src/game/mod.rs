@@ -38,7 +38,7 @@ use kulisa_text::{TextBox, TextStyle, TextSystem};
 use kulisa_ui::Gesture;
 use mlua::{Function, IntoLuaMulti, Lua, Table, Value as LuaValue};
 
-use crate::story::{StoryHost, from_value};
+use crate::story::{StoryHost, from_value, merge_persistent, persistent_data};
 pub use display::{Device, FormFactor, Orientation, Requests};
 pub use speech::SpeechRequest;
 
@@ -120,6 +120,10 @@ pub(crate) struct State {
     pub media: media::Media,
     /// Persistent data (outside saves and rollback); set up with the save storage.
     pub persist: Option<Storage>,
+    /// The story's `persistent` table (shared with the story host), and what of it was
+    /// last written or read, to write it only when it changed.
+    pub story_persistent: Option<Table>,
+    pub story_persistent_written: Vec<u8>,
     /// Lines and menu choices the player has seen, across sessions ([`Vm::line_key`]).
     pub seen: HashSet<u64>,
     pub seen_dirty: bool,
@@ -150,15 +154,22 @@ pub(crate) struct State {
     pub quality: quality::Quality,
 }
 
+/// Where the seen set and the story's `persistent` table are kept in persistent storage;
+/// `kulisa.persist.write` refuses these names.
+pub(crate) const SEEN_ENTRY: &str = "seen";
+pub(crate) const STORY_ENTRY: &str = "story";
+
 /// The seen-set key of choice `index` at the menu `line`.
 pub(crate) fn choice_key(line: u64, index: usize) -> u64 {
     line ^ (index as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15)
 }
 
 impl State {
-    /// Writes the seen set to persistent storage.
-    pub fn flush_seen(&mut self) {
+    /// Writes the seen set and the story's `persistent` data to persistent storage, each
+    /// only when it changed.
+    pub fn flush_persistent(&mut self) {
         self.seen_flushed = self.time;
+        self.flush_story_persistent();
         let Some(p) = &self.persist else { return };
         if !self.seen_dirty {
             return;
@@ -166,19 +177,62 @@ impl State {
         let mut keys: Vec<u64> = self.seen.iter().copied().collect();
         keys.sort_unstable();
         let bytes: Vec<u8> = keys.iter().flat_map(|k| k.to_le_bytes()).collect();
-        match p.write("seen", &bytes) {
+        match p.write(SEEN_ENTRY, &bytes) {
             Ok(()) => self.seen_dirty = false,
             Err(e) => log::warn!("saving seen lines: {e}"),
         }
     }
 
-    /// Loads the seen set (after `kulisa.save.setup`).
-    pub fn load_seen(&mut self) {
+    /// Writes the story's `persistent` table when it differs from what was last written.
+    /// Compared as data, so changes deep inside it (`persistent.endings.good = true`) count.
+    pub fn flush_story_persistent(&mut self) {
+        let (Some(p), Some(table)) = (&self.persist, &self.story_persistent) else { return };
+        let bytes = match persistent_data(table) {
+            Ok(v) => v.to_bytes(),
+            Err(e) => {
+                log::warn!("keeping `persistent`: {e}");
+                return;
+            }
+        };
+        if bytes == self.story_persistent_written {
+            return;
+        }
+        match p.write(STORY_ENTRY, &bytes) {
+            Ok(()) => self.story_persistent_written = bytes,
+            Err(e) => log::warn!("saving `persistent`: {e}"),
+        }
+    }
+
+    /// Loads the seen set and the story's `persistent` data (after `kulisa.save.setup`).
+    /// Stored fields win over what the story set before; fields it set that were never
+    /// stored are written at the next flush.
+    pub fn load_persistent(&mut self, lua: &Lua) {
         self.seen.clear();
         let Some(p) = &self.persist else { return };
-        if let Ok(Some(b)) = p.read("seen") {
+        if let Ok(Some(b)) = p.read(SEEN_ENTRY) {
             self.seen.extend(b.as_chunks::<8>().0.iter().map(|c| u64::from_le_bytes(*c)));
         }
+        let stored = match p.read(STORY_ENTRY) {
+            Ok(Some(b)) => match kulisa_core::Value::decode(&mut b.as_slice()) {
+                Ok(v) => Some((v, b)),
+                Err(e) => {
+                    log::warn!("reading `persistent`: {e}");
+                    None
+                }
+            },
+            Ok(None) => None,
+            Err(e) => {
+                log::warn!("reading `persistent`: {e}");
+                None
+            }
+        };
+        let (data, bytes) = stored.unwrap_or_default();
+        if let Some(table) = &self.story_persistent
+            && let Err(e) = merge_persistent(lua, table, &data)
+        {
+            log::warn!("reading `persistent`: {e}");
+        }
+        self.story_persistent_written = bytes;
     }
 
     pub fn next_id(&mut self) -> u64 {
@@ -395,6 +449,9 @@ pub(crate) fn story_advance(lua: &Lua, shared: &Shared) -> Result<(), String> {
             st.line_seen = seen.line;
             st.seen_dirty |= st.seen.insert(k);
         }
+        // What story lines stored in `persistent` is kept at once (the last lines before
+        // the end make no checkpoint, and the player may quit right after).
+        st.flush_story_persistent();
         seen
     };
     dispatch(lua, shared, events, &seen).map_err(|e| e.to_string())
@@ -654,6 +711,8 @@ impl Game {
             reporting: false,
             media: Default::default(),
             persist: None,
+            story_persistent: None,
+            story_persistent_written: Vec::new(),
             seen: HashSet::new(),
             seen_dirty: false,
             seen_flushed: 0.0,
@@ -700,6 +759,7 @@ impl Game {
         lua.sandbox(true).expect("enabling the sandbox");
         // After the sandbox, so stories see the game's globals.
         let host = StoryHost::new(&lua).expect("creating the story host");
+        shared.borrow_mut().story_persistent = Some(host.persistent().clone());
         shared.borrow_mut().story = Some(StoryState {
             vm: Vm::new(Arc::new(Program::default())),
             host,
@@ -779,8 +839,8 @@ impl Game {
             if let Some(steam) = &mut st.steam {
                 steam.run_callbacks();
             }
-            if st.seen_dirty && st.time - st.seen_flushed > 5.0 {
-                st.flush_seen();
+            if st.time - st.seen_flushed > 5.0 {
+                st.flush_persistent();
             }
         }
         api::finish_pending_saves(&self.state);
@@ -940,7 +1000,7 @@ impl Game {
 
     pub fn suspend(&mut self) {
         let mut st = self.state.borrow_mut();
-        st.flush_seen();
+        st.flush_persistent();
         video::set_suspended(&mut st, true);
         st.renderer.suspend();
     }
@@ -1233,8 +1293,9 @@ impl Drop for Game {
     fn drop(&mut self) {
         // The story host and handlers hold Luau references; release them before the VM.
         if let Ok(mut st) = self.state.try_borrow_mut() {
-            st.flush_seen();
+            st.flush_persistent();
             st.story = None;
+            st.story_persistent = None;
             st.handlers.clear();
             st.migrations.clear();
         }

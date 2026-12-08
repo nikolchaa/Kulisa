@@ -30,6 +30,11 @@ pub const KEYWORDS: &[&str] = &[
     "input",
 ];
 
+/// The table of data kept across playthroughs and saves (`persistent.seen_ending`). Its
+/// fields can have defaults (`default persistent.seen_ending = false`); the name itself is
+/// reserved.
+pub const PERSISTENT: &str = "persistent";
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct File {
     pub name: String,

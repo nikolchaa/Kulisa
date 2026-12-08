@@ -64,9 +64,9 @@ impl<'a> Parser<'a> {
             let result = if c.keyword("label") {
                 self.label(&line, c).map(|l| f.labels.push(l))
             } else if c.keyword("define") {
-                self.binding(&line, c).map(|b| f.defines.push(b))
+                self.binding(&line, c, false).map(|b| f.defines.push(b))
             } else if c.keyword("default") {
-                self.binding(&line, c).map(|b| f.defaults.push(b))
+                self.binding(&line, c, true).map(|b| f.defaults.push(b))
             } else if c.keyword("lua") {
                 self.lua_block(&line, c).map(|code| f.init.push(code))
             } else if c.keyword("transform") {
@@ -143,15 +143,34 @@ impl<'a> Parser<'a> {
         Ok(Transform { name, loc: self.loc(line), steps, times })
     }
 
-    fn binding(&mut self, line: &Line, mut c: Cursor) -> Result<Binding, Diagnostic> {
+    /// `define name = expr` or `default name = expr`; a default may also name a field of the
+    /// story's persistent data (`default persistent.seen_ending = false`).
+    fn binding(&mut self, line: &Line, mut c: Cursor, default: bool) -> Result<Binding, Diagnostic> {
         let name_loc = c.loc();
         let name = c
-            .ident(false)
+            .ident(default)
             .ok_or_else(|| c.error("expected a name, like `define mila = Character(\"Mila\")`"))?;
         if KEYWORDS.contains(&name.as_str()) {
             return Err(Diagnostic::new(
                 name_loc,
                 format!("`{name}` is a statement keyword and cannot be used as a name"),
+                &line.raw,
+            ));
+        }
+        if name == PERSISTENT {
+            let msg = if default {
+                "`persistent` holds the data kept across playthroughs; give one of its fields a default instead, like `default persistent.seen_ending = false`"
+            } else {
+                "`persistent` holds the data kept across playthroughs and cannot be redefined"
+            };
+            return Err(Diagnostic::new(name_loc, msg, &line.raw));
+        }
+        if name.contains('.') && name.strip_prefix("persistent.").is_none_or(|f| f.contains('.')) {
+            return Err(Diagnostic::new(
+                name_loc,
+                format!(
+                    "`{name}`: only plain names and fields of `persistent` (`persistent.seen_ending`) can have a default"
+                ),
                 &line.raw,
             ));
         }
@@ -744,5 +763,17 @@ label cafe_talk:
         assert!(errors("define show = 1")[0].contains("statement keyword"));
         assert!(errors("label a:\n    play music theme.ogg")[0].contains("quoted file name"));
         assert!(errors("label a:\n    label b:\n        pause")[0].contains("top level"));
+    }
+
+    #[test]
+    fn persistent_fields_can_have_defaults() {
+        let f = parse("p.kulisa", "default persistent.seen_ending = false\ndefault trust = 0\n").unwrap();
+        assert_eq!(f.defaults[0].name, "persistent.seen_ending");
+        assert_eq!(f.defaults[0].expr, "false");
+        assert!(errors("default persistent = {}")[0].contains("give one of its fields a default"));
+        assert!(errors("define persistent = {}")[0].contains("cannot be redefined"));
+        assert!(errors("define persistent.x = 1")[0].contains("cannot be redefined"));
+        assert!(errors("default hero.mood = 1")[0].contains("only plain names and fields of `persistent`"));
+        assert!(errors("default persistent.a.b = 1")[0].contains("only plain names"));
     }
 }

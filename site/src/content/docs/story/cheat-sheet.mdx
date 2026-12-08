@@ -11,6 +11,8 @@ define mila = Character("Mila", { color = "#e8a0bf" })
 define PRICE = 2
 default trust = 0
 default bag = { "ticket" }
+# Kept across playthroughs and saves, never rolled back; unset fields read nil.
+default persistent.seen_ending = false
 
 # Luau that runs once when the story loads.
 lua:
@@ -84,6 +86,7 @@ label small_talk:
 
 label good_end:
     "The end."
+    $ persistent.seen_ending = true
 ```
 
 | | |

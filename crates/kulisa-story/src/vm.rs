@@ -14,7 +14,8 @@ use crate::diag::Loc;
 pub trait Host {
     /// Binds a `define` constant (not saved).
     fn define(&mut self, name: &str, chunk: &Chunk) -> Result<(), String>;
-    /// Sets a story variable from `chunk` unless it already has a value.
+    /// Sets a story variable from `chunk` unless it already has a value. `name` may be a field
+    /// of the persistent data (`persistent.seen_ending`), which is filled in the same way.
     fn set_default(&mut self, name: &str, chunk: &Chunk) -> Result<(), String>;
     fn eval(&mut self, chunk: &Chunk) -> Result<Value, String>;
     fn exec(&mut self, chunk: &Chunk) -> Result<(), String>;

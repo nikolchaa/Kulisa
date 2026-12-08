@@ -760,6 +760,11 @@ tap or key. Its volume is the channel's at that moment times `volume`.
 - `kulisa.story.block_rollback()`: the player cannot roll back past the current line.
 - `kulisa.story.seen()`: whether the current line had been seen before, in any session (for
   "skip seen text"). Seen lines are kept with the persistent data (needs `kulisa.save.setup`).
+- `kulisa.story.persistent()`: the story's `persistent` table, which stories read and write as
+  `persistent.seen_ending`. It outlives playthroughs and saves and does not roll back; the
+  engine stores it with the persistent data (needs `kulisa.save.setup`; until then it lasts
+  the session) as soon as a story line changes it, and changes made from Luau within a few
+  seconds and when the game closes or suspends. Plain data only.
 - `kulisa.story.vars()` (the story variables table; it also works inside Luau helpers that story
   `$` lines and conditions call, so a game's `give("key")` can change the inventory), `kulisa.story.define(name, value)`
   (a constant stories can use), `kulisa.story.stage()`.
@@ -800,7 +805,8 @@ like:
 
 - `kulisa.persist.read(name)`, `kulisa.persist.write(name, data)`: plain data that is not
   part of any save and does not roll back (settings, unlocks, endings seen). Needs
-  `kulisa.save.setup`.
+  `kulisa.save.setup`. The names `seen` and `story` are the engine's (seen lines, and the
+  story's `persistent` table: read it with `kulisa.story.persistent()`).
 
 Saves live in the platform's app data folder (`%APPDATA%\<id>\saves` on Windows,
 `localStorage` on the web, internal storage on Android). On desktop, `KULISA_DATA_DIR` moves

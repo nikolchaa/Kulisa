@@ -321,7 +321,7 @@ impl UserData for WindowRef {
         // Closes the game where the platform allows it (desktop); see `can_quit`.
         m.add_method("quit", |lua, _, ()| {
             with(lua, |st| {
-                st.flush_seen();
+                st.flush_persistent();
                 st.display.requests.quit = true;
                 Ok(())
             })
@@ -1382,6 +1382,17 @@ fn story_api(lua: &Lua) -> mlua::Result<Table> {
             rt(with_story(&sh, false, |s| Ok(s.host.vars().clone())))
         })?,
     )?;
+    // The story's `persistent` table (kept across playthroughs; works while a story line runs).
+    s.set(
+        "persistent",
+        lua.create_function(|lua, ()| {
+            with(lua, |st| {
+                st.story_persistent
+                    .clone()
+                    .ok_or_else(|| mlua::Error::runtime("the story host is not set up"))
+            })
+        })?,
+    )?;
     s.set(
         "define",
         lua.create_function(|lua, (name, value): (String, LuaValue)| {
@@ -1492,7 +1503,7 @@ fn save_api(lua: &Lua) -> mlua::Result<Table> {
                 st.storage = Some(storage);
                 st.persist = Some(persist);
                 st.save_version = version;
-                st.load_seen();
+                st.load_persistent(lua);
                 Ok(())
             })
         })?,
@@ -1689,8 +1700,10 @@ fn persist_api(lua: &Lua) -> mlua::Result<Table> {
     t.set(
         "write",
         lua.create_function(|lua, (name, data): (String, LuaValue)| {
-            if name == "seen" {
-                return Err(mlua::Error::runtime("`seen` is reserved for the engine"));
+            if name == super::SEEN_ENTRY || name == super::STORY_ENTRY {
+                return Err(mlua::Error::runtime(format!(
+                    "`{name}` is reserved for the engine (stories keep `persistent` in `story`)"
+                )));
             }
             let v = rt(to_value(&data, &name, true, 0))?;
             with(lua, |st| {

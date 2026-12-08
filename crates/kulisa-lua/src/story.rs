@@ -4,8 +4,12 @@
 //! blocks inside labels run with the variables table as their environment, so their
 //! assignments are story state. `define`s and top-level `lua:` blocks (helpers, setup)
 //! write constants. Lookups chain variables -> constants -> globals.
+//!
+//! `persistent` is a constant table (data kept across playthroughs): never snapshotted, so
+//! saves and rollback leave it alone; the game stores and loads it.
 
 use kulisa_core::Value;
+use kulisa_story::ast::PERSISTENT;
 use kulisa_story::{Chunk, ChunkKind, Diagnostic, Diagnostics, Host, Loc, Program};
 use mlua::{Function, Lua, Table, Value as LuaValue};
 
@@ -13,6 +17,9 @@ pub struct StoryHost {
     lua: Lua,
     vars: Table,
     consts: Table,
+    /// `persistent`: data kept across playthroughs and saves. A constant, so snapshots,
+    /// saves and rollback never touch it; the game stores it (see `kulisa.save.setup`).
+    persistent: Table,
     compiled: Vec<Option<Function>>,
     /// Registered script state: name -> { save = fn, load = fn }.
     registry: Table,
@@ -75,6 +82,27 @@ pub(crate) fn to_value(v: &LuaValue, path: &str, strict: bool, depth: usize) -> 
         }
         other => Value::Str(format!("[{}]", other.type_name())),
     })
+}
+
+/// `table` (a story's `persistent`) as plain data: always a map, so it reads back as fields.
+pub(crate) fn persistent_data(table: &Table) -> Result<Value, String> {
+    match to_value(&LuaValue::Table(table.clone()), PERSISTENT, true, 0)? {
+        Value::List(items) => {
+            Ok(Value::Map(items.into_iter().enumerate().map(|(i, v)| ((i + 1).to_string(), v)).collect()))
+        }
+        v => Ok(v),
+    }
+}
+
+/// Sets the fields of stored persistent `data` on `table`: stored values win over what the
+/// table holds, and fields only the table has stay.
+pub(crate) fn merge_persistent(lua: &Lua, table: &Table, data: &Value) -> mlua::Result<()> {
+    if let Value::Map(m) = data {
+        for (k, v) in m {
+            table.raw_set(k.as_str(), from_value(lua, v)?)?;
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn from_value(lua: &Lua, v: &Value) -> mlua::Result<LuaValue> {
@@ -152,7 +180,16 @@ impl StoryHost {
                 Ok(t)
             })?,
         )?;
-        Ok(Self { lua: lua.clone(), vars, consts, compiled: Vec::new(), registry: lua.create_table()? })
+        let persistent = lua.create_table()?;
+        consts.raw_set(PERSISTENT, persistent.clone())?;
+        Ok(Self {
+            lua: lua.clone(),
+            vars,
+            consts,
+            persistent,
+            compiled: Vec::new(),
+            registry: lua.create_table()?,
+        })
     }
 
     /// Compiles every chunk of `program`; Luau syntax errors come back as story diagnostics.
@@ -216,6 +253,17 @@ impl StoryHost {
         &self.vars
     }
 
+    /// The `persistent` table stories read and write (live: changes show at once).
+    pub fn persistent(&self) -> &Table {
+        &self.persistent
+    }
+
+    /// The `persistent` table as plain data, to store; an error names a value that is not
+    /// plain data.
+    pub fn persistent_data(&self) -> Result<Value, String> {
+        persistent_data(&self.persistent)
+    }
+
     /// Makes `value` visible to story chunks as a constant (helpers, data).
     pub fn define_value(&self, name: &str, value: LuaValue) -> mlua::Result<()> {
         self.consts.raw_set(name, value)
@@ -238,6 +286,15 @@ impl Host for StoryHost {
     }
 
     fn set_default(&mut self, name: &str, chunk: &Chunk) -> Result<(), String> {
+        if let Some(field) = name.strip_prefix("persistent.") {
+            let current: LuaValue = self.persistent.raw_get(field).map_err(|e| e.to_string())?;
+            if current.is_nil() {
+                let v = self.call(chunk)?;
+                to_value(&v, name, true, 0)?;
+                self.persistent.raw_set(field, v).map_err(|e| e.to_string())?;
+            }
+            return Ok(());
+        }
         let current: LuaValue = self.vars.raw_get(name).map_err(|e| e.to_string())?;
         if current.is_nil() {
             let v = self.call(chunk)?;
@@ -262,6 +319,12 @@ impl Host for StoryHost {
 
     /// `{ vars = <story variables>, state = { <registered name> = <its save()> } }`.
     fn snapshot(&mut self) -> Result<Value, String> {
+        if !self.vars.raw_get::<LuaValue>(PERSISTENT).map_err(|e| e.to_string())?.is_nil() {
+            return Err("`persistent` holds the data kept across playthroughs; set its fields (`persistent.seen_ending = true`) instead of replacing it".into());
+        }
+        // Not part of the snapshot, but checked here so a value that cannot be kept is
+        // reported at the story line that stored it.
+        self.persistent_data()?;
         let vars = to_value(&LuaValue::Table(self.vars.clone()), "story", true, 0)?;
         let vars = if let Value::List(_) = vars { Value::map() } else { vars };
         let mut state = std::collections::BTreeMap::new();
@@ -401,6 +464,41 @@ label start:
         assert_eq!(coins, 1, "registered state rolled back");
         let saved = vm.save().unwrap();
         assert_eq!(saved.get("vars").get("state").get("inventory").get("coins"), &Value::Int(1));
+    }
+
+    #[test]
+    fn persistent_is_outside_snapshots_and_rollback() {
+        let src = "default persistent.runs = 0\ndefault n = 0\nlabel start:\n    \"a\"\n    $ persistent.runs += 1\n    $ n += 1\n    $ persistent.endings = persistent.endings or {}\n    $ persistent.endings.good = true\n    \"b [persistent.runs] [persistent.missing]\"\n";
+        let (mut vm, mut h) = setup(src);
+        assert_eq!(say(&mut vm, &mut h), "a");
+        assert_eq!(say(&mut vm, &mut h), "b 1 nil", "unset fields read nil");
+        let snap = h.snapshot().unwrap();
+        assert_eq!(snap.get("vars").get("persistent"), &Value::Nil, "not part of saves");
+        vm.rollback(&mut h).unwrap();
+        assert_eq!(h.var("n"), Value::Int(0), "story variables roll back");
+        let data = h.persistent_data().unwrap();
+        assert_eq!(data.get("runs"), &Value::Int(1), "persistent data does not");
+        assert_eq!(data.get("endings").get("good"), &Value::Bool(true));
+        // Starting again (a new game) keeps it, and defaults only fill fields that are unset.
+        vm.start(&mut h, "start").unwrap();
+        assert_eq!(say(&mut vm, &mut h), "a");
+        assert_eq!(say(&mut vm, &mut h), "b 2 nil");
+        // Stored data merges in over what the story holds.
+        let lua = h.lua.clone();
+        merge_persistent(&lua, h.persistent(), &Value::map().with("runs", 7i64)).unwrap();
+        assert_eq!(h.persistent_data().unwrap().get("runs"), &Value::Int(7));
+        assert_eq!(h.persistent_data().unwrap().get("endings").get("good"), &Value::Bool(true));
+    }
+
+    #[test]
+    fn persistent_holds_plain_data_and_cannot_be_replaced() {
+        let (mut vm, mut h) = setup("label start:\n    $ persistent.cb = print\n    \"x\"\n");
+        let err = vm.next(&mut h).unwrap_err();
+        assert!(err.message.contains("`persistent.cb` holds a function"), "{err}");
+        assert_eq!(err.loc.unwrap().line, 3, "reported at the line that waits after it");
+        let (mut vm, mut h) = setup("label start:\n    $ persistent = {}\n    \"x\"\n");
+        let err = vm.next(&mut h).unwrap_err();
+        assert!(err.message.contains("set its fields"), "{err}");
     }
 
     #[test]
