@@ -114,6 +114,23 @@ jobs:
           name: kulisa-android
           path: dist/android/kulisa.apk
 
+  # The VS Code extension (editors/vscode): unit tests and grammar tests, Node only.
+  vscode:
+    name: VS Code extension
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: editors/vscode
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: editors/vscode/package-lock.json
+      - run: npm ci
+      - run: npm test
+
   web:
     name: Web
     runs-on: ubuntu-latest
