@@ -133,8 +133,8 @@ What a port needs most, judging by these games:
 
 Smaller differences found on the way:
 
-- Ren'Py keeps an image's attributes from other groups when `show annika` names none
-  (`show annika serious`, then `show annika` stays serious); Kulisa's `show` replaces the look.
+- Ren'Py's `show annika -blush` takes an attribute off. The import drops the `-blush`, so the
+  layer stays on, and Kulisa has no such syntax.
 - An empty answer to `input` is `""`, which Luau counts as true (Python as false), so
   `if not player_name:` never fires; the import does not rewrite it.
 

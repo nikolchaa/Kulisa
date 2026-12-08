@@ -62,9 +62,10 @@ lines only self-voicing players hear, to describe what is on screen.
 
 `scene bg kitchen` shows `images/bg kitchen.png`, `show kitty happy at left` shows
 `images/kitty happy.png` (the first word is the tag; showing `kitty neutral` replaces it).
-Layered characters are a folder (`images/kitty/base.png`, `images/kitty/face/happy.png`), and
-`config.looks` lets one of their looks stand for several. `config.sheets` plays sprite sheets;
-see the comments in `game/stage.luau` and `game/config.luau`.
+Layered characters are a folder (`images/kitty/base.png`, `images/kitty/face/happy.png`); each
+layer keeps its look until a `show` changes it, and `config.looks` lets one look stand for
+several. `config.sheets` plays sprite sheets; see the comments in `game/stage.luau` and
+`game/config.luau`.
 Characters stand on the bottom edge; `config.sprite_scale` sets their size per tag. Crop
 character images to the character (one rectangle for all of a character's images, so changing
 expression keeps the framing). Missing images show a labelled placeholder. Positions are in

@@ -36,6 +36,7 @@ show mila laughing at right with dissolve
 
 - The first word is the **tag**. Showing an image with a tag that is already on stage
   replaces it, so `show mila surprised` swaps Mila's expression without moving her.
+  [Layered characters](#layered-characters) keep the looks the new line does not change.
 - `at` places it. Without `at`, a new image goes to the default position and a replaced one
   keeps its place.
 - In classic-vn, images are found by name like scenes (`images/mila smile.png`) and stand on
@@ -187,15 +188,30 @@ images/kitty/hat/crown.png
 shows when no look is asked for, and folders stack in name order. All the images are the size of
 the base.
 
+As in Ren'Py, a layer keeps its look until a later `show` asks for another one in it:
+
+```kulisa
+show kitty happy
+# Still happy, now with the crown.
+show kitty crown
+# The same look, moved.
+show kitty at left
+```
+
+`hide` and `scene` forget the looks, so the next `show` starts from the defaults. To take one
+layer off while the others stay, give it a see-through picture, like `hat/bare.png`, and ask for
+it by a name no other layer uses.
+
 One look can stand for several. In `game/config.luau`:
 
 ```luau
 config.looks.kitty = { default = "calm", calm = "eyes_open mouth_smile", cross = "brows_down mouth_frown" }
 ```
 
-Now `show kitty cross` puts on `brows_down` and `mouth_frown`. The `default` entry goes on
-first, so `show kitty` is calm, and `show kitty cross` keeps the open eyes. When two looks
-fall in the same layer, the one named last wins.
+Now `show kitty cross` puts on `brows_down` and `mouth_frown`, replacing what those two layers
+showed and keeping the rest. The `default` entry goes on first, so a kitty that just came on
+stage is calm, and `show kitty cross` keeps its open eyes. When two looks fall in the same
+layer, the one named last wins.
 
 ## Sprite sheets
 

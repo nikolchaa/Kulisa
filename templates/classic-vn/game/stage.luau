@@ -10,6 +10,9 @@
 -- look, like images/kitty/face/happy.png. `show kitty happy blush` picks those looks, and a
 -- layer's default.png shows when none is asked for. Layers stack by folder name.
 -- config.looks lets one look stand for several (see game/config.luau).
+-- As in Ren'Py, a layer keeps its look until a later `show` asks for another one in it, or
+-- `hide` or `scene` takes the character off: after `show kitty happy`, `show kitty blush`
+-- stays happy.
 --
 -- Sprite sheets: config.sheets["kitty walk"] = { cols = 4, rows = 2, fps = 8 } plays
 -- images/kitty walk.png (see kulisa.frames).
@@ -58,11 +61,11 @@ local function layer_folders(tag: string)
     return layers
 end
 
--- The image of each layer for `words` (tag first), in stacking order, and the looks no layer
--- has. A look named in config.looks[tag] stands for the looks it lists; its `default` entry
--- comes before the words, so they replace it layer by layer. In a layer, the last look asked
--- for wins, then the layer's default.png.
-function stage.layer_images(words, layers)
+-- The image of each layer for `words` (tag first), in stacking order, and the looks of
+-- `words` no layer has. `earlier` holds looks asked for before, which `words` replace layer by
+-- layer. A look named in config.looks[tag] stands for the looks it lists; its `default` entry
+-- comes first of all. In a layer, the last look asked for wins, then the layer's default.png.
+function stage.layer_images(words, layers, earlier)
     local tag = words[1]
     local aliases = (config.looks and config.looks[tag]) or {}
     local asked = {}
@@ -78,6 +81,9 @@ function stage.layer_images(words, layers)
     end
     if aliases.default then
         add("default", 0)
+    end
+    for _, look in earlier or {} do
+        add(look, 0)
     end
     for i = 2, #words do
         add(words[i], 0)
@@ -110,10 +116,10 @@ function stage.layer_images(words, layers)
 end
 
 -- The base image with a child sprite per layer, all the size of the base.
-local function layered_sprite(words, layers)
+local function layered_sprite(words, layers, earlier)
     local tag = words[1]
     local node = kulisa.sprite({ parent = sprite_layer, image = `images/{tag}/base.png` })
-    local images, missing = stage.layer_images(words, layers)
+    local images, missing = stage.layer_images(words, layers, earlier)
     for i, path in images do
         kulisa.sprite({ parent = node, image = path, z = i })
     end
@@ -207,7 +213,8 @@ function stage.animate(tag: string, name: string?, instant: boolean?)
     end
 end
 
-function stage.show(words, at: string?)
+-- `earlier`: the looks a layered character keeps from before (the story's `show` gives them).
+function stage.show(words, at: string?, earlier)
     local tag = words[1]
     local old = shown[tag]
     local z = nil
@@ -228,7 +235,7 @@ function stage.show(words, at: string?)
             kulisa.frames(node, sheet)
         end
     elseif layers then
-        node = layered_sprite(words, layers)
+        node = layered_sprite(words, layers, earlier)
         path = true
     else
         node = kulisa.group({ parent = sprite_layer })
@@ -277,7 +284,7 @@ function stage.restore(s)
     stage.clear()
     set_background(s.scene)
     for _, item in s.shown do
-        stage.show(item.image, item.at)
+        stage.show(item.image, item.at, item.earlier)
         if item.anim then
             -- Where a one-shot ended; a loop starts over.
             stage.animate(item.image[1], item.anim, true)
@@ -321,7 +328,7 @@ function stage.event(e)
         -- Window auto: the text box waits for the next line.
         state.window:set(false)
     elseif e.kind == "show" then
-        stage.show(e.image, e.at)
+        stage.show(e.image, e.at, e.earlier)
     elseif e.kind == "hide" then
         stage.hide(e.tag)
     elseif e.kind == "animate" then

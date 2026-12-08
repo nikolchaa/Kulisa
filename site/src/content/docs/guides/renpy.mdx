@@ -193,8 +193,11 @@ config.looks.annika = {
 }
 ```
 
-Ren'Py keeps the attributes of a shown image: after `show annika serious`, `show annika`
-stays serious. In Kulisa, `show annika` goes back to the default, so name the look again.
+As in Ren'Py, a shown character keeps its looks: after `show annika serious`, `show annika`
+stays serious, and `show annika eyes_closed` changes only the eyes. The import drops removed
+attributes (`show annika -blush` becomes `show annika`), so the layer stays on. Where a script
+relies on that, give the layer a see-through picture (`no_blush.png` in its folder) and write
+`show annika no_blush`.
 
 ### Screens and Python
 
