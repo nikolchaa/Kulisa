@@ -1,0 +1,15 @@
+# The launcher's settings, as for any Kulisa game.
+
+[game]
+id = "kulisa_launcher"
+title = "Kulisa"
+version = "0.1.0"
+
+[display]
+width = 1200
+height = 760
+scale = "expand"
+
+[window]
+size = [1200, 760]
+background = "#121218"
