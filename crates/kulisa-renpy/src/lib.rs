@@ -7,6 +7,7 @@
 //! Luau, so they are reported rather than translated.
 
 mod expr;
+mod layered;
 mod text;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -300,6 +301,8 @@ pub struct Converter {
     pub info: GameInfo,
     /// Image statements with a file: (image name, path in the game, file, line).
     pub images: Vec<(String, String, String, usize)>,
+    /// `layeredimage`s, laid out as layer folders by `import`.
+    layered: Vec<layered::Layered>,
     /// Audio files the stories play, as written there.
     pub audio: BTreeSet<String>,
     /// Every file of the game folder (game-relative), to find audio by Ren'Py's rules.
@@ -616,7 +619,12 @@ impl Converter {
             "style" => {
                 self.tally(line.no, "styles were left out: Kulisa templates style their screens in Luau")
             }
-            "screen" | "transform" | "layeredimage" | "translate" | "testcase" => {
+            "layeredimage" => {
+                let tag = rest.trim_end_matches(':').trim();
+                let li = layered::parse(tag, &self.file, line.no, &lines[i + 1..next]);
+                self.layered.push(li);
+            }
+            "screen" | "transform" | "translate" | "testcase" => {
                 let what = rest.split([':', '(', ' ']).next().unwrap_or("");
                 self.note(
                     line.no,
@@ -1618,6 +1626,112 @@ lua:
 
 const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp"];
 
+/// The game file an image of a layered image is: a file, a file named by an `image`
+/// statement, or one found under images/ by name.
+fn layer_file(
+    img: &layered::Img,
+    taken: &BTreeMap<String, String>,
+    statements: &[(String, String, String, usize)],
+    files: &[String],
+) -> Option<String> {
+    let find = |p: &str| [p.to_string(), format!("images/{p}")].into_iter().find(|f| files.contains(f));
+    match img {
+        layered::Img::File(p) => find(p),
+        layered::Img::Name(n) => {
+            taken.get(n).cloned().or_else(|| statements.iter().find(|s| s.0 == *n).and_then(|s| find(&s.1)))
+        }
+    }
+}
+
+/// A layered image as the template's folders: images/<tag>/base.png, then `NN_<layer>/<look>.png`
+/// in Ren'Py's stacking order. Returns the copies and the note that says what happened; the
+/// image names it used go into `parts`.
+fn lay_out(
+    li: &layered::Layered,
+    taken: &BTreeMap<String, String>,
+    statements: &[(String, String, String, usize)],
+    files: &[String],
+    game: &Path,
+    parts: &mut BTreeSet<String>,
+) -> (Vec<(PathBuf, String)>, String) {
+    let tag = &li.tag;
+    let png = |f: &str| f.to_lowercase().ends_with(".png");
+    if tag.contains(' ') || !is_ident(tag) {
+        return (
+            Vec::new(),
+            format!("layeredimage `{tag}` was left out: the template's layered images are named by one word"),
+        );
+    }
+    let base = li.layers.first().filter(|l| l.fixed).and_then(|l| {
+        let (_, img, _) = &l.looks[0];
+        layer_file(img, taken, statements, files).filter(|f| png(f)).map(|f| (img, f))
+    });
+    let Some((base_img, base)) = base else {
+        return (
+            Vec::new(),
+            format!(
+                "layeredimage `{tag}` was left out: it starts with no `always` png to be its base (images/{tag}/base.png)"
+            ),
+        );
+    };
+    let mut copies = vec![(game.join(&base), format!("images/{tag}/base.png"))];
+    if let layered::Img::Name(n) = base_img {
+        parts.insert(n.clone());
+    }
+    let (mut layers, mut looks_count, mut missing) = (0, 0, Vec::new());
+    for (n, layer) in li.layers.iter().skip(1).enumerate() {
+        let folder = format!("{:02}_{}", n + 1, layer.name);
+        let mut looks = layer.looks.clone();
+        if let Some((pattern, prefix)) = &layer.auto {
+            for name in taken.keys().filter(|k| k.starts_with(pattern.as_str())) {
+                let look = format!("{prefix}{}", &name[pattern.len()..]);
+                if name.len() > pattern.len() && !looks.iter().any(|l| l.0 == look) {
+                    looks.push((look, layered::Img::Name(name.clone()), false));
+                }
+            }
+        }
+        let before = copies.len();
+        for (look, img, default) in looks {
+            match layer_file(&img, taken, statements, files) {
+                Some(f) if png(&f) => {
+                    if look != "default" {
+                        copies.push((game.join(&f), format!("images/{tag}/{folder}/{look}.png")));
+                        looks_count += 1;
+                    }
+                    if default {
+                        copies.push((game.join(&f), format!("images/{tag}/{folder}/default.png")));
+                    }
+                    if let layered::Img::Name(n) = img {
+                        parts.insert(n);
+                    }
+                }
+                Some(f) => missing.push(format!("`{look}` (`{f}` is not a png)")),
+                None => missing.push(format!("`{look}`")),
+            }
+        }
+        if copies.len() > before {
+            layers += 1;
+        }
+    }
+    let mut note = format!(
+        "layeredimage `{tag}` became images/{tag}/: a base, {layers} layers and {looks_count} looks, named by Ren'Py's attributes (`show {tag} <attribute>`)"
+    );
+    if !li.bare.is_empty() {
+        note.push_str(&format!(
+            "; attributes without an image ({}) can stand for other looks with `config.looks` in game/config.luau",
+            li.bare.join(", ")
+        ));
+    }
+    if !li.left_out.is_empty() {
+        let left: Vec<&str> = li.left_out.iter().map(String::as_str).collect();
+        note.push_str(&format!("; left out: {}", left.join(", ")));
+    }
+    if !missing.is_empty() {
+        note.push_str(&format!("; images not found: {}", missing.join(", ")));
+    }
+    (copies, note)
+}
+
 /// Reads a Ren'Py project (the folder with `game/`, or `game/` itself).
 pub fn import(project: &Path) -> Result<Import, String> {
     let game = if project.join("game").is_dir() { project.join("game") } else { project.to_path_buf() };
@@ -1695,6 +1809,27 @@ pub fn import(project: &Path) -> Result<Import, String> {
             None => conv.note(line, format!("image `{name}`: `{path}` was not found")),
         }
     }
+    // Layered images become layer folders; their parts need no copy of their own unless a
+    // story shows them by name.
+    let statements = conv.images.clone();
+    let mut parts = BTreeSet::new();
+    for li in std::mem::take(&mut conv.layered) {
+        conv.file = li.file.clone();
+        let (copies, note) = lay_out(&li, &taken, &statements, &files, &game, &mut parts);
+        out.copies.extend(copies);
+        conv.note(li.line, note);
+    }
+    let shown_by_name = |name: &str| out.stories.iter().any(|(_, s)| s.contains(name));
+    let unused: BTreeSet<String> = parts
+        .iter()
+        .filter(|n| !shown_by_name(n))
+        .filter_map(|n| {
+            taken
+                .get(n)
+                .map(|f| format!("images/{n}.{}", f.rsplit('.').next().unwrap_or("png").to_lowercase()))
+        })
+        .collect();
+    out.copies.retain(|(_, to)| !unused.contains(to));
     // The window icon becomes the app icon (Ren'Py projects start with gui/window_icon.png).
     match &conv.info.icon {
         Some(icon) if files.contains(icon) => out.copies.push((game.join(icon), "icon.png".into())),

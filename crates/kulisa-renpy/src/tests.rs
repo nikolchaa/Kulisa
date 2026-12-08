@@ -387,3 +387,69 @@ fn reads_that_fail_on_nil() {
     assert_eq!(names_dereferenced("name .. \" and \" .. other"), Vec::<String>::new());
     assert_eq!(names_dereferenced("{ [WORK] = 1, [\"k\"] = v }"), ["WORK"]);
 }
+
+#[test]
+fn layered_images_become_layer_folders() {
+    let dir = std::env::temp_dir().join(format!("kulisa-renpy-layered-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let images = dir.join("game/images/kid");
+    std::fs::create_dir_all(&images).unwrap();
+    for f in ["kid_base", "kid_eyes_open", "kid_eyes_shut", "kid_mouth_smile", "kid_hat", "kid_glasses_round"]
+    {
+        std::fs::write(images.join(format!("{f}.png")), b"png").unwrap();
+    }
+    std::fs::write(dir.join("game/images/scarf.png"), b"png").unwrap();
+    let script = r#"
+layeredimage kid:
+    always "kid_base"
+    group eyes auto prefix "eyes":
+        attribute open default
+    group mouth:
+        attribute smile default "kid_mouth_smile"
+        attribute frown "mouth/frown.png"
+    group mood:
+        attribute calm default null
+        attribute cross null
+    attribute hat
+    if wearing_scarf:
+        "scarf"
+    else:
+        Null()
+    attribute_function Picker(moods)
+
+label start:
+    show kid cross
+    "Hi."
+    return
+"#;
+    std::fs::write(dir.join("game/script.rpy"), script).unwrap();
+    let out = import(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let to: Vec<&str> = out.copies.iter().map(|(_, to)| to.as_str()).collect();
+    for want in [
+        "images/kid/base.png",
+        "images/kid/01_eyes/eyes_open.png",
+        "images/kid/01_eyes/default.png",
+        "images/kid/01_eyes/eyes_shut.png",
+        "images/kid/02_mouth/smile.png",
+        "images/kid/02_mouth/default.png",
+        "images/kid/03_hat/hat.png",
+        "images/kid/04_if/default.png",
+    ] {
+        assert!(to.contains(&want), "missing {want} in {to:#?}");
+    }
+    // The parts are in the layer folders only; images the layered image does not use stay.
+    assert!(!to.contains(&"images/kid_base.png"), "{to:#?}");
+    assert!(to.contains(&"images/kid_glasses_round.png"), "{to:#?}");
+    let note = out.notes.iter().find(|n| n.message.starts_with("layeredimage `kid`")).unwrap();
+    assert_eq!(note.line, 2);
+    for part in [
+        "a base, 4 layers and 4 looks",
+        "(calm, cross) can stand for other looks with `config.looks`",
+        "`attribute_function` (Python)",
+        "`if` layers",
+        "images not found: `frown`",
+    ] {
+        assert!(note.message.contains(part), "`{part}` not in: {}", note.message);
+    }
+}
