@@ -245,7 +245,7 @@ pub fn library(opts: &Options, abi: &str) -> Result<PathBuf> {
         .env(format!("CC_{env_target}"), clang("clang"))
         .env(format!("CXX_{env_target}"), clang("clang++"))
         .env(format!("AR_{env_target}"), bin.join(exe("llvm-ar"))))?;
-    Ok(root.join("target").join(target).join(opts.profile_dir()).join("libkulisa.so"))
+    Ok(crate::target_dir(root).join(target).join(opts.profile_dir()).join("libkulisa.so"))
 }
 
 /// Gets the player for `abis` and makes the game's resources.

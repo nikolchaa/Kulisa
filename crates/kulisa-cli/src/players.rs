@@ -202,7 +202,7 @@ pub fn package_tool(opts: &Options, out: &Path, ready: Option<&Path>) -> Result 
     } else {
         run(opts.cargo(root, "kulisa-cli", &["--bin", "kulisa"]).envs(env.iter().copied()))?;
         let name = if host == "windows" { "kulisa.exe" } else { "kulisa" };
-        root.join("target").join(opts.profile_dir()).join(name)
+        crate::target_dir(root).join(opts.profile_dir()).join(name)
     };
     let name = if host == "windows" { "kulisa.exe" } else { "kulisa" };
     copy_file(&tool, &folder.join(name))?;
@@ -216,7 +216,7 @@ pub fn package_tool(opts: &Options, out: &Path, ready: Option<&Path>) -> Result 
     } else {
         run(&mut opts.cargo(root, "kulisa-launcher", &["--bin", "kulisa-launcher"]))?;
         let name = if host == "windows" { "kulisa-launcher.exe" } else { "kulisa-launcher" };
-        root.join("target").join(opts.profile_dir()).join(name)
+        crate::target_dir(root).join(opts.profile_dir()).join(name)
     };
     let launcher_name = if host == "windows" { "kulisa-launcher.exe" } else { "kulisa-launcher" };
     copy_file(&launcher, &folder.join(launcher_name))?;

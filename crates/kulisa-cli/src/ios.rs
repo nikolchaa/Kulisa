@@ -235,7 +235,7 @@ pub fn player(opts: &Options, sim: bool) -> Result<PathBuf> {
         Engine::Source(root) => {
             let target = if sim { "aarch64-apple-ios-sim" } else { "aarch64-apple-ios" };
             run(&mut opts.cargo_player(root, &["--bin", EXECUTABLE, "--target", target]))?;
-            Ok(root.join("target").join(target).join(opts.profile_dir()).join(EXECUTABLE))
+            Ok(crate::target_dir(root).join(target).join(opts.profile_dir()).join(EXECUTABLE))
         }
     }
 }

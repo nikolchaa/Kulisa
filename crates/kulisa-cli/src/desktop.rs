@@ -51,7 +51,7 @@ pub fn player(opts: &Options, target: &str) -> Result<PathBuf> {
         Engine::Source(root) => {
             compiles_here(target)?;
             run(&mut opts.cargo_player(root, &["--bin", "kulisa-player"]))?;
-            Ok(root.join("target").join(opts.profile_dir()).join(file))
+            Ok(crate::target_dir(root).join(opts.profile_dir()).join(file))
         }
     }
 }

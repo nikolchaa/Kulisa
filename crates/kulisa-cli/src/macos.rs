@@ -70,15 +70,15 @@ pub fn compile(
     };
     if !universal {
         build(&["--bin", bin])?;
-        return Ok(root.join("target").join(opts.profile_dir()).join(bin));
+        return Ok(crate::target_dir(root).join(opts.profile_dir()).join(bin));
     }
     let mut lipo = Command::new("lipo");
     lipo.arg("-create");
     for target in ["aarch64-apple-darwin", "x86_64-apple-darwin"] {
         build(&["--bin", bin, "--target", target])?;
-        lipo.arg(root.join("target").join(target).join(opts.profile_dir()).join(bin));
+        lipo.arg(crate::target_dir(root).join(target).join(opts.profile_dir()).join(bin));
     }
-    let joined = root.join("target").join(opts.profile_dir()).join(format!("{bin}-universal"));
+    let joined = crate::target_dir(root).join(opts.profile_dir()).join(format!("{bin}-universal"));
     run(lipo.arg("-output").arg(&joined))?;
     Ok(joined)
 }

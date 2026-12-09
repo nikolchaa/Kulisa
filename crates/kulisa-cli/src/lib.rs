@@ -10,6 +10,15 @@ use std::process::Command;
 
 use kulisa_platform::{CONFIG_FILE, GameConfig};
 
+/// Where cargo puts what it builds for the engine tree `root`: `CARGO_TARGET_DIR` when set
+/// (relative to `root` unless absolute), else `root/target`.
+pub(crate) fn target_dir(root: impl AsRef<Path>) -> PathBuf {
+    match env::var_os("CARGO_TARGET_DIR").filter(|d| !d.is_empty()) {
+        Some(dir) => root.as_ref().join(dir),
+        None => root.as_ref().join("target"),
+    }
+}
+
 pub mod android;
 pub mod check;
 pub mod desktop;

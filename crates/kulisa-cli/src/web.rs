@@ -62,7 +62,8 @@ fn compile(opts: &Options, engine: &Path) -> Result<PathBuf> {
         // Stripping here takes what wasm-bindgen reads; it leaves out the names itself.
         .env("CARGO_PROFILE_DIST_STRIP", "false"))?;
 
-    let wasm = engine.join("target/wasm32-unknown-unknown").join(opts.profile_dir()).join("kulisa.wasm");
+    let wasm =
+        crate::target_dir(engine).join("wasm32-unknown-unknown").join(opts.profile_dir()).join("kulisa.wasm");
     let out = engine.join("target/web-player").join(opts.profile_dir());
     run(Command::new("wasm-bindgen")
         .args(["--target", "web", "--no-typescript", "--out-dir"])
