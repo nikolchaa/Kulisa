@@ -85,6 +85,13 @@ config.input_length = 40
 -- config.looks.kitty = { default = "calm", calm = "eyes_open mouth_smile", cross = "brows_down mouth_frown" }
 config.looks = {}
 
+-- Side images: a portrait of the speaker at the bottom left of the text box, in the speaker's
+-- current looks (`mila happy "..."` changes it even when mila is not on stage). A speaker gets
+-- one when images/side <tag>.png exists (or images/side <tag> <looks>.png), or when its tag is
+-- listed here, which draws its layered images/<tag>/ folder: config.side_images.kitty = true.
+-- The tag is the character's `image` option, or its name.
+config.side_images = {}
+
 -- Preference defaults (players change them in Preferences).
 config.prefs = {
     cps = 50, -- characters per second; 0 is instant

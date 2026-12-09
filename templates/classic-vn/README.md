@@ -68,7 +68,10 @@ several. `config.sheets` plays sprite sheets; see the comments in `game/stage.lu
 `game/config.luau`.
 Characters stand on the bottom edge; `config.sprite_scale` sets their size per tag. Crop
 character images to the character (one rectangle for all of a character's images, so changing
-expression keeps the framing). Missing images show a labelled placeholder. Positions are in
+expression keeps the framing). A missing image shows the longest start of its name that exists
+(`bg park night` -> `bg park`), or else a labelled placeholder. Speakers get a side image (a
+portrait by the text box, in the looks their lines give them) from `images/side <tag>.png` or
+`config.side_images`. Positions are in
 `config.positions`; the main menu's scene is `config.menu_background`.
 
 An `input` line in the story shows its question in the text box and a field above it, ready to

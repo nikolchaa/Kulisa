@@ -45,6 +45,25 @@ local function image_path(words): string?
     return nil
 end
 
+-- The image for `words`, or for the longest start of them that has one (`bg park night`
+-- without its own image shows `bg park`), so a missing variant shows its plain image. Says
+-- once which name was missing.
+local missing_told = {}
+local function closest_path(words): string?
+    for n = #words, 1, -1 do
+        local path = image_path(table.move(words, 1, n, 1, {}))
+        if path then
+            local name = table.concat(words, " ")
+            if n < #words and not missing_told[name] then
+                missing_told[name] = true
+                print(`no image \`{name}\`; showing {path}`)
+            end
+            return path
+        end
+    end
+    return nil
+end
+
 -- The layers of images/<tag>/ as { name = { look = path } }, sorted by folder, or nil.
 local function layer_folders(tag: string)
     if not kulisa.exists(`images/{tag}/base.png`) then
@@ -167,7 +186,7 @@ local function set_background(words)
     if solid and #words == 1 then
         background = kulisa.sprite({ parent = bg_layer, tint = solid })
     else
-        local path = image_path(words)
+        local path = closest_path(words)
         if path then
             background = kulisa.sprite({ parent = bg_layer, image = path })
         else
@@ -225,8 +244,8 @@ function stage.show(words, at: string?, earlier)
         end
         old.node:remove()
     end
-    local path = image_path(words)
-    local layers = if path then nil else layer_folders(tag)
+    local layers = layer_folders(tag)
+    local path = if layers then image_path(words) else closest_path(words)
     local node
     if path then
         node = kulisa.sprite({ parent = sprite_layer, image = path })
@@ -290,6 +309,37 @@ function stage.restore(s)
             stage.animate(item.image[1], item.anim, true)
         end
     end
+end
+
+-- The side image of `tag` for the line now showing: a list of images to stack (the first sets
+-- the size), or nil when the tag has none (see config.side_images). Its looks are the tag's on
+-- stage, or the ones say lines gave it off stage.
+function stage.side(tag: string)
+    local now = kulisa.story.stage()
+    local looks = {}
+    for _, item in now.shown or {} do
+        if item.image[1] == tag then
+            for _, w in item.earlier or {} do
+                table.insert(looks, w)
+            end
+            for i = 2, #item.image do
+                table.insert(looks, item.image[i])
+            end
+        end
+    end
+    if #looks == 0 and now.looks and now.looks[tag] then
+        looks = now.looks[tag]
+    end
+    if config.side_images[tag] then
+        local layers = layer_folders(tag)
+        if layers then
+            local images = stage.layer_images({ tag, table.unpack(looks) }, layers)
+            table.insert(images, 1, `images/{tag}/base.png`)
+            return images
+        end
+    end
+    local path = image_path({ "side", tag, table.unpack(looks) }) or image_path({ "side", tag })
+    return path and { path } or nil
 end
 
 -- Starts the transition called `name` (from config.transitions). Skipping, or turning
