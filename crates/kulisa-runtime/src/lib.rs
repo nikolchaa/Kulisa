@@ -46,6 +46,9 @@ struct App {
     /// The last frame looked like the one before and was not drawn: the next one waits for
     /// the display's refresh (a timer) instead of a redraw request.
     waiting_for_refresh: bool,
+    /// When the timer of the last undrawn frame was due: the next is one refresh after it, so
+    /// undrawn frames keep the display's rate instead of adding the timer's lateness.
+    refresh_due: Option<Instant>,
     window: Option<Arc<Window>>,
     /// The game's files, until the renderer is ready too.
     assets: Option<Result<Assets, String>>,
@@ -205,6 +208,7 @@ impl App {
             keyboard: 0.0,
             last_frame: Instant::now(),
             waiting_for_refresh: false,
+            refresh_due: None,
             files: None,
             config,
             dev,
@@ -734,11 +738,14 @@ impl App {
                         // refresh, without drawing in between.
                         let mhz =
                             w.current_monitor().and_then(|m| m.refresh_rate_millihertz()).unwrap_or(60_000);
-                        let wake =
-                            now + std::time::Duration::from_secs_f64(1000.0 / f64::from(mhz.max(1_000)));
+                        let period = std::time::Duration::from_secs_f64(1000.0 / f64::from(mhz.max(1_000)));
+                        let base = self.refresh_due.filter(|d| now.saturating_duration_since(*d) < period);
+                        let wake = base.unwrap_or(now) + period;
+                        self.refresh_due = Some(wake);
                         event_loop.set_control_flow(ControlFlow::WaitUntil(wake));
                         self.waiting_for_refresh = true;
                     } else {
+                        self.refresh_due = None;
                         w.request_redraw();
                     }
                 }
