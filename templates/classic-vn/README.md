@@ -23,6 +23,9 @@ project's scripts, art and sounds, and lists what it could not convert in `IMPOR
   ultrawide screens.
 - **Choices** (`ui/choice.luau`); choices picked in an earlier playthrough are dimmed.
 - **Quick menu** (`ui/quick.luau`): Back, History, Skip, Auto, Save, Q.Save, Q.Load, Prefs.
+- **Theme** (`game/theme.luau`): another look for the text box, names, choices, quick menu and
+  click-to-continue mark (images, fonts, colors, positions in the game's pixels). Empty, the
+  template's own look shows; `kulisa import` fills it from a Ren'Py game's `gui.rpy` and screens.
 - **Game menu** (`ui/game_menu.luau`): save and load with thumbnails (pages 1-9, auto and
   quick saves), preferences, history. **Main menu** (`ui/main_menu.luau`).
 - **Dialogs and overlays** (`ui/overlays.luau`): confirm, notifications, script errors, and a
@@ -41,8 +44,8 @@ project's scripts, art and sounds, and lists what it could not convert in `IMPOR
   rollback side chosen in Preferences. Wheel down and Page Down roll forward. Rolling back to
   a menu lets you choose again. `config.rollback = false` turns it off; a story can stop
   rollback past a point with `$ kulisa.story.block_rollback()`.
-- **Window auto**: the text box hides for `scene` and comes back after the transition, and
-  lines wait for transitions, as with Ren'Py's `with`.
+- **Window auto**: the text box hides for `scene` (back after the transition) and for a menu
+  without a caption, and lines wait for transitions, as with Ren'Py's `with`.
 - **Keyboard and gamepad only**: arrow keys or the d-pad/left stick move through menus and
   choices, Enter or A picks (screens opt in with `nav = true`; modal screens always do). In the
   story: A advances, B or Start opens the game menu, X toggles auto, Y opens the history, LB

@@ -16,7 +16,7 @@ actions.confirm = function(_: string, yes)
 end
 
 -- The in-game screens (shown while the story runs).
-local GAME_SCREENS = { "say", "quick" }
+local GAME_SCREENS = { "say", "quick", "ctc" }
 
 function actions.open_menu(section: string)
     if state.menu:peek() ~= nil then

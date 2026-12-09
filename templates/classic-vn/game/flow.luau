@@ -84,6 +84,9 @@ end
 function flow.menu(items, caption)
     if caption then
         flow.say(caption)
+    else
+        -- Window auto, as in Ren'Py: a menu without a caption hides the text box.
+        state.window:set(false)
     end
     voice.menu(items, caption ~= nil or voice_queue)
     voice_queue = false
