@@ -322,6 +322,7 @@ impl UserData for WindowRef {
         m.add_method("quit", |lua, _, ()| {
             with(lua, |st| {
                 st.flush_persistent();
+                flush_saves(st, true);
                 st.display.requests.quit = true;
                 Ok(())
             })
@@ -1515,6 +1516,10 @@ pub(crate) fn write_save(
     thumbnail: Option<Vec<u8>>,
 ) -> Result<(), String> {
     let storage = st.storage.as_ref().ok_or("saves are not set up")?;
+    storage.write(slot, &save_file(st, slot, title, body, thumbnail).to_bytes())
+}
+
+fn save_file(st: &State, slot: &str, title: String, body: Value, thumbnail: Option<Vec<u8>>) -> SaveFile {
     let header = SaveHeader {
         game_id: st.game_id.clone(),
         game_version: st.config.version.clone(),
@@ -1525,7 +1530,7 @@ pub(crate) fn write_save(
         title,
         thumbnail,
     };
-    storage.write(slot, &SaveFile { header, body }.to_bytes())
+    SaveFile { header, body }
 }
 
 fn save_api(lua: &Lua) -> mlua::Result<Table> {
@@ -1582,24 +1587,32 @@ fn save_api(lua: &Lua) -> mlua::Result<Table> {
             }))?;
             with(lua, |st| {
                 storage(st)?;
-                // Native platforms wait for the pixels; the web writes now and adds the
-                // thumbnail when they arrive.
+                // This save replaces one of the slot still waiting for its thumbnail.
+                st.media.pending_saves.retain(|p| p.slot != slot);
+                let title = title.unwrap_or_else(|| last_line.chars().take(80).collect());
+                let body = Value::map().with("story", story).with("data", data);
+                let mut file = save_file(st, &slot, title, body, None);
                 let pixels = match thumb {
-                    Some(id) => rt(media::capture_pixels(st, id, true))?,
+                    Some(id) => rt(media::capture_pixels(st, id, false))?,
                     None => None,
                 };
-                let thumbnail = pixels.map(|p| rt(p.encode_png())).transpose()?;
-                if let (Some(id), None) = (thumb, &thumbnail) {
-                    st.media.pending_saves.push((slot.clone(), id));
+                match (thumb, pixels) {
+                    (Some(id), None) => {
+                        // The pixels come in a frame or two: the save waits for them (see
+                        // `flush_saves`); browsers write it now and add the thumbnail after.
+                        let write_now = cfg!(target_arch = "wasm32");
+                        if write_now {
+                            rt(storage(st)?.write(&slot, &file.to_bytes()))?;
+                        }
+                        let file = (!write_now).then_some(file);
+                        st.media.pending_saves.push(media::PendingSave { slot, thumbnail: id, file });
+                        Ok(())
+                    }
+                    (_, pixels) => {
+                        file.header.thumbnail = pixels.map(|p| rt(p.encode_png())).transpose()?;
+                        rt(storage(st)?.write(&slot, &file.to_bytes()))
+                    }
                 }
-                let title = title.unwrap_or_else(|| last_line.chars().take(80).collect());
-                rt(write_save(
-                    st,
-                    &slot,
-                    title,
-                    Value::map().with("story", story).with("data", data),
-                    thumbnail,
-                ))
             })
         })?,
     )?;
@@ -1609,6 +1622,7 @@ fn save_api(lua: &Lua) -> mlua::Result<Table> {
         lua.create_function(|lua, slot: String| {
             let sh = shared(lua);
             let (bytes, version, steps) = with(lua, |st| {
+                flush_saves(st, true);
                 let bytes = rt(storage(st)?.read(&slot))?
                     .ok_or_else(|| mlua::Error::runtime(format!("no save in slot `{slot}`")))?;
                 Ok((bytes, st.save_version, st.migrations.clone()))
@@ -1641,6 +1655,7 @@ fn save_api(lua: &Lua) -> mlua::Result<Table> {
         "list",
         lua.create_function(|lua, ()| {
             let headers = with(lua, |st| {
+                flush_saves(st, true);
                 let storage = storage(st)?;
                 Ok(storage
                     .list()
@@ -1673,13 +1688,19 @@ fn save_api(lua: &Lua) -> mlua::Result<Table> {
     )?;
     t.set(
         "exists",
-        lua.create_function(|lua, slot: String| with(lua, |st| Ok(storage(st)?.exists(&slot))))?,
+        lua.create_function(|lua, slot: String| {
+            with(lua, |st| {
+                let waiting = st.media.pending_saves.iter().any(|p| p.slot == slot && p.file.is_some());
+                Ok(waiting || storage(st)?.exists(&slot))
+            })
+        })?,
     )?;
     t.set(
         "delete",
         lua.create_function(|lua, slot: String| {
             with(lua, |st| {
                 media::forget_thumbnail(st, &slot);
+                st.media.pending_saves.retain(|p| p.slot != slot);
                 rt(storage(st)?.delete(&slot))
             })
         })?,
@@ -1687,35 +1708,47 @@ fn save_api(lua: &Lua) -> mlua::Result<Table> {
     Ok(t)
 }
 
-/// Rewrites saves whose thumbnail pixels arrived after they were written (web).
-pub(crate) fn finish_pending_saves(shared: &Shared) {
-    let mut st = shared.borrow_mut();
-    let st = &mut *st;
+/// Writes the saves whose thumbnail pixels arrived (and, in browsers, adds the thumbnail to
+/// saves written without it). `wait` waits for the GPU instead, so every save is on disk when
+/// it returns: before anything reads saves, and when the game closes.
+pub(crate) fn flush_saves(st: &mut State, wait: bool) {
     if st.media.pending_saves.is_empty() {
         return;
     }
-    let pending = std::mem::take(&mut st.media.pending_saves);
-    for (slot, id) in pending {
-        let pixels = match media::capture_pixels(st, id, false) {
-            Ok(Some(p)) => p,
-            Ok(None) => {
-                st.media.pending_saves.push((slot, id));
+    for p in std::mem::take(&mut st.media.pending_saves) {
+        let pixels = match media::capture_pixels(st, p.thumbnail, wait) {
+            Ok(Some(px)) => Some(px),
+            // Not yet: keep waiting, unless the save must be written now (without it).
+            Ok(None) if !wait || p.file.is_none() => {
+                st.media.pending_saves.push(p);
                 continue;
             }
+            Ok(None) => None,
             Err(e) => {
-                log::warn!("thumbnail for `{slot}`: {e}");
-                continue;
+                log::warn!("thumbnail for `{}`: {e}", p.slot);
+                None
             }
         };
+        let png = pixels
+            .and_then(|px| px.encode_png().map_err(|e| log::warn!("thumbnail for `{}`: {e}", p.slot)).ok());
         let Some(storage) = &st.storage else { continue };
-        let result = (|| {
-            let bytes = storage.read(&slot)?.ok_or("the save is gone")?;
-            let mut save = SaveFile::from_bytes(&bytes)?;
-            save.header.thumbnail = Some(pixels.encode_png()?);
-            storage.write(&slot, &save.to_bytes())
-        })();
+        let result = match p.file {
+            Some(mut file) => {
+                file.header.thumbnail = png;
+                storage.write(&p.slot, &file.to_bytes())
+            }
+            None => {
+                let Some(png) = png else { continue };
+                (|| {
+                    let bytes = storage.read(&p.slot)?.ok_or("the save is gone")?;
+                    let mut save = SaveFile::from_bytes(&bytes)?;
+                    save.header.thumbnail = Some(png);
+                    storage.write(&p.slot, &save.to_bytes())
+                })()
+            }
+        };
         if let Err(e) = result {
-            log::warn!("thumbnail for `{slot}`: {e}");
+            log::warn!("saving `{}`: {e}", p.slot);
         }
     }
 }

@@ -1661,7 +1661,7 @@ fn thumbnails_persistent_data_and_seen_lines() {
     "##
     );
     let story = "label start:\n    \"One.\"\n    menu:\n        \"A\":\n            \"Two.\"\n        \"B\":\n            \"Three.\"\n";
-    let g = game!("main.luau" => src, "s.kulisa" => story);
+    let mut g = game!("main.luau" => src, "s.kulisa" => story);
     let lines = |g: &Game| g.eval::<Vec<String>>("t", "local l = lines; lines = {}; return l").unwrap();
     assert_eq!(lines(&g), ["One.:false"]);
     g.eval::<()>("t", "kulisa.story.next(); kulisa.story.choose(1)").unwrap();
@@ -1678,6 +1678,13 @@ fn thumbnails_persistent_data_and_seen_lines() {
         g.eval("t", "local t = kulisa.save.list()[1].thumbnail; return t.width, t.height").unwrap();
     assert_eq!((w, h), (32, 18));
     assert!(g.eval::<bool>("t", "return kulisa.save.list()[1].thumbnail == nil or true").unwrap());
+    // A save waiting for its thumbnail exists at once, and deleting it drops it.
+    g.eval::<()>("t", "kulisa.save.write('s2', { thumbnail = kulisa.screen:capture(32, 18) })").unwrap();
+    assert!(g.eval::<bool>("t", "return kulisa.save.exists('s2')").unwrap());
+    g.eval::<()>("t", "kulisa.save.delete('s2')").unwrap();
+    g.frame(0.016);
+    assert!(!g.eval::<bool>("t", "return kulisa.save.exists('s2')").unwrap());
+    assert_eq!(g.eval::<usize>("t", "return #kulisa.save.list()").unwrap(), 1);
 
     // Persistent data survives a restart, and so do seen lines.
     g.eval::<()>("t", "kulisa.persist.write('prefs', { cps = 40, skip_unseen = false })").unwrap();

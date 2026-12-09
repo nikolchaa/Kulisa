@@ -874,7 +874,7 @@ impl Game {
             }
         }
         api::upload_preloaded(&mut self.state.borrow_mut());
-        api::finish_pending_saves(&self.state);
+        api::flush_saves(&mut self.state.borrow_mut(), false);
         video::step(&self.state, dt);
         if let Err(e) = self.kulisa().and_then(|k| k.get::<Function>("_tick")).and_then(|f| f.call::<()>(dt))
         {
@@ -1032,6 +1032,7 @@ impl Game {
     pub fn suspend(&mut self) {
         let mut st = self.state.borrow_mut();
         st.flush_persistent();
+        api::flush_saves(&mut st, true);
         video::set_suspended(&mut st, true);
         st.renderer.suspend();
     }
@@ -1325,6 +1326,7 @@ impl Drop for Game {
         // The story host and handlers hold Luau references; release them before the VM.
         if let Ok(mut st) = self.state.try_borrow_mut() {
             st.flush_persistent();
+            api::flush_saves(&mut st, true);
             st.story = None;
             st.story_persistent = None;
             st.handlers.clear();

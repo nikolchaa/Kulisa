@@ -806,7 +806,9 @@ like:
   default `[game] id` from `kulisa.toml`) and save data version (default 1).
 - `kulisa.save.write(slot, { title?, data?, thumbnail? })`: saves the story, registered state
   and optional extra `data`. The title defaults to the current line. `thumbnail` is an image
-  from `screen:capture`.
+  from `screen:capture`; the save is written once its pixels come back from the GPU, a frame
+  or two later, so saving never waits for the GPU. Reading saves (`load`, `list`, `exists`)
+  and closing the game see it at once.
 - `kulisa.save.load(slot)` → the save's `data`; restores the story (`restore` follows).
 - `kulisa.save.list()` → `{ slot, title, timestamp, playtime, version, thumbnail }` per save
   (`thumbnail` is an image, or nil);

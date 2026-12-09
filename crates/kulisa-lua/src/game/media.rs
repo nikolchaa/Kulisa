@@ -34,6 +34,17 @@ pub(crate) struct Capture {
     pub pixels: Option<Image>,
 }
 
+/// A save whose thumbnail is still on the GPU. Waiting for the pixels would stall the frame
+/// that saves (an autosave at every menu) until the GPU drew the frames before it.
+pub(crate) struct PendingSave {
+    pub slot: String,
+    pub thumbnail: TextureId,
+    /// The save, written with its thumbnail once the pixels arrive, or sooner when anything
+    /// reads saves. `None`: written already, without the thumbnail, which a rewrite adds
+    /// (browsers cannot wait for the pixels).
+    pub file: Option<kulisa_core::SaveFile>,
+}
+
 #[derive(Default)]
 pub(crate) struct Media {
     /// Two frames for freezes, used in turn: a running transition reads one while the
@@ -44,8 +55,8 @@ pub(crate) struct Media {
     pub frozen: Option<ImageInfo>,
     pub transition: Option<Transition>,
     pub captures: std::collections::HashMap<TextureId, Capture>,
-    /// Saves written before their thumbnail's pixels arrived (web): rewritten once they do.
-    pub pending_saves: Vec<(String, TextureId)>,
+    /// Saves waiting for their thumbnail's pixels (see [`PendingSave`]).
+    pub pending_saves: Vec<PendingSave>,
     /// Decoded save thumbnails per slot, with the save's timestamp.
     pub thumbs: std::collections::HashMap<String, (u64, ImageInfo)>,
 }
