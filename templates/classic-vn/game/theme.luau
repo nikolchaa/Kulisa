@@ -15,7 +15,7 @@
 -- theme.name = {
 --     x = 450, y = 12,            -- in the text box
 --     font = "fonts/Hack-Regular.ttf", size = 40,
---     color = "#002ead",          -- nil: the character's color
+--     color = "#002ead",          -- for characters without a color of their own
 --     box = { image = "gui/namebox.png", slice = { 5, 5, 5, 5 }, padding = { 5, 5, 5, 5 } },
 -- }
 -- theme.dialogue = { x = 450, y = 75, width = 1116, font = "fonts/Lato-Regular.ttf", size = 33, color = "#404040" }
@@ -37,6 +37,7 @@
 --     idle = nil, hover = nil, slice = nil, padding = { 6, 15, 0, 15 },
 -- }
 -- theme.ctc = {
+--     -- Without it, a themed text box shows no mark (as in Ren'Py's own screens).
 --     text = "Click to continue", font = "fonts/saxmono.ttf", size = 24, color = "#002ead",
 --     icon = "\u{e92c}", icon_font = "fonts/icomoon.ttf", icon_size = 40,
 --     x = 0.96, y = 0.96,         -- where it is aligned, 0..1 of the screen

@@ -37,7 +37,8 @@ local function themed_box(line, name, who, busy, cps, scale)
                 text = name,
                 size = (nm.size or style.size(config.text.name_size)) * scale,
                 font = theme.font(nm.font) or config.font,
-                color = nm.color or who.color or c.paper,
+                -- A character's own color comes first, as in Ren'Py.
+                color = who.color or nm.color or c.paper,
             }),
         }),
         not busy and ui.text({
@@ -53,15 +54,6 @@ local function themed_box(line, name, who, busy, cps, scale)
             font = theme.font(dl.font) or config.font,
             color = dl.color or c.paper,
             cps = cps,
-        }),
-        not theme.ctc and ui.image({
-            image = "gui/ctc.png",
-            anchor = "bottom_right",
-            margin = style.size(24),
-            width = style.size(24),
-            height = style.size(24),
-            tint = c.accent,
-            visible = state.ctc() and not busy,
         }),
     })
 end

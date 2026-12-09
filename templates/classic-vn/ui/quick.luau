@@ -36,7 +36,9 @@ local ACTIONS = {
         actions.open_menu("load")
     end },
     quick_save = { run = actions.quick_save },
-    quick_load = { run = actions.quick_load },
+    quick_load = { run = actions.quick_load, disabled = function()
+        return not kulisa.save.exists("quick")
+    end },
     prefs = { run = function()
         actions.open_menu("prefs")
     end },

@@ -244,6 +244,38 @@ fn classic_vn_plays() {
     g.pointer_moved(Some(Vec2::new(5.0, 5.0)));
     g.pointer_moved(Some(Vec2::new(300.0, 300.0)));
     assert_eq!(eval::<String>(&g, "tostring(kulisa.ui.focused())"), "nil");
+
+    // A theme (as `kulisa import` writes one) changes the in-game screens' look.
+    let theme = r#"
+        local theme = require('game/theme')
+        local font = 'fonts/Inter-Regular.ttf'
+        theme.textbox = { image = 'gui/textbox.png', height = 278, slice = { 20, 20, 20, 20 } }
+        theme.name = { x = 450, y = 12, font = font, size = 40, color = '#002ead',
+            box = { image = 'gui/namebox.png', slice = { 5, 5, 5, 5 }, padding = { 5, 5, 5, 5 } } }
+        theme.dialogue = { x = 450, y = 75, width = 1116, font = font, size = 33, color = '#404040' }
+        theme.choice = { y = 405, spacing = 33, width = 1185, fill = '#ffffffcc', hover_fill = '#002eadcc',
+            font = font, size = 33, color = '#404040', hover_color = '#ffffff' }
+        theme.quick = { items = { { label = 'Back', action = 'back', icon = '<' }, { label = 'Save', action = 'save' },
+            { label = 'Dance', action = 'dance' } }, x = 0.55, y = 0.98, font = font, icon_font = font, size = 25 }
+        theme.ctc = { text = 'Click to continue', font = font, size = 24, icon = 'v', icon_font = font, icon_size = 40 }
+        kulisa.ui.refresh()
+    "#;
+    g.eval::<()>("t", theme).unwrap();
+    frames(&mut g, 2);
+    assert!(eval::<bool>(&g, "kulisa.ui.shown('choice') and kulisa.ui.shown('quick')"));
+    shot(&mut g, "classic-vn-6-theme-choice");
+    g.key("1", true);
+    g.key("1", false);
+    frames(&mut g, 40);
+    assert_eq!(line(&g), "...Fine. One crunchy each. Don't tell the humans.");
+    assert!(eval::<bool>(&g, "kulisa.ui.find('say', 'what') ~= nil"));
+    assert!(eval::<bool>(&g, "kulisa.ui.shown('ctc') and require('game/state').ctc:peek()"));
+    shot(&mut g, "classic-vn-7-theme-say");
+    g.eval::<()>(
+        "t",
+        "local theme = require('game/theme'); for _, k in { 'textbox', 'name', 'dialogue', 'choice', 'quick', 'ctc' } do theme[k] = nil end",
+    )
+    .unwrap();
     g.eval::<()>("t", "require('game/actions').main_menu()").unwrap();
     frames(&mut g, 2);
     let errors: Vec<String> = g.eval("t", "return errors").unwrap();
