@@ -190,8 +190,11 @@
 			"captures": { "1": { "name": "keyword.control.kulisa" } }
 		},
 		"speaker": {
-			"match": "^\\s*([\\p{L}_][\\p{L}\\p{N}_]*)\\s*(?=\")",
-			"captures": { "1": { "name": "entity.name.type.character.kulisa" } }
+			"match": "^\\s*([\\p{L}_][\\p{L}\\p{N}_]*)((?:\\s+(?:@|-?[\\p{L}_][\\p{L}\\p{N}_]*))*)\\s*(?=\")",
+			"captures": {
+				"1": { "name": "entity.name.type.character.kulisa" },
+				"2": { "name": "variable.other.look.kulisa" }
+			}
 		},
 		"file": {
 			"begin": "\"",

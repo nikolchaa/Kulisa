@@ -56,6 +56,21 @@ pub struct ChoiceOp {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Op {
     Say(SayOp),
+    /// The looks a say line gives its speaker (`mila happy "..."`): `who` evaluates the
+    /// character, whose `image` option (or its name) is the image tag.
+    /// `temp` looks (after `@`) last for the line: the speaker's look before them is kept
+    /// until the [`Op::Unlook`] after the line.
+    Look {
+        who: ChunkId,
+        name: String,
+        looks: Vec<String>,
+        temp: Vec<String>,
+    },
+    /// Puts back the look kept by a `Look` with `temp` looks.
+    Unlook {
+        who: ChunkId,
+        name: String,
+    },
     Menu {
         caption: Option<SayOp>,
         choices: Vec<ChoiceOp>,
@@ -431,14 +446,37 @@ impl Compiler<'_> {
         SayOp { who, text: self.text(&s.text, &s.text_loc), source: s.text.clone() }
     }
 
+    /// A say line's looks, as their own op before the line.
+    /// Returns the op that undoes one-line (`@`) looks after the line, if any.
+    fn look(code: &mut LabelCode, op: &SayOp, say: &Say) -> Option<Op> {
+        let (who, name) = op.who.clone()?;
+        if say.looks.is_empty() {
+            return None;
+        }
+        let at = say.looks.iter().position(|l| l == "@").unwrap_or(say.looks.len());
+        let (looks, temp) = (say.looks[..at].to_vec(), say.looks[(at + 1).min(say.looks.len())..].to_vec());
+        let undo = (!temp.is_empty()).then(|| Op::Unlook { who, name: name.clone() });
+        Self::emit(code, Op::Look { who, name, looks, temp });
+        undo
+    }
+
     fn stmt(&mut self, s: &Stmt, code: &mut LabelCode) {
         match &s.kind {
             StmtKind::Say(say) => {
                 let op = self.say(say);
+                let undo = Self::look(code, &op, say);
                 Self::emit(code, Op::Say(op));
+                if let Some(undo) = undo {
+                    Self::emit(code, undo);
+                }
             }
             StmtKind::Menu { caption, choices } => {
-                let caption = caption.as_ref().map(|c| self.say(c));
+                // A caption's one-line looks stay until a choice is made (no undo).
+                let caption = caption.as_ref().map(|c| {
+                    let op = self.say(c);
+                    Self::look(code, &op, c);
+                    op
+                });
                 self.shown.extend(choices.iter().map(|c| lang_key(None, &c.text)));
                 let ops: Vec<ChoiceOp> = choices
                     .iter()

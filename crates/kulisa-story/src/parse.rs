@@ -425,7 +425,10 @@ impl<'a> Parser<'a> {
                 c.error("expected a variable and a quoted prompt, like `input name \"What is your name?\"`")
             })?;
             ensure_end(&mut c, "the prompt")?;
-            return Ok(stmt(StmtKind::Input { var, prompt: Say { who: None, text, text_loc } }));
+            return Ok(stmt(StmtKind::Input {
+                var,
+                prompt: Say { who: None, looks: Vec::new(), text, text_loc },
+            }));
         }
         if c.keyword("animate") {
             let tag =
@@ -450,15 +453,32 @@ impl<'a> Parser<'a> {
         Ok(stmt(StmtKind::Say(say)))
     }
 
-    /// `"text"` or `who "text"`.
+    /// `"text"`, `who "text"` or `who look -look @ look "text"`.
     fn say(&self, c: &mut Cursor) -> Result<Say, Diagnostic> {
         c.skip_ws();
         let who_loc = c.loc();
         let who = c.ident(false).map(|w| (w, who_loc));
+        let mut looks = Vec::new();
+        while who.is_some() {
+            c.skip_ws();
+            if c.eat('@') {
+                if looks.iter().any(|l| l == "@") {
+                    return Err(c.error("only one `@` per line"));
+                }
+                looks.push("@".to_string());
+                continue;
+            }
+            let off = c.eat('-');
+            match c.ident(false) {
+                Some(look) => looks.push(if off { format!("-{look}") } else { look }),
+                None if off => return Err(c.error("expected a look after `-`, like `mila -tears \"...\"`")),
+                None => break,
+            }
+        }
         c.skip_ws();
         let text_loc = c.loc();
         match c.string()? {
-            Some(text) => Ok(Say { who, text, text_loc }),
+            Some(text) => Ok(Say { who, looks, text, text_loc }),
             None if who.is_some() => {
                 Err(c.error("expected the line in quotes after the character, like `mila \"Hello.\"`"))
             }
@@ -744,7 +764,7 @@ label cafe_talk:
         );
         assert_eq!(errs.len(), 5, "{errs:#?}");
         assert!(errs[0].starts_with("2:9 expected a label name"), "{}", errs[0]);
-        assert!(errs[1].starts_with("3:10 expected the line in quotes"), "{}", errs[1]);
+        assert!(errs[1].starts_with("3:15 expected the line in quotes"), "{}", errs[1]);
         assert!(errs[2].starts_with("5:7 unexpected indentation"), "{}", errs[2]);
         assert!(errs[3].starts_with("6:9 expected an image after `show`"), "{}", errs[3]);
         assert!(errs[4].starts_with("8:8 expected `:` after the label name"), "{}", errs[4]);

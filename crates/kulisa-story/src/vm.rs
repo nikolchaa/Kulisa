@@ -153,6 +153,19 @@ pub struct Stage {
     pub shown: Vec<Shown>,
     /// Looping tracks per channel.
     pub tracks: BTreeMap<String, Track>,
+    /// Looks say lines gave images that were not on stage (`mila happy "..."` while `mila` is
+    /// not shown), per tag, oldest first: what a side image of the speaker shows.
+    pub looks: BTreeMap<String, Vec<String>>,
+    /// What one-line looks (`mila @ happy "..."`) replaced, put back after the line.
+    pub kept: BTreeMap<String, Kept>,
+}
+
+/// A speaker's look before one-line looks: as shown on stage, and as remembered off it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Kept {
+    /// The image words and earlier words, if it was on stage.
+    pub shown: Option<(Vec<String>, Vec<String>)>,
+    pub looks: Option<Vec<String>>,
 }
 
 fn strings(v: &Value) -> Vec<String> {
@@ -198,6 +211,22 @@ impl Stage {
             .with("scene", self.scene.as_deref().map(list))
             .with("shown", Value::List(shown))
             .with("tracks", Value::Map(tracks))
+            .with("looks", Value::Map(self.looks.iter().map(|(t, l)| (t.clone(), list(l))).collect()))
+            .with(
+                "kept",
+                Value::Map(
+                    self.kept
+                        .iter()
+                        .map(|(t, k)| {
+                            let mut v = Value::map().with("looks", k.looks.as_deref().map(list));
+                            if let Some((image, earlier)) = &k.shown {
+                                v = v.with("image", list(image)).with("earlier", list(earlier));
+                            }
+                            (t.clone(), v)
+                        })
+                        .collect(),
+                ),
+            )
     }
 
     pub fn from_value(v: &Value) -> Stage {
@@ -227,7 +256,29 @@ impl Stage {
                 .collect(),
             _ => BTreeMap::new(),
         };
-        Stage { scene, shown, tracks }
+        // Saves from before looks were kept have none.
+        let looks = match v.get("looks") {
+            Value::Map(m) => m.iter().map(|(t, l)| (t.clone(), strings(l))).collect(),
+            _ => BTreeMap::new(),
+        };
+        let kept = match v.get("kept") {
+            Value::Map(m) => m
+                .iter()
+                .map(|(t, k)| {
+                    let shown = match k.get("image") {
+                        Value::Nil => None,
+                        image => Some((strings(image), strings(k.get("earlier")))),
+                    };
+                    let looks = match k.get("looks") {
+                        Value::Nil => None,
+                        l => Some(strings(l)),
+                    };
+                    (t.clone(), Kept { shown, looks })
+                })
+                .collect(),
+            _ => BTreeMap::new(),
+        };
+        Stage { scene, shown, tracks, looks, kept }
     }
 }
 
@@ -438,6 +489,37 @@ impl Vm {
         Ok(out)
     }
 
+    /// The image tag of a say line's speaker: its `image` option, or the character's name.
+    fn speaker_tag(&self, host: &mut dyn Host, who: ChunkId, name: String) -> Result<String, RuntimeError> {
+        Ok(self.eval(host, who)?.get("image").as_str().map(str::to_string).unwrap_or(name))
+    }
+
+    /// Gives `tag` the looks of a say line (`-look` takes one off). On stage it takes them the
+    /// way `show` would, in its place; off stage the stage only remembers them, for a side image.
+    fn give_looks(&mut self, tag: &str, looks: Vec<String>) -> Option<Event> {
+        if looks.is_empty() {
+            return None;
+        }
+        let (off, on): (Vec<String>, Vec<String>) = looks.into_iter().partition(|l| l.starts_with('-'));
+        let off: Vec<String> = off.into_iter().map(|l| l[1..].to_string()).collect();
+        let Some(existing) = self.stage.shown.iter_mut().find(|s| s.image[0] == tag) else {
+            let kept = self.stage.looks.entry(tag.to_string()).or_default();
+            kept.retain(|w| !off.contains(w) && !on.contains(w));
+            kept.extend(on);
+            return None;
+        };
+        let mut image = vec![tag.to_string()];
+        if on.is_empty() {
+            image.extend(existing.image[1..].iter().filter(|w| !off.contains(w)).cloned());
+            existing.image.clone_from(&image);
+        } else {
+            image.extend(on);
+            existing.replace(image.clone());
+        }
+        existing.earlier.retain(|w| !off.contains(w));
+        Some(Event::Show { image, earlier: existing.earlier.clone(), at: None, with: None })
+    }
+
     fn line(&self, host: &mut dyn Host, say: &SayOp) -> Result<Line, RuntimeError> {
         let who = match &say.who {
             Some((id, name)) => Some(Speaker { id: name.clone(), data: self.eval(host, *id)? }),
@@ -564,6 +646,38 @@ impl Vm {
                     if self.frames.is_empty() {
                         self.state = State::Ended;
                         return Ok(Event::End);
+                    }
+                }
+                Op::Look { who, name, looks, temp } => {
+                    let tag = self.speaker_tag(host, who, name)?;
+                    let mut event = self.give_looks(&tag, looks);
+                    if !temp.is_empty() {
+                        // Kept for the `Unlook` after the line.
+                        let shown = self.stage.shown.iter().find(|s| s.image[0] == tag);
+                        let kept = Kept {
+                            shown: shown.map(|s| (s.image.clone(), s.earlier.clone())),
+                            looks: self.stage.looks.get(&tag).cloned(),
+                        };
+                        self.stage.kept.insert(tag.clone(), kept);
+                        event = self.give_looks(&tag, temp).or(event);
+                    }
+                    if let Some(event) = event {
+                        return Ok(event);
+                    }
+                }
+                Op::Unlook { who, name } => {
+                    let tag = self.speaker_tag(host, who, name)?;
+                    if let Some(kept) = self.stage.kept.remove(&tag) {
+                        match kept.looks {
+                            Some(looks) => self.stage.looks.insert(tag.clone(), looks),
+                            None => self.stage.looks.remove(&tag),
+                        };
+                        let existing = self.stage.shown.iter_mut().find(|s| s.image[0] == tag);
+                        if let (Some((image, earlier)), Some(existing)) = (kept.shown, existing) {
+                            existing.image.clone_from(&image);
+                            existing.earlier.clone_from(&earlier);
+                            return Ok(Event::Show { image, earlier, at: None, with: None });
+                        }
                     }
                 }
                 Op::Scene { image, with } => {
@@ -936,6 +1050,14 @@ mod tests {
             let src = src.trim();
             if let Some(name) = src.strip_prefix("Character(\"").and_then(|s| s.strip_suffix("\")")) {
                 return Value::map().with("name", name);
+            }
+            // `Character("Name", { image = "tag" })`
+            if let Some((name, image)) = src
+                .strip_prefix("Character(\"")
+                .and_then(|s| s.split_once("\", { image = \""))
+                .and_then(|(n, rest)| Some((n, rest.strip_suffix("\" })")?)))
+            {
+                return Value::map().with("name", name).with("image", image);
             }
             if let Ok(i) = src.parse::<i64>() {
                 return Value::Int(i);
@@ -1328,6 +1450,66 @@ label leave:
         assert_eq!(Stage::from_value(&st.to_value()), st);
         assert_eq!(next_line(&mut vm, &mut h), "done");
         assert!(vm.stage().shown.is_empty() && vm.stage().tracks.is_empty());
+    }
+
+    #[test]
+    fn say_lines_give_their_speaker_looks() {
+        let src = "define mila = Character(\"Mila\")\n\nlabel start:\n    mila happy \"1\"\n    show mila calm\n    mila sad -calm \"2\"\n    mila -sad \"3\"\n    hide mila\n    mila tears -happy \"4\"\n";
+        let (mut vm, mut h) = vm(src);
+        let words = |w: &[&str]| w.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // Off stage: remembered for a side image, nothing shown.
+        assert_eq!(next_line(&mut vm, &mut h), "1");
+        assert!(vm.stage().shown.is_empty());
+        assert_eq!(vm.stage().looks["mila"], words(&["happy"]));
+        // On stage: shown like `show`, in place; `-calm` takes the earlier look off.
+        let mut shows = Vec::new();
+        loop {
+            match vm.next(&mut h).unwrap() {
+                Event::Show { image, earlier, .. } => shows.push((image, earlier)),
+                Event::Say(l) => {
+                    assert_eq!(l.text, "2");
+                    break;
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(shows.last().unwrap(), &(words(&["mila", "sad"]), Vec::new()));
+        assert_eq!(next_line(&mut vm, &mut h), "3");
+        assert_eq!(vm.stage().shown[0].image, words(&["mila"]));
+        assert_eq!(next_line(&mut vm, &mut h), "4");
+        assert_eq!(vm.stage().looks["mila"], words(&["tears"]));
+        // Saves keep them; saves from before have none.
+        let stage = Stage::from_value(&vm.stage().to_value());
+        assert_eq!(stage.looks["mila"], words(&["tears"]));
+        assert!(Stage::from_value(&Value::map()).looks.is_empty());
+    }
+
+    #[test]
+    fn one_line_looks_are_put_back() {
+        let src = "define mila = Character(\"Mila\", { image = \"m\" })
+
+label start:
+    show m calm
+    mila @ laugh \"1\"
+    \"2\"
+    hide m
+    mila sad @ cry \"3\"
+    \"4\"
+";
+        let (mut vm, mut h) = vm(src);
+        let words = |w: &[&str]| w.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(next_line(&mut vm, &mut h), "1");
+        assert_eq!(vm.stage().shown[0].image, words(&["m", "laugh"]));
+        // A save on the line keeps what to put back.
+        let stage = Stage::from_value(&vm.stage().to_value());
+        assert_eq!(stage.kept["m"].shown, Some((words(&["m", "calm"]), Vec::new())));
+        assert_eq!(next_line(&mut vm, &mut h), "2");
+        assert_eq!(vm.stage().shown[0].image, words(&["m", "calm"]));
+        assert!(vm.stage().kept.is_empty());
+        assert_eq!(next_line(&mut vm, &mut h), "3");
+        assert_eq!(vm.stage().looks["m"], words(&["sad", "cry"]));
+        assert_eq!(next_line(&mut vm, &mut h), "4");
+        assert_eq!(vm.stage().looks["m"], words(&["sad"]));
     }
 
     #[test]

@@ -149,7 +149,7 @@ mod tests {
         assert_eq!(found.len(), 3, "{found:?}");
         assert_eq!(found[1], "story/a.kulisa:2:10");
         assert!(r.errors[1].message.contains("did you mean `cafe_talk`"));
-        assert_eq!(found[2], "story/b.kulisa:2:10");
+        assert_eq!(found[2], "story/b.kulisa:2:15");
         assert!(found[0].starts_with("lang/ja.txt:2:"), "{found:?}");
         fs::remove_dir_all(dir).unwrap();
     }

@@ -39,6 +39,12 @@ label chapter1.cafe:
 #   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ string.quoted.double.kulisa - entity.name.type.character.kulisa
     žana "Unicode names work."
 #   ^^^^ entity.name.type.character.kulisa
+    mila happy -tears @ laugh "Looks."
+#   ^^^^ entity.name.type.character.kulisa
+#        ^^^^^ variable.other.look.kulisa
+#              ^^^^^^ variable.other.look.kulisa
+#                     ^ variable.other.look.kulisa
+#                             ^^^^^^^^ string.quoted.double.kulisa
     $ trust += #bag
 #   ^ keyword.control.kulisa
 #     ^^^^^^^^^^^^^ meta.embedded.line.luau

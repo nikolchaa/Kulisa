@@ -43,7 +43,29 @@ show mila laughing at right with dissolve
   the bottom edge. The positions are `left`, `midleft`, `center`, `midright` and `right`;
   add your own in `game/config.luau`.
 - An image that doesn't exist yet shows as a labelled gray box, so you can write first and
-  draw later.
+  draw later. When a shorter name exists, that image shows instead: `show mila smile night`
+  without its own image shows `mila smile`, and the log says which name was missing.
+
+## Looks on a line
+
+A line can change its speaker's look, the way Ren'Py's say attributes do:
+
+```kulisa
+mila smile "Good morning!"
+mila -tears "I'm fine now."
+mila @ laugh "Got you!"
+```
+
+- Words between the speaker and the text are looks for the speaker's image, as `show` would
+  give them. A word with `-` in front takes that look off. Words after `@` last for that line
+  only, then the speaker goes back to how they were.
+- The image is the character's `image` option, or else the character's name:
+  `define mila = Character("Mila", { image = "mila" })`.
+- A speaker on stage changes in place. A speaker who is not on stage does not appear: the
+  looks are remembered, so a side image can show them.
+- In classic-vn, a speaker gets a **side image** (a portrait at the bottom left of the text
+  box) when `images/side mila.png` exists, or when `config.side_images.mila = true` draws
+  her layered folder in her current looks.
 
 ## Hide
 

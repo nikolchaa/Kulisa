@@ -99,6 +99,10 @@ pub struct Stmt {
 pub struct Say {
     /// Character name and where it was written.
     pub who: Option<(String, Loc)>,
+    /// Looks after the name (`mila happy -tears "..."`): the speaker's image takes them, as in
+    /// Ren'Py; a word with `-` in front takes that look off. Words after an `@` word last for this
+    /// line only.
+    pub looks: Vec<String>,
     pub text: String,
     pub text_loc: Loc,
 }
