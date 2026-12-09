@@ -205,7 +205,27 @@ end)
 
 kulisa.story.load()
 stage.scene(require("game/config").menu_background)
--- The first scenes decode while the player looks at the menu.
+-- The first scenes decode while the player looks at the menu, and so do the pictures of the
+-- in-game screens (text box, choices, quick menu), so the first line and menu do not wait.
 stage.predict("start")
+do
+    local function images(t, out)
+        for _, v in t do
+            if type(v) == "table" then
+                images(v, out)
+            elseif type(v) == "string" and (v:match("%.png$") or v:match("%.jpg$") or v:match("%.webp$")) then
+                table.insert(out, v)
+            end
+        end
+        return out
+    end
+    local gui = {}
+    for _, path in images(require("game/theme"), { "gui/textbox.png", "gui/namebox.png", "gui/round.png", "gui/ctc.png" }) do
+        if kulisa.exists(path) then
+            table.insert(gui, path)
+        end
+    end
+    kulisa.preload(gui)
+end
 kulisa.ui.show("main_menu")
 overlays.check_rotation()
