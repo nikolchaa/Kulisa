@@ -34,6 +34,7 @@ require("ui/main_menu")
 local overlays = require("ui/overlays")
 
 prefs.load()
+require("game/tilt").start()
 
 -- Story events ---------------------------------------------------------------------------
 

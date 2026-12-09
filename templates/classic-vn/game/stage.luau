@@ -20,12 +20,15 @@
 local config = require("game/config")
 local prefs = require("game/prefs")
 local state = require("game/state")
+local tilt = require("game/tilt")
 
 local stage = {}
 
-local root = kulisa.layer({ z = 0 })
-local bg_layer = kulisa.group({ parent = root, z = 0 })
-local sprite_layer = kulisa.group({ parent = root, z = 10 })
+-- Backgrounds and characters are layers of their own: tilt parallax (game/tilt.luau) moves
+-- the camera, and backgrounds follow it less than characters.
+local bg_layer = kulisa.layer({ z = 0 })
+local sprite_layer = kulisa.layer({ z = 1 })
+tilt.attach(bg_layer)
 local W, H = config.display.width, config.display.height
 
 local background = nil
@@ -165,6 +168,9 @@ local function fit_background()
     end
     local vx, vy, vw, vh = kulisa.screen:visible()
     local iw, ih = background.width, background.height
+    -- Room to move for tilt parallax, so the edges never show.
+    local m = tilt.margin()
+    vx, vy, vw, vh = vx - m, vy - m, vw + 2 * m, vh + 2 * m
     if background.image == nil then
         iw, ih = 100, 100
     end

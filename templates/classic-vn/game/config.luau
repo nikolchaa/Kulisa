@@ -93,6 +93,11 @@ config.looks = {}
 config.side_images = {}
 
 -- Preference defaults (players change them in Preferences).
+-- Tilt parallax (game/tilt.luau): tilting a phone moves the camera up to `pixels`, backgrounds
+-- by `background` of that (characters by all of it), at `degrees` of tilt; the neutral pose
+-- follows the hands at `recenter` per second. Players turn it off in Preferences.
+config.tilt = { pixels = 24, background = 0.5, degrees = 15, recenter = 0.4 }
+
 config.prefs = {
     cps = 50, -- characters per second; 0 is instant
     auto_delay = 1.5, -- seconds after a line finishes, plus a little per character
@@ -108,6 +113,7 @@ config.prefs = {
     self_voicing = false,
     text_scale = 1, -- dialogue text size
     solid_box = false, -- an opaque text box, for contrast
+    tilt_parallax = true, -- tilting a phone or tablet moves the scene (devices with motion sensors)
 }
 
 return config

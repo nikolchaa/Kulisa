@@ -61,6 +61,17 @@ Preferences has text size and a solid text box. Self-voicing (V) reads lines, ch
 focused button aloud (`game/voice.luau`). `define alt = Character(nil, { alt = true })` gives you
 lines only self-voicing players hear, to describe what is on screen.
 
+## Tilt parallax
+
+On phones and tablets, tilting the device moves the camera a little; backgrounds follow it by
+half as much as characters, so scenes gain depth (`game/tilt.luau`). It reads the screen's
+frame from gravity, so it works held upright or sideways, and its neutral pose follows the
+player's hands, so only movement counts. Players turn it off in Preferences (Accessibility);
+`config.tilt` sets how far it moves (`pixels`), how much backgrounds follow (`background`), the
+tilt for the full move (`degrees`) and how fast the neutral pose follows (`recenter`). With it
+on, backgrounds cover a little more than the screen so their edges never show. Desktops have no
+motion sensors, so nothing changes there.
+
 ## Images
 
 `scene bg kitchen` shows `images/bg kitchen.png`, `show kitty happy at left` shows

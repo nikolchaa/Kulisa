@@ -6,6 +6,7 @@ local config = require("game/config")
 local history = require("game/history")
 local prefs = require("game/prefs")
 local state = require("game/state")
+local tilt = require("game/tilt")
 local voice = require("game/voice")
 local style = require("ui/style")
 
@@ -139,6 +140,12 @@ local function preferences()
         table.insert(left, style.option(t("Self-voicing (V)"), prefs.get("self_voicing"), voice.toggle))
     end
     table.insert(left, toggle(t("Solid text box"), "solid_box"))
+    if tilt.available() then
+        -- Moving scenery bothers some players: it is one tap away.
+        table.insert(left, style.option(t("Tilt parallax"), prefs.get("tilt_parallax"), function()
+            tilt.set(not prefs.get("tilt_parallax"))
+        end))
+    end
     table.insert(left, style.heading(t("Skip")))
     table.insert(left, toggle(t("Unseen text"), "skip_unseen"))
     table.insert(left, toggle(t("After choices"), "skip_after_choices"))
