@@ -49,6 +49,8 @@ struct App {
     /// When the timer of the last undrawn frame was due: the next is one refresh after it, so
     /// undrawn frames keep the display's rate instead of adding the timer's lateness.
     refresh_due: Option<Instant>,
+    /// The monitor's refresh rate in millihertz, asked again when the window moves or resizes.
+    refresh_mhz: Option<u32>,
     window: Option<Arc<Window>>,
     /// The game's files, until the renderer is ready too.
     assets: Option<Result<Assets, String>>,
@@ -209,6 +211,7 @@ impl App {
             last_frame: Instant::now(),
             waiting_for_refresh: false,
             refresh_due: None,
+            refresh_mhz: None,
             files: None,
             config,
             dev,
@@ -469,8 +472,15 @@ impl ApplicationHandler<UserEvent> for App {
         if self.waiting_for_refresh && matches!(cause, StartCause::ResumeTimeReached { .. }) {
             self.waiting_for_refresh = false;
             event_loop.set_control_flow(ControlFlow::Wait);
-            if let Some(w) = &self.window {
-                w.request_redraw();
+            // The timer of a frame that drew nothing: run the next one now. Asking the system
+            // to repaint would cost a paint message per refresh while the game sits still.
+            // Browsers keep their animation frames.
+            if cfg!(target_arch = "wasm32") {
+                if let Some(w) = &self.window {
+                    w.request_redraw();
+                }
+            } else {
+                self.frame(event_loop);
             }
         }
     }
@@ -576,6 +586,7 @@ impl App {
             WindowEvent::Occluded(false)
             | WindowEvent::Focused(_)
             | WindowEvent::ScaleFactorChanged { .. } => {
+                self.refresh_mhz = None;
                 if let Some(game) = &mut self.game {
                     game.renderer().invalidate();
                 }
@@ -583,7 +594,9 @@ impl App {
                     w.request_redraw();
                 }
             }
+            WindowEvent::Moved(_) => self.refresh_mhz = None,
             WindowEvent::Resized(_) => {
+                self.refresh_mhz = None;
                 let size = self.window.as_deref().map(drawable_size).unwrap_or_default();
                 let safe = self.safe_area();
                 // The page just went fullscreen (or rotated in it): lock the orientation, which
@@ -684,75 +697,82 @@ impl App {
                         game.renderer().invalidate();
                     }
                 }
-                #[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
-                let changed = self.watcher.as_mut().map(|w| w.poll()).unwrap_or_default();
-                #[cfg(any(target_os = "android", target_os = "ios", target_arch = "wasm32"))]
-                let changed = Vec::new();
-                #[cfg(target_arch = "wasm32")]
-                if self.dev {
-                    self.web_dev.tick(&self.proxy);
-                }
-                self.live_reload(changed);
-                let Some(game) = &mut self.game else { return };
-                self.pads.poll(game);
-                // The keyboard's height, read only while it can be up (a JNI call on Android).
-                if game.wants_text() || self.keyboard > 0.0 {
-                    #[cfg(target_os = "android")]
-                    {
-                        self.keyboard = android::keyboard_inset(&self.android);
-                    }
-                    #[cfg(target_arch = "wasm32")]
-                    {
-                        self.keyboard = kulisa_platform::web_keyboard_inset();
-                    }
-                    #[cfg(target_os = "ios")]
-                    {
-                        self.keyboard = ios::keyboard_inset();
-                    }
-                }
-                game.set_keyboard_inset(self.keyboard);
-                #[cfg(target_arch = "wasm32")]
-                for e in kulisa_platform::web_text_events() {
-                    match e {
-                        kulisa_platform::TextEvent::Text(t) => game.text_input(&t),
-                        kulisa_platform::TextEvent::Key(k) => {
-                            game.key(k, true);
-                            game.key(k, false);
-                        }
-                    }
-                }
-                let now = Instant::now();
-                game.frame((now - self.last_frame).as_secs_f32());
-                if game.sensors_wanted() {
-                    game.set_motion(self.sensors.poll());
-                }
-                self.last_frame = now;
-                if let Some(w) = &self.window {
-                    w.pre_present_notify();
-                }
-                game.render();
-                let skipped = game.renderer().skipped();
-                if let Some(w) = &self.window {
-                    if skipped {
-                        // Nothing on screen changed: run the next frame at the display's next
-                        // refresh, without drawing in between.
-                        let mhz =
-                            w.current_monitor().and_then(|m| m.refresh_rate_millihertz()).unwrap_or(60_000);
-                        let period = std::time::Duration::from_secs_f64(1000.0 / f64::from(mhz.max(1_000)));
-                        let base = self.refresh_due.filter(|d| now.saturating_duration_since(*d) < period);
-                        let wake = base.unwrap_or(now) + period;
-                        self.refresh_due = Some(wake);
-                        event_loop.set_control_flow(ControlFlow::WaitUntil(wake));
-                        self.waiting_for_refresh = true;
-                    } else {
-                        self.refresh_due = None;
-                        w.request_redraw();
-                    }
-                }
-                self.apply_requests(event_loop);
+                self.frame(event_loop);
             }
             _ => {}
         }
+    }
+
+    /// Runs a frame: input from pads and sensors, the game's update, and drawing (skipped
+    /// when nothing on screen changed; the next frame then waits for the refresh timer).
+    fn frame(&mut self, event_loop: &ActiveEventLoop) {
+        #[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
+        let changed = self.watcher.as_mut().map(|w| w.poll()).unwrap_or_default();
+        #[cfg(any(target_os = "android", target_os = "ios", target_arch = "wasm32"))]
+        let changed = Vec::new();
+        #[cfg(target_arch = "wasm32")]
+        if self.dev {
+            self.web_dev.tick(&self.proxy);
+        }
+        self.live_reload(changed);
+        let Some(game) = &mut self.game else { return };
+        self.pads.poll(game);
+        // The keyboard's height, read only while it can be up (a JNI call on Android).
+        if game.wants_text() || self.keyboard > 0.0 {
+            #[cfg(target_os = "android")]
+            {
+                self.keyboard = android::keyboard_inset(&self.android);
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                self.keyboard = kulisa_platform::web_keyboard_inset();
+            }
+            #[cfg(target_os = "ios")]
+            {
+                self.keyboard = ios::keyboard_inset();
+            }
+        }
+        game.set_keyboard_inset(self.keyboard);
+        #[cfg(target_arch = "wasm32")]
+        for e in kulisa_platform::web_text_events() {
+            match e {
+                kulisa_platform::TextEvent::Text(t) => game.text_input(&t),
+                kulisa_platform::TextEvent::Key(k) => {
+                    game.key(k, true);
+                    game.key(k, false);
+                }
+            }
+        }
+        let now = Instant::now();
+        game.frame((now - self.last_frame).as_secs_f32());
+        if game.sensors_wanted() {
+            game.set_motion(self.sensors.poll());
+        }
+        self.last_frame = now;
+        if let Some(w) = &self.window {
+            w.pre_present_notify();
+        }
+        game.render();
+        let skipped = game.renderer().skipped();
+        if let Some(w) = &self.window {
+            if skipped {
+                // Nothing on screen changed: run the next frame at the display's next
+                // refresh, without drawing in between.
+                let mhz = *self.refresh_mhz.get_or_insert_with(|| {
+                    w.current_monitor().and_then(|m| m.refresh_rate_millihertz()).unwrap_or(60_000)
+                });
+                let period = std::time::Duration::from_secs_f64(1000.0 / f64::from(mhz.max(1_000)));
+                let base = self.refresh_due.filter(|d| now.saturating_duration_since(*d) < period);
+                let wake = base.unwrap_or(now) + period;
+                self.refresh_due = Some(wake);
+                event_loop.set_control_flow(ControlFlow::WaitUntil(wake));
+                self.waiting_for_refresh = true;
+            } else {
+                self.refresh_due = None;
+                w.request_redraw();
+            }
+        }
+        self.apply_requests(event_loop);
     }
 }
 
