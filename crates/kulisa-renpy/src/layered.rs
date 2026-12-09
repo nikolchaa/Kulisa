@@ -3,7 +3,7 @@
 //! named after the Ren'Py attribute. What Ren'Py decides in Python (`attribute_function`,
 //! conditions) is left for a person, and `config.looks` can stand in for it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Line, first_word};
 use crate::expr::{self, Tok};
@@ -78,8 +78,38 @@ fn block_image(block: &[Line]) -> Option<Img> {
     }
 }
 
+/// A condition of an `if` layer with the game's starting values: `name`, `not name`,
+/// `name == 'text'`, `name != 'text'`, `name is None`, `name is not None`; None for anything else.
+fn condition(text: &str, values: &BTreeMap<String, Option<String>>) -> Option<bool> {
+    let toks = expr::tokenize(text).ok()?;
+    let value = |n: &str| values.get(n).cloned();
+    let truthy = |v: &Option<String>| v.as_ref().is_some_and(|s| !s.is_empty());
+    Some(match toks.as_slice() {
+        [Tok::Ident(n)] => truthy(&value(n)?),
+        [Tok::Ident(not), Tok::Ident(n)] if not == "not" => !truthy(&value(n)?),
+        [Tok::Ident(n), Tok::Op(op), Tok::Str(s)] if op == "==" => value(n)?.as_deref() == Some(s.as_str()),
+        [Tok::Ident(n), Tok::Op(op), Tok::Str(s)] if op == "!=" => value(n)?.as_deref() != Some(s.as_str()),
+        [Tok::Ident(n), Tok::Ident(is), Tok::Ident(none)] if is == "is" && none == "None" => {
+            value(n)?.is_none()
+        }
+        [Tok::Ident(n), Tok::Ident(is), Tok::Ident(not), Tok::Ident(none)]
+            if is == "is" && not == "not" && none == "None" =>
+        {
+            value(n)?.is_some()
+        }
+        _ => return None,
+    })
+}
+
 /// `layeredimage TAG:` and its block.
-pub(crate) fn parse(tag: &str, file: &str, line: usize, body: &[Line]) -> Layered {
+/// `values` are the game's `default`/`define` strings (None for `None`), for `if` layers.
+pub(crate) fn parse(
+    tag: &str,
+    file: &str,
+    line: usize,
+    body: &[Line],
+    values: &BTreeMap<String, Option<String>>,
+) -> Layered {
     let mut li = Layered { tag: tag.to_string(), file: file.to_string(), line, ..Default::default() };
     let items = children(body);
     let mut k = 0;
@@ -107,12 +137,37 @@ pub(crate) fn parse(tag: &str, file: &str, line: usize, body: &[Line]) -> Layere
                 }
             }
             "if" => {
-                // `if` / `elif` / `else`: the first choice stands, the rest are skipped.
+                // `if` / `elif` / `else`: the choice that holds for the game's starting values stands
+                // (the first one when a condition is more than `name == 'text'`).
+                let mut branches = vec![(Some(rest), block)];
                 while k < items.len() && ["elif", "else"].contains(&first_word(&items[k].0.text).0) {
+                    let (kw, cond) = first_word(items[k].0.text.trim_end_matches(':').trim());
+                    branches.push(((kw == "elif").then_some(cond), items[k].1));
                     k += 1;
                 }
-                li.left_out.insert("`if` layers (the import shows their first choice)".into());
-                if let Some(img) = block_image(block) {
+                // Some(None): no choice holds, so the layer shows nothing.
+                let mut chosen = Some(None);
+                for (cond, b) in &branches {
+                    match cond.map_or(Some(true), |c| condition(c, values)) {
+                        Some(true) => {
+                            chosen = Some(Some(*b));
+                            break;
+                        }
+                        Some(false) => {}
+                        None => {
+                            chosen = None;
+                            break;
+                        }
+                    }
+                }
+                let block = match chosen {
+                    Some(b) => b,
+                    None => {
+                        li.left_out.insert("`if` layers (the import shows their first choice)".into());
+                        Some(block)
+                    }
+                };
+                if let Some(img) = block.and_then(block_image) {
                     li.layers.push(Layer {
                         name: "if".into(),
                         fixed: true,

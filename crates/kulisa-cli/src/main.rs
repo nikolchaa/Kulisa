@@ -294,6 +294,8 @@ fn import(a: &Args) -> Result {
                 } else if l == "config.looks = {}" && !imported.looks.is_empty() {
                     // The imported layered images' looks (from Ren'Py's attribute lists).
                     format!("{l}\n{}", imported.looks.join("\n"))
+                } else if l == "config.side_images = {}" && !imported.side_images.is_empty() {
+                    format!("{l}\n{}", imported.side_images.join("\n"))
                 } else {
                     l.to_string()
                 }

@@ -322,6 +322,8 @@ pub struct Converter {
     pub images: Vec<(String, String, String, usize)>,
     /// `layeredimage`s, laid out as layer folders by `import`.
     layered: Vec<layered::Layered>,
+    /// Tags whose side image is their layered image (`image side eileen = LayeredImageProxy("eileen")`).
+    side_images: Vec<String>,
     /// Audio files the stories play, as written there.
     pub audio: BTreeSet<String>,
     /// Every file of the game folder (game-relative), to find audio by Ren'Py's rules.
@@ -344,6 +346,8 @@ pub struct Converter {
     game_transitions: BTreeMap<String, (String, String)>,
     /// `define`s whose value is a list of plain strings: name -> the strings.
     string_lists: BTreeMap<String, Vec<String>>,
+    /// `define`/`default` names bound to a string or None.
+    values: BTreeMap<String, Option<String>>,
     /// Speakers the say lines use: name -> (file, line) of the first use.
     used_speakers: BTreeMap<String, (String, usize)>,
     /// Notes that repeat in one file, given once with a count: message -> (first line, count).
@@ -398,8 +402,17 @@ impl Converter {
             let t = line.text.as_str();
             if let Some(rest) = t.strip_prefix("define ").or_else(|| t.strip_prefix("default ")) {
                 let rest = rest.trim_start_matches(|c: char| c == '-' || c.is_ascii_digit()).trim();
-                if let Some((name, _)) = rest.split_once('=') {
+                if let Some((name, value)) = rest.split_once('=') {
                     self.bound.insert(name.trim().to_string());
+                    // Plain strings and None, for layered images' `if` layers.
+                    let value = match expr::tokenize(value.trim()).ok().as_deref() {
+                        Some([expr::Tok::Str(s)]) => Some(Some(s.clone())),
+                        Some([expr::Tok::Ident(n)]) if n == "None" => Some(None),
+                        _ => None,
+                    };
+                    if let Some(value) = value {
+                        self.values.insert(name.trim().to_string(), value);
+                    }
                 }
             }
             if let Some(rest) = t.strip_prefix("define ") {
@@ -648,7 +661,7 @@ impl Converter {
             }
             "layeredimage" => {
                 let tag = rest.trim_end_matches(':').trim();
-                let li = layered::parse(tag, &self.file, line.no, &lines[i + 1..next]);
+                let li = layered::parse(tag, &self.file, line.no, &lines[i + 1..next], &self.values);
                 self.layered.push(li);
             }
             "screen" | "transform" | "translate" | "testcase" => {
@@ -775,6 +788,18 @@ impl Converter {
                     format!("image `{name}` = `{f}(...)` became its first image `{path}`, still"),
                 );
                 self.images.push((name, path.clone(), self.file.clone(), line.no));
+            }
+            // A side image drawn from a layered image, in the speaker's looks.
+            Ok([expr::Tok::Ident(f), expr::Tok::Open('('), expr::Tok::Str(tag), rest @ ..])
+                if f == "LayeredImageProxy" && name == format!("side {tag}") =>
+            {
+                if !matches!(rest, [expr::Tok::Close(')')]) {
+                    self.note(
+                        line.no,
+                        format!("image `{name}`: the transform given to `LayeredImageProxy` was left out"),
+                    );
+                }
+                self.side_images.push(tag.clone());
             }
             _ => self.note(line.no, format!("image `{name}` is not a plain file and was left out")),
         }
@@ -1477,6 +1502,7 @@ impl Converter {
         for n in tag_notes {
             self.note(line.no, n);
         }
+        let mut looks = String::new();
         let who: Option<String> = match (speaker_name, words.first().map(String::as_str)) {
             (Some(name), _) => {
                 let mut id: String = name
@@ -1495,12 +1521,17 @@ impl Converter {
                 self.last_speaker.clone()
             }
             (None, Some(w)) if is_ident(w) => {
-                let attributes: Vec<&str> =
-                    words[1..].iter().map(String::as_str).filter(|a| is_ident(a)).collect();
-                if !attributes.is_empty() {
-                    let tag = self.char_images.get(w).cloned().unwrap_or_else(|| w.to_string());
-                    self.push(indent, format!("show {tag} {}", attributes.join(" ")));
-                }
+                // Looks stay on the line (`mila happy -tears @ laugh "..."`), as in Ren'Py.
+                let mut seen_at = false;
+                looks = words[1..]
+                    .iter()
+                    .filter(|a| {
+                        let ok = is_ident(a.trim_start_matches('-')) || (*a == "@" && !seen_at);
+                        seen_at |= *a == "@";
+                        ok
+                    })
+                    .map(|a| format!(" {a}"))
+                    .collect();
                 self.used_speakers.entry(w.to_string()).or_insert_with(|| (self.file.clone(), line.no));
                 Some(w.to_string())
             }
@@ -1513,7 +1544,7 @@ impl Converter {
             self.last_speaker = who.clone();
         }
         match who {
-            Some(w) => self.push(indent, format!("{w} {}", quote(&body))),
+            Some(w) => self.push(indent, format!("{w}{looks} {}", quote(&body))),
             None => self.push(indent, quote(&body)),
         }
         true
@@ -1730,6 +1761,8 @@ pub struct Import {
     pub main_menu: Option<MainMenu>,
     /// `config.looks` lines for game/config.luau (layered images' expressions and defaults).
     pub looks: Vec<String>,
+    /// `config.side_images` lines for game/config.luau.
+    pub side_images: Vec<String>,
 }
 
 fn walk(dir: &Path, base: &Path, out: &mut Vec<String>) {
@@ -2034,6 +2067,7 @@ pub fn import(project: &Path) -> Result<Import, String> {
         out.looks.extend(looks);
         conv.note(li.line, note);
     }
+    out.side_images = conv.side_images.iter().map(|t| format!("config.side_images.{t} = true")).collect();
     let shown_by_name = |name: &str| out.stories.iter().any(|(_, s)| s.contains(name));
     let unused: BTreeSet<String> = parts
         .iter()

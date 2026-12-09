@@ -57,7 +57,9 @@ counts before and after):
 | The SDK games' music is Ogg Opus, which did not play | The Question, Tutorial | **engine**: Opus plays (a small Ogg reader feeding `opus-rs`) |
 | Tapping Space or Enter through lines picked the first choice of a menu, or Start after the ending | all | **engine**: Enter, Space and A no longer start keyboard focus; a direction does, as in Ren'Py |
 | `x in c` and `x not in c` (15 conditions) | Learn to Code RPG | become `renpy_in(x, c)`, a helper the import writes into the game; **engine**: top-level `lua:` blocks run before `define`s, so constants can call helpers |
-| `layeredimage` characters showed as gray boxes | Learn to Code RPG (16) | `always`, groups (`auto`, `prefix`, `variant`, `multiple`) and attributes become the template's layer folders in Ren'Py's stacking order; `if` layers take their first choice; an `attribute_function` over a `define`d list of looks becomes `config.looks`; **template**: `config.looks` lets one look stand for several |
+| `layeredimage` characters showed as gray boxes | Learn to Code RPG (16) | `always`, groups (`auto`, `prefix`, `variant`, `multiple`) and attributes become the template's layer folders in Ren'Py's stacking order; `if` layers take the choice that holds for the game's `default` values (the first one when the condition is more than a comparison); an `attribute_function` over a `define`d list of looks becomes `config.looks`; **template**: `config.looks` lets one look stand for several |
+| Speakers who only appear as a side image stood in the middle of the stage | Learn to Code RPG (about 980 lines) | **engine**: say lines take looks (`player smile "..."`, `-sweat`, `@` for one line) that change an on-stage speaker in place and are only remembered for one who is not on stage; **template**: side images (`images/side <tag>.png`, or `config.side_images` for a layered character, from `image side x = LayeredImageProxy("x")`) |
+| Images made in Python (tinted `night` and `orange` variants) showed as gray boxes | Learn to Code RPG | **template**: the longest existing start of the name shows (`bg living_room night` -> `bg living_room`), untinted |
 | `renpy.input` (the player's name) | Learn to Code RPG (4), Tutorial | **engine**: an `input name "Prompt"` statement; the template shows a field that takes typing at once. The answer is text, never code |
 | A `python:` block with one line that does not convert was left out whole | Tutorial, Learn to Code RPG | flat blocks convert line by line, like `$` lines |
 | A converted line that was not valid Luau showed only when the game ran | (none found) | `kulisa import` compiles every condition, `$` line and `lua:` block and reports Luau errors with the story line |
@@ -147,8 +149,8 @@ What a port needs most, judging by these games:
 
 Smaller differences found on the way:
 
-- Ren'Py's `show annika -blush` takes an attribute off. The import drops the `-blush`, so the
-  layer stays on, and Kulisa has no such syntax.
+- Ren'Py's `show annika -blush` takes an attribute off. On a say line (`annika -blush "..."`)
+  Kulisa does the same; on a `show` line the import still drops the `-blush`.
 - An empty answer to `input` is `""`, which Luau counts as true (Python as false), so
   `if not player_name:` never fires; the import does not rewrite it.
 

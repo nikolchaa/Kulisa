@@ -59,7 +59,7 @@ label lake:
     scene bg lake with Dissolve(1.0)
     play sound "sfx/splash.ogg"
     voice "voice/e001.ogg"
-    e "The water is cold."
+    e -happy @ cold "The water is cold."
     with vpunch
     pause 1.0
     jump start
@@ -97,8 +97,7 @@ label start:
     play music "music/theme.ogg" fadein 2
     show eileen happy at right with dissolve
     e "Hi! You must be new here."
-    show eileen concerned
-    e "{b}Careful{/b}, the path is {i}steep{/i}.{w=0.5} Really."
+    e concerned "{b}Careful{/b}, the path is {i}steep{/i}.{w=0.5} Really."
     e " Very steep."
     speaker_sam "I'll be fine, [player_name]."
     $ points += 1
@@ -130,7 +129,7 @@ label lake:
     scene bg lake with dissolve
     play sound "audio/sfx/splash.ogg"
     play voice "voice/e001.ogg"
-    e "The water is cold."
+    e -happy @ cold "The water is cold."
     pause 1
     jump start
 
@@ -416,16 +415,19 @@ layeredimage kid:
         attribute calm default null
         attribute cross null
     attribute hat
-    if wearing_scarf:
-        "scarf"
+    if scarf_kind == "silk":
+        "kid_glasses_round"
     else:
-        Null()
+        "scarf"
     attribute_function Picker(moods)
 
 label start:
     show kid cross
     "Hi."
     return
+
+define scarf_kind = "wool"
+image side kid = LayeredImageProxy("kid")
 "#;
     std::fs::write(dir.join("game/script.rpy"), script).unwrap();
     let out = import(&dir).unwrap();
@@ -444,6 +446,10 @@ label start:
         assert!(to.contains(&want), "missing {want} in {to:#?}");
     }
     // The parts are in the layer folders only; images the layered image does not use stay.
+    // The `if` layer takes the choice that holds for `scarf_kind`.
+    let scarf = out.copies.iter().find(|(_, to)| to == "images/kid/04_if/default.png").unwrap();
+    assert!(scarf.0.ends_with("scarf.png"), "{scarf:?}");
+    assert_eq!(out.side_images, ["config.side_images.kid = true"]);
     assert!(!to.contains(&"images/kid_base.png"), "{to:#?}");
     assert!(to.contains(&"images/kid_glasses_round.png"), "{to:#?}");
     // The main menu's art comes along.
@@ -456,11 +462,11 @@ label start:
         "(calm, cross) can stand for other looks with `config.looks`",
         "layers without a default (hat) show nothing",
         "`attribute_function` (Python)",
-        "`if` layers",
         "images not found: `frown`",
     ] {
         assert!(note.message.contains(part), "`{part}` not in: {}", note.message);
     }
+    assert!(!note.message.contains("`if` layers"), "the `if` was decided: {}", note.message);
     // The `attribute_function` list (a `null` attribute, then its looks) and the `null` default
     // become config.looks; looks without an image are named.
     assert_eq!(
