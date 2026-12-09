@@ -659,10 +659,15 @@ Properties every widget takes:
 ## Assets
 
 - `kulisa.load_image(path)` → image (`width`, `height`). PNG, JPEG, WebP. Cached.
+- `kulisa.preload(path)` or `kulisa.preload({ paths })`: decodes images on worker threads, so
+  showing them later does not hold up a frame (a large background takes 10 to 60 ms to decode).
+  Loading one that is still decoding waits for it. Pair it with `kulisa.story.upcoming()`. In
+  browsers it does nothing; images decode when they are used.
 - `kulisa.load_shader(path)` → shader. Cached.
 - `kulisa.load_font(path)` → the family names it added (use them as `font`). The engine
   bundles no fonts.
-- `kulisa.read_text(path)`, `kulisa.exists(path)`, `kulisa.list(dir)`.
+- `kulisa.read_text(path)`, `kulisa.exists(path)`, `kulisa.list(dir)`. The answers of `exists`
+  and `list` are kept (games ask on every line); live reload forgets them when files change.
 
 ### Shaders
 
@@ -770,6 +775,11 @@ tap or key. Its volume is the channel's at that moment times `volume`.
 - `kulisa.story.vars()` (the story variables table; it also works inside Luau helpers that story
   `$` lines and conditions call, so a game's `give("key")` can change the inventory), `kulisa.story.define(name, value)`
   (a constant stories can use), `kulisa.story.stage()`.
+- `kulisa.story.upcoming{ label = nil, ops = 64 }` → the images (`scene` and `show`, each as a
+  list of words like `{ "bg", "park" }`) the story may reach within `ops` steps of where it is,
+  or of the start of `label`: what to `kulisa.preload`. It follows jumps, calls and every side of
+  conditions and menus, nearest first. Not from inside a story event (the story is busy then;
+  call it from `kulisa.after(0, ...)`).
 
 The engine never draws the story. It calls handlers, and the game decides what they look
 like:

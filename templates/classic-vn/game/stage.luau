@@ -50,14 +50,14 @@ end
 
 -- The image for `words`, or for the longest start of them that has one (`bg park night`
 -- without its own image shows `bg park`), so a missing variant shows its plain image. Says
--- once which name was missing.
+-- once which name was missing (unless `quiet`).
 local missing_told = {}
-local function closest_path(words): string?
+local function closest_path(words, quiet: boolean?): string?
     for n = #words, 1, -1 do
         local path = image_path(table.move(words, 1, n, 1, {}))
         if path then
             local name = table.concat(words, " ")
-            if n < #words and not missing_told[name] then
+            if n < #words and not quiet and not missing_told[name] then
                 missing_told[name] = true
                 print(`no image \`{name}\`; showing {path}`)
             end
@@ -346,6 +346,30 @@ function stage.side(tag: string)
     end
     local path = image_path({ "side", tag, table.unpack(looks) }) or image_path({ "side", tag })
     return path and { path } or nil
+end
+
+-- Starts decoding the images the story may show soon (from where it is, or from the start of
+-- `label`), so showing them later does not hold up a frame, as Ren'Py predicts images.
+function stage.predict(label: string?)
+    local ok, upcoming = pcall(kulisa.story.upcoming, { label = label })
+    if not ok then
+        return
+    end
+    local paths = {}
+    for _, words in upcoming do
+        local tag = words[1]
+        local layers = not SOLIDS[tag] and layer_folders(tag)
+        local path = if layers then image_path(words) elseif SOLIDS[tag] then nil else closest_path(words, true)
+        if path then
+            table.insert(paths, path)
+        elseif layers then
+            table.insert(paths, `images/{tag}/base.png`)
+            for _, p in stage.layer_images(words, layers) do
+                table.insert(paths, p)
+            end
+        end
+    end
+    kulisa.preload(paths)
 end
 
 -- Starts the transition called `name` (from config.transitions). Skipping, or turning

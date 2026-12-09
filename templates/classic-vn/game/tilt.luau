@@ -72,8 +72,8 @@ local function snap(gx: number, gy: number)
 end
 
 -- The camera offset the device's pose asks for, in game pixels (0, 0 without readings).
-local function target(dt: number): (number, number)
-    if not tilt.on() then
+local function target(dt: number, on: boolean): (number, number)
+    if not on then
         return 0, 0
     end
     local gx, gy, gz = kulisa.sensors.gravity()
@@ -101,7 +101,15 @@ local function target(dt: number): (number, number)
 end
 
 function tilt.update(dt: number)
-    local tx, ty = target(dt)
+    local on = tilt.on()
+    -- Off and at rest (always on desktops): nothing to move.
+    if not on and off_x == 0 and off_y == 0 and applied_x == 0 and applied_y == 0 then
+        if background and background.parallax ~= 1 then
+            background.parallax = 1
+        end
+        return
+    end
+    local tx, ty = target(dt, on)
     local ease = math.min(1, dt * 8)
     off_x += (tx - off_x) * ease
     off_y += (ty - off_y) * ease
@@ -114,7 +122,7 @@ function tilt.update(dt: number)
     cam.y += off_y - applied_y
     applied_x, applied_y = off_x, off_y
     if background then
-        background.parallax = if tilt.on() then config.tilt.background else 1
+        background.parallax = if on then config.tilt.background else 1
     end
 end
 

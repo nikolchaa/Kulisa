@@ -466,6 +466,72 @@ impl Vm {
         Ok(())
     }
 
+    /// The images (`scene` and `show`, as their words) the story may reach within `ops` ops
+    /// of where it is, or of the start of `label`: what to preload. Follows jumps, calls,
+    /// returns and every side of conditions and menus, nearest first, each image once.
+    pub fn upcoming(&self, label: Option<&str>, ops: usize) -> Vec<Vec<String>> {
+        let mut queue: VecDeque<(&str, u32, usize)> = match label {
+            Some(l) => VecDeque::from([(l, 0, 0)]),
+            // The stack below the running label, for its returns.
+            None => self
+                .frames
+                .last()
+                .map(|f| (f.label.as_str(), f.pc, self.frames.len() - 1))
+                .into_iter()
+                .collect(),
+        };
+        let mut seen = std::collections::HashSet::new();
+        let mut images: Vec<Vec<String>> = Vec::new();
+        let mut budget = ops;
+        while let Some((label, pc, depth)) = queue.pop_front() {
+            let Some(code) = self.program.labels.get(label) else { continue };
+            let mut pc = pc;
+            loop {
+                if budget == 0 {
+                    return images;
+                }
+                if !seen.insert((label, pc)) {
+                    break;
+                }
+                budget -= 1;
+                let Some(op) = code.ops.get(pc as usize) else { break };
+                pc += 1;
+                match op {
+                    Op::Scene { image, .. } | Op::Show { image, .. } => {
+                        if !image.is_empty() && !images.contains(image) {
+                            images.push(image.clone());
+                        }
+                    }
+                    Op::Goto(t) => pc = *t,
+                    Op::JumpIfNot { target, .. } => queue.push_back((label, *target, depth)),
+                    Op::Menu { choices, .. } => {
+                        queue.extend(choices.iter().map(|c| (label, c.target, depth)));
+                        break;
+                    }
+                    Op::Jump(to) => {
+                        queue.push_front((to.as_str(), 0, depth));
+                        break;
+                    }
+                    Op::Call(to) => {
+                        // The called label first, then what follows the call.
+                        queue.push_front((label, pc, depth));
+                        queue.push_front((to.as_str(), 0, 0));
+                        break;
+                    }
+                    Op::Return => {
+                        // Back into the label that called the running one.
+                        if let Some(f) = depth.checked_sub(1).and_then(|d| self.frames.get(d)) {
+                            queue.push_front((f.label.as_str(), f.pc, depth - 1));
+                        }
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        images
+    }
+
     fn op(&self) -> Result<&Op, RuntimeError> {
         let f = self.frames.last().ok_or_else(|| err("the story is not running"))?;
         let code = self
@@ -1647,5 +1713,39 @@ label start:
         let old = Value::map()
             .with("shown", Value::List(vec![Value::map().with("image", Value::List(vec!["a".into()]))]));
         assert!(Stage::from_value(&old).shown[0].earlier.is_empty());
+    }
+
+    #[test]
+    fn upcoming_images_follow_branches_jumps_and_calls() {
+        let src = r#"label start:
+    scene park
+    "One."
+    show mila smile
+    call aside
+    menu:
+        "Left":
+            scene left road
+        "Right":
+            jump right
+    "End."
+
+label aside:
+    show cat
+    return
+
+label right:
+    scene right road
+"#;
+        let (mut vm, mut h) = vm(src);
+        let words = |v: Vec<Vec<String>>| v.into_iter().map(|w| w.join(" ")).collect::<Vec<_>>();
+        assert_eq!(
+            words(vm.upcoming(Some("start"), 100)),
+            ["park", "mila smile", "cat", "left road", "right road"]
+        );
+        assert_eq!(next_line(&mut vm, &mut h), "One.");
+        // From the line on: the park is behind.
+        assert_eq!(words(vm.upcoming(None, 100)), ["mila smile", "cat", "left road", "right road"]);
+        // A small budget stops early.
+        assert_eq!(words(vm.upcoming(None, 2)), ["mila smile"]);
     }
 }

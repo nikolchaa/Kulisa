@@ -15,6 +15,7 @@ mod mesh;
 mod pad;
 mod particles;
 mod pointer;
+mod preload;
 mod quality;
 mod reload;
 mod sensors;
@@ -152,6 +153,16 @@ pub(crate) struct State {
     /// The first error `kulisa.toml` or `main.luau` raised at startup.
     pub start_error: Option<String>,
     pub quality: quality::Quality,
+    /// Images decoding on worker threads (`kulisa.preload`).
+    pub(crate) preload: preload::Preloader,
+    pub(crate) files: FileCache,
+}
+
+/// Answers to `kulisa.exists` and `kulisa.list`, kept until files change.
+#[derive(Default)]
+pub(crate) struct FileCache {
+    pub exists: HashMap<String, bool>,
+    pub lists: HashMap<String, Vec<String>>,
 }
 
 /// Where the seen set and the story's `persistent` table are kept in persistent storage;
@@ -752,6 +763,8 @@ impl Game {
             reload_requested: false,
             start_error: None,
             quality: Default::default(),
+            preload: Default::default(),
+            files: Default::default(),
         };
         let gpu = state.renderer.gpu().clone();
         let tier = state.config.quality.clone();
@@ -860,6 +873,7 @@ impl Game {
                 st.flush_persistent();
             }
         }
+        api::upload_preloaded(&mut self.state.borrow_mut());
         api::finish_pending_saves(&self.state);
         video::step(&self.state, dt);
         if let Err(e) = self.kulisa().and_then(|k| k.get::<Function>("_tick")).and_then(|f| f.call::<()>(dt))

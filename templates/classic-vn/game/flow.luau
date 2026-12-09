@@ -11,6 +11,7 @@
 local config = require("game/config")
 local history = require("game/history")
 local prefs = require("game/prefs")
+local stage = require("game/stage")
 local voice = require("game/voice")
 local state = require("game/state")
 
@@ -72,6 +73,8 @@ function flow.say(line)
     ui.hide("choice")
     ui.hide("prompt")
     ui.show("say", { line = state.line, instant = state.instant })
+    -- After this event (the story is busy during it): decode what comes next.
+    kulisa.after(0, stage.predict)
     state.instant = false
     skip_timer, auto_timer = 0, 0
     if state.mode:peek() == "skip" and not (line.seen or prefs.get("skip_unseen")) then

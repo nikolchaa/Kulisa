@@ -44,6 +44,7 @@ impl Game {
     /// [`Game::reload`] for what changed.
     pub fn set_assets(&mut self, assets: kulisa_platform::Assets) {
         self.state.borrow_mut().assets = assets;
+        self.state.borrow_mut().files = Default::default();
     }
 
     /// Hides the error view and forgets its errors.
@@ -57,6 +58,9 @@ impl Game {
     pub fn reload(&mut self, changed: &[String]) -> bool {
         if changed.iter().any(|p| change(p) == Change::Restart) {
             return true;
+        }
+        if !changed.is_empty() {
+            self.state.borrow_mut().files = Default::default();
         }
         let mut errors = Vec::new();
         let mut story = false;
@@ -74,6 +78,7 @@ impl Game {
                         }
                     }
                     Change::Image => {
+                        st.preload.forget(path);
                         let Some(info) = st.images.get_mut(path) else { continue };
                         let decoded = st
                             .assets

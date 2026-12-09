@@ -2041,3 +2041,30 @@ fn a_host_program_adds_its_own_functions() {
     let plain = game!("main.luau" => "");
     assert!(plain.eval::<bool>("t", "return host == nil").unwrap());
 }
+
+#[test]
+fn preloads_images_the_story_will_show() {
+    let bg = png(40, 30);
+    let mut g = game!("main.luau" => r##"
+        kulisa.story.load()
+        local names = {}
+        for _, words in kulisa.story.upcoming({ label = "start" }) do
+            table.insert(names, table.concat(words, " "))
+        end
+        upcoming = table.concat(names, ",")
+        kulisa.preload({ "images/bg park.png", "images/missing.png" })
+        kulisa.preload("images/bg park.png")
+    "##, "story/s.kulisa" => "label start:
+    scene bg park
+    \"One.\"
+    show mila
+", "images/bg park.png" => bg);
+    assert_eq!(g.eval::<String>("t", "return upcoming").unwrap(), "bg park,mila");
+    // A load waits for its decode; a preload that failed fails the same way on use.
+    assert_eq!(g.eval::<u32>("t", "return kulisa.load_image('images/bg park.png').width").unwrap(), 40);
+    assert!(g.eval::<u32>("t", "return kulisa.load_image('images/missing.png').width").is_err());
+    // Decodes that finish are uploaded by the next frames.
+    g.eval::<()>("t", "kulisa.preload('images/bg park.png')").unwrap();
+    g.frame(0.016);
+    assert_eq!(g.eval::<u32>("t", "return kulisa.load_image('images/bg park.png').height").unwrap(), 30);
+}

@@ -205,5 +205,7 @@ end)
 
 kulisa.story.load()
 stage.scene(require("game/config").menu_background)
+-- The first scenes decode while the player looks at the menu.
+stage.predict("start")
 kulisa.ui.show("main_menu")
 overlays.check_rotation()

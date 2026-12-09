@@ -135,6 +135,24 @@ impl Storage {
         }
     }
 
+    /// Whether a blob exists, without reading it.
+    pub fn exists(&self, name: &str) -> bool {
+        if check_name(name).is_err() {
+            return false;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.dir.join(name).is_file()
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            web::local_storage()
+                .ok()
+                .and_then(|s| s.get_item(&format!("{}{name}", self.prefix)).ok().flatten())
+                .is_some()
+        }
+    }
+
     /// Names of stored blobs, sorted.
     pub fn list(&self) -> Vec<String> {
         #[cfg(not(target_arch = "wasm32"))]

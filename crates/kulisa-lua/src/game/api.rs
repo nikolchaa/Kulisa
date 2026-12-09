@@ -1193,12 +1193,39 @@ pub(crate) fn load_image(st: &mut State, path: &str) -> Result<ImageInfo, String
     if let Some(info) = st.images.get(path) {
         return Ok(*info);
     }
-    let bytes = st.assets.read(path)?;
-    let image = Image::decode(&bytes).map_err(|e| format!("{path}: {e}"))?;
+    let image = match st.preload.take(path) {
+        Some(decoded) => decoded?,
+        None => Image::decode(&st.assets.read(path)?).map_err(|e| format!("{path}: {e}"))?,
+    };
+    Ok(add_image(st, path, &image))
+}
+
+fn add_image(st: &mut State, path: &str, image: &Image) -> ImageInfo {
     let info =
-        ImageInfo { id: st.renderer.create_texture(&image), size: UVec2::new(image.width, image.height) };
+        ImageInfo { id: st.renderer.create_texture(image), size: UVec2::new(image.width, image.height) };
     st.images.insert(path.to_string(), info);
-    Ok(info)
+    info
+}
+
+/// Starts decoding `path` on a worker thread, unless it is loaded or decoding already.
+pub(crate) fn preload_image(st: &mut State, path: &str) {
+    if !st.images.contains_key(path) {
+        st.preload.request(path, &st.assets);
+    }
+}
+
+/// Uploads the images that finished decoding, so showing them costs nothing. A preload
+/// that failed is reported when the image is used.
+pub(crate) fn upload_preloaded(st: &mut State) {
+    for (path, image) in st.preload.finished() {
+        match image {
+            Ok(image) if !st.images.contains_key(&path) => {
+                add_image(st, &path, &image);
+            }
+            Ok(_) => {}
+            Err(e) => log::warn!("preloading {e}"),
+        }
+    }
 }
 
 fn load_shader(st: &mut State, path: &str) -> Result<kulisa_core::ShaderId, String> {
@@ -1327,6 +1354,21 @@ fn story_api(lua: &Lua) -> mlua::Result<Table> {
     )?;
     // Whether the current line had been seen before (in any session).
     s.set("seen", lua.create_function(|lua, ()| with(lua, |st| Ok(st.line_seen)))?)?;
+    s.set(
+        "upcoming",
+        lua.create_function(|lua, opts: Option<Table>| {
+            let label = opts.as_ref().map(|o| o.get::<Option<String>>("label")).transpose()?.flatten();
+            let ops =
+                opts.as_ref().map(|o| o.get::<Option<usize>>("ops")).transpose()?.flatten().unwrap_or(64);
+            let images =
+                rt(with_story(&shared(lua), true, |s| Ok(s.vm.upcoming(label.as_deref(), ops.min(4096)))))?;
+            let list = lua.create_table()?;
+            for words in images {
+                list.raw_push(lua.create_sequence_from(words)?)?;
+            }
+            Ok(list)
+        })?,
+    )?;
     s.set(
         "can_rollback",
         lua.create_function(|lua, ()| rt(with_story(&shared(lua), true, |s| Ok(s.vm.can_rollback()))))?,
@@ -1631,7 +1673,7 @@ fn save_api(lua: &Lua) -> mlua::Result<Table> {
     )?;
     t.set(
         "exists",
-        lua.create_function(|lua, slot: String| with(lua, |st| Ok(rt(storage(st)?.read(&slot))?.is_some())))?,
+        lua.create_function(|lua, slot: String| with(lua, |st| Ok(storage(st)?.exists(&slot))))?,
     )?;
     t.set(
         "delete",
@@ -1885,6 +1927,21 @@ pub(super) fn install(lua: &Lua) -> mlua::Result<()> {
         lua.create_function(|lua, path: String| with(lua, |st| rt(load_image(st, &path)).map(ImageRef)))?,
     )?;
     k.set(
+        "preload",
+        lua.create_function(|lua, paths: LuaValue| {
+            let paths: Vec<String> = match paths {
+                LuaValue::Table(t) => t.sequence_values::<String>().collect::<mlua::Result<_>>()?,
+                v => vec![lua.unpack::<String>(v)?],
+            };
+            with(lua, |st| {
+                for p in &paths {
+                    preload_image(st, p);
+                }
+                Ok(())
+            })
+        })?,
+    )?;
+    k.set(
         "load_shader",
         lua.create_function(|lua, path: String| with(lua, |st| rt(load_shader(st, &path)).map(ShaderRef)))?,
     )?;
@@ -1905,8 +1962,26 @@ pub(super) fn install(lua: &Lua) -> mlua::Result<()> {
         "read_text",
         lua.create_function(|lua, path: String| with(lua, |st| rt(st.assets.read_string(&path))))?,
     )?;
-    k.set("exists", lua.create_function(|lua, path: String| with(lua, |st| Ok(st.assets.exists(&path))))?)?;
-    k.set("list", lua.create_function(|lua, dir: String| with(lua, |st| Ok(st.assets.list(&dir))))?)?;
+    // Answers are kept: games ask about the same files on every line, and a folder lookup
+    // is a disk access. Live reload forgets them when files change.
+    k.set(
+        "exists",
+        lua.create_function(|lua, path: String| {
+            with(lua, |st| {
+                let State { files, assets, .. } = st;
+                Ok(*files.exists.entry(path).or_insert_with_key(|p| assets.exists(p)))
+            })
+        })?,
+    )?;
+    k.set(
+        "list",
+        lua.create_function(|lua, dir: String| {
+            with(lua, |st| {
+                let State { files, assets, .. } = st;
+                Ok(files.lists.entry(dir).or_insert_with_key(|d| assets.list(d)).clone())
+            })
+        })?,
+    )?;
 
     k.set(
         "on",
