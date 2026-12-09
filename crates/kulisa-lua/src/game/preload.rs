@@ -113,6 +113,7 @@ impl Preloader {
         }
     }
 
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     fn receive(&mut self, path: String, image: Result<Image, String>) {
         self.pending.remove(&path);
         if !self.stale.remove(&path) {
