@@ -651,14 +651,17 @@ impl Vm {
                 Op::Look { who, name, looks, temp } => {
                     let tag = self.speaker_tag(host, who, name)?;
                     let mut event = self.give_looks(&tag, looks);
-                    if !temp.is_empty() {
-                        // Kept for the `Unlook` after the line.
+                    // Kept for the `Unlook` after the line. A load resumes at the line's first op,
+                    // so the look kept before the save stays.
+                    if !temp.is_empty() && !self.stage.kept.contains_key(&tag) {
                         let shown = self.stage.shown.iter().find(|s| s.image[0] == tag);
                         let kept = Kept {
                             shown: shown.map(|s| (s.image.clone(), s.earlier.clone())),
                             looks: self.stage.looks.get(&tag).cloned(),
                         };
                         self.stage.kept.insert(tag.clone(), kept);
+                    }
+                    if !temp.is_empty() {
                         event = self.give_looks(&tag, temp).or(event);
                     }
                     if let Some(event) = event {
@@ -1510,6 +1513,79 @@ label start:
         assert_eq!(vm.stage().looks["m"], words(&["sad", "cry"]));
         assert_eq!(next_line(&mut vm, &mut h), "4");
         assert_eq!(vm.stage().looks["m"], words(&["sad"]));
+    }
+
+    #[test]
+    fn a_captions_one_line_looks_last_until_the_choice() {
+        let src = "define mila = Character(\"Mila\", { image = \"m\" })
+
+label start:
+    show m calm
+    menu:
+        mila @ laugh \"Which?\"
+        \"A\":
+            \"a\"
+        \"B\":
+            \"b\"
+";
+        let (mut vm, mut h) = vm(src);
+        assert_eq!(next_line(&mut vm, &mut h), "menu:A|B");
+        assert_eq!(vm.stage().shown[0].image, ["m", "laugh"]);
+        vm.choose(&mut h, 1).unwrap();
+        assert_eq!(next_line(&mut vm, &mut h), "b");
+        assert_eq!(vm.stage().shown[0].image, ["m", "calm"]);
+        assert!(vm.stage().kept.is_empty());
+    }
+
+    #[test]
+    fn one_line_looks_survive_loads_and_rollback() {
+        let src = "define mila = Character(\"Mila\", { image = \"m\" })
+
+label start:
+    show m calm
+    mila @ laugh \"1\"
+    \"2\"
+    mila sad @ cry \"3\"
+    \"4\"
+";
+        let words = |w: &[&str]| w.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let (mut vm1, mut h1) = vm(src);
+        assert_eq!(next_line(&mut vm1, &mut h1), "1");
+        let save = vm1.save().unwrap();
+        // Loaded on the line: the look shows, and the next line puts it back once.
+        let (mut vm2, mut h2) = vm(src);
+        vm2.load(&mut h2, &save).unwrap();
+        assert_eq!(vm2.stage().shown[0].image, words(&["m", "laugh"]));
+        assert_eq!(next_line(&mut vm2, &mut h2), "1");
+        assert_eq!(next_line(&mut vm2, &mut h2), "2");
+        assert_eq!(vm2.stage().shown[0].image, words(&["m", "calm"]));
+        assert!(vm2.stage().kept.is_empty());
+        // Back onto the line and forward again.
+        assert!(vm2.rollback(&mut h2).unwrap());
+        assert_eq!(vm2.stage().shown[0].image, words(&["m", "laugh"]));
+        assert!(vm2.roll_forward(&mut h2).unwrap());
+        assert_eq!(vm2.stage().shown[0].image, words(&["m", "calm"]));
+        assert!(vm2.stage().kept.is_empty());
+        // The same off stage.
+        let (mut vm3, mut h3) = vm(&src.replace(
+            "    show m calm
+",
+            "",
+        ));
+        assert_eq!(next_line(&mut vm3, &mut h3), "1");
+        assert_eq!(next_line(&mut vm3, &mut h3), "2");
+        assert_eq!(next_line(&mut vm3, &mut h3), "3");
+        let save = vm3.save().unwrap();
+        let (mut vm4, mut h4) = vm(&src.replace(
+            "    show m calm
+",
+            "",
+        ));
+        vm4.load(&mut h4, &save).unwrap();
+        assert_eq!(next_line(&mut vm4, &mut h4), "3");
+        assert_eq!(next_line(&mut vm4, &mut h4), "4");
+        assert_eq!(vm4.stage().looks["m"], words(&["sad"]));
+        assert!(vm4.stage().kept.is_empty());
     }
 
     #[test]

@@ -471,10 +471,11 @@ impl Compiler<'_> {
                 }
             }
             StmtKind::Menu { caption, choices } => {
-                // A caption's one-line looks stay until a choice is made (no undo).
+                // A caption's one-line looks last until a choice is made.
+                let mut undo = None;
                 let caption = caption.as_ref().map(|c| {
                     let op = self.say(c);
-                    Self::look(code, &op, c);
+                    undo = Self::look(code, &op, c);
                     op
                 });
                 self.shown.extend(choices.iter().map(|c| lang_key(None, &c.text)));
@@ -493,6 +494,9 @@ impl Compiler<'_> {
                     let start = code.ops.len() as u32;
                     if let Op::Menu { choices, .. } = &mut code.ops[menu as usize] {
                         choices[i].target = start;
+                    }
+                    if let Some(undo) = &undo {
+                        Self::emit(code, undo.clone());
                     }
                     self.block(&choice.body, code);
                     ends.push(Self::emit(code, Op::Goto(0)));
