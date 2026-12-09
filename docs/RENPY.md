@@ -202,13 +202,18 @@ Smaller differences found on the way:
 
 ### Method
 
-Same machine, same games, one after the other, nothing else running:
+Same machine, same games, one after the other, nothing else running, measured once on each
+GPU:
 
-- **Machine**: Windows 11 Pro (build 26300), Intel Core i7-13620H, 64 GB, Intel UHD Graphics
-  (integrated; the only GPU Windows reported), 1920x1200 display at 165 Hz.
+- **Machine**: Windows 11 Pro (build 26300), Intel Core i7-13620H, 64 GB, 1920x1200 display at
+  165 Hz. GPUs: Intel UHD Graphics (integrated) and NVIDIA GeForce RTX 4060 Laptop GPU. For
+  the Intel runs the NVIDIA GPU was disabled; for the NVIDIA runs both engines' logs show it
+  in use.
 - **Engines**: Ren'Py 8.6.2 from the SDK (OpenGL renderer, which it picked), against
-  `kulisa-player` built with `cargo build --release` at the commit that adds this page
-  (Vulkan, which it picked; quality tier set to `high` so it renders at full size).
+  `kulisa-player` built with `cargo build --release` at 7daa555 (Vulkan, which it picked;
+  quality tier set to `high` so it renders at full size).
+- **Games**: imported again with that build, so Kulisa shows each game's main menu as the
+  import makes it, plays its music and draws its layered sprites.
 - **Window**: 1280x720 for both (Kulisa's default for these games; Ren'Py's set with
   `config.physical_width`/`physical_height`, since Learn to Code RPG is 1920x1080).
 - **Sound off**: Ren'Py with `SDL_AUDIODRIVER=dummy` (audio decodes, no device); Kulisa with
@@ -217,16 +222,18 @@ Same machine, same games, one after the other, nothing else running:
   polls its window with `PrintWindow` every 10 ms. *Window* is when the window first exists;
   *ready* is when it first shows what it still shows 20 seconds later (the settled main
   menu). Memory is the process's private bytes and working set at that point; idle CPU is
-  the CPU time used over the next 10 seconds, as a share of one core. Six runs per game and
-  engine; the first is reported apart and the table gives the median of the other five.
+  the CPU time used over the next 10 seconds, as a share of one core. Six runs per game,
+  engine and GPU; the first is reported apart and the tables give the median of the other
+  five.
 - **Play**: a script added to each game (a `.luau` for Kulisa, an `.rpy` for Ren'Py) waits two
   seconds on the main menu, starts the game, skips at 50 ms a line with unseen text included,
   takes the first choice of every menu, and records the time between frames until the
   ending; outside, the same program samples memory and CPU time every 250 ms. Ren'Py only
   draws when something changes, so its script also shows a one-pixel displayable that asks
-  for a redraw every frame, as Kulisa then drew every frame (it now skips unchanged ones; a
-  rerun is below). Both run with vsync, so a frame takes at least 6.06 ms at 165 Hz; what
-  differs is how often frames run late. Five runs each.
+  for a redraw every frame; Kulisa skips frames that would look like the one on screen, but
+  draws every frame while text types or the skip runs. Both run with vsync, so a frame takes
+  at least 6.06 ms at 165 Hz; what differs is how often frames run late. Five runs each.
+  Ren'Py's line counter sees 57 lines where Kulisa's sees 55; both play the same script.
 
 The scripts were kept outside the repository with the games. To repeat this: import the
 games, add the bench scripts, then run the startup and play modes for each engine.
@@ -235,58 +242,63 @@ games, add the bench scripts, then run the startup and play modes for each engin
 
 Startup (median of five warm runs):
 
-| | Window | Ready | Private memory | Working set | Idle CPU |
-|---|---:|---:|---:|---:|---:|
-| The Question, Kulisa | 0.13 s | **0.46 s** | 263 MB | 308 MB | 19% |
-| The Question, Ren'Py | 2.96 s | **3.71 s** | 173 MB | 384 MB | 8% |
-| Tutorial, Kulisa | 0.09 s | **0.40 s** | 265 MB | 310 MB | 17% |
-| Tutorial, Ren'Py | 2.49 s | **3.33 s** | 169 MB | 380 MB | 8% |
-| Learn to Code RPG, Kulisa | 0.07 s | 0.28 s | 270 MB | 315 MB | 20% |
-| Learn to Code RPG, Ren'Py | 1.51 s | (see below) | 186 MB | 407 MB | 7 to 62% |
+| | GPU | Window | Ready | Private memory | Working set | Idle CPU |
+|---|---|---:|---:|---:|---:|---:|
+| The Question, Kulisa | Intel | 0.07 s | **0.28 s** | 260 MB | 306 MB | 9% |
+| The Question, Ren'Py | Intel | 1.20 s | **1.46 s** | 173 MB | 392 MB | 5% |
+| The Question, Kulisa | NVIDIA | 0.07 s | **0.74 s** | 427 MB | 178 MB | 7% |
+| The Question, Ren'Py | NVIDIA | 1.63 s | **1.99 s** | 480 MB | 237 MB | 6% |
+| Tutorial, Kulisa | Intel | 0.06 s | **0.26 s** | 262 MB | 308 MB | 6% |
+| Tutorial, Ren'Py | Intel | 1.43 s | **1.77 s** | 170 MB | 388 MB | 6% |
+| Tutorial, Kulisa | NVIDIA | 0.06 s | **0.75 s** | 429 MB | 180 MB | 6% |
+| Tutorial, Ren'Py | NVIDIA | 1.83 s | **2.17 s** | 465 MB | 244 MB | 6% |
+| Learn to Code RPG, Kulisa | Intel | 0.06 s | **0.25 s** | 267 MB | 312 MB | 6% |
+| Learn to Code RPG, Ren'Py | Intel | 1.62 s | **2.14 s** | 187 MB | 407 MB | 6% |
+| Learn to Code RPG, Kulisa | NVIDIA | 0.06 s | **0.82 s** | 436 MB | 185 MB | 5% |
+| Learn to Code RPG, Ren'Py | NVIDIA | 1.83 s | **2.57 s** | 499 MB | 261 MB | 6% |
 
-Kulisa's idle CPU here is from before it skipped unchanged frames; it is now 5 to 6% (below).
+Idle CPU varies from run to run: 4.2 to 9.2% for Kulisa and 4.4 to 7.3% for Ren'Py across
+all games and both GPUs.
 
-Playing The Question from the main menu to the good ending (55 lines, 2 choices; median of
-five runs):
+Playing The Question from the main menu to the good ending (2 choices; median of five runs):
 
-| | Wall time | CPU time | Peak private | Peak working set | Frame p50 | p95 | p99 | Worst |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Kulisa | 6.66 s | **1.95 s** | 330 MB | 375 MB | 6.04 ms | **6.97 ms** | 14.4 ms | **46 ms** |
-| Ren'Py | 7.81 s | **5.52 s** | 245 MB | 461 MB | 6.08 ms | **11.4 ms** | 16.6 ms | **94 ms** |
+| | GPU | Wall time | CPU time | Peak private | Peak working set | Frame p50 | p95 | p99 | Worst |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Kulisa | Intel | 6.71 s | **2.06 s** | 333 MB | 379 MB | 6.06 ms | **7.2 ms** | 16.3 ms | **48 ms** |
+| Ren'Py | Intel | 7.73 s | **5.95 s** | 247 MB | 463 MB | 6.13 ms | **12.1 ms** | 23.4 ms | **103 ms** |
+| Kulisa | NVIDIA | 7.20 s | **2.67 s** | 506 MB | 255 MB | 6.07 ms | **7.9 ms** | 16.1 ms | **47 ms** |
+| Ren'Py | NVIDIA | 7.91 s | **5.92 s** | 470 MB | 239 MB | 5.76 ms | **11.7 ms** | 15.0 ms | **37 ms** |
 
-Rerun on Kulisa after it began skipping unchanged frames (five runs): 1.73 s of CPU, frames
-at p50 6.04 ms, p95 6.93 ms, p99 15.1 ms, worst 38 ms (the median run), and 669 frames in
-4.09 s, so the frames it does draw keep pace with the display.
-
-First runs: the first launch of a freshly built Kulisa player took 4.3 s to its window (the
-program, its files and the driver's caches were all cold); afterwards its first run of each
-game was within the warm range. Ren'Py's first run of each copy compiles the scripts (the
-bench file in the SDK games, every script in Learn to Code RPG, whose repository has no
-`.rpyc` files): 4.4 s and 5.1 s to the window.
+First runs (the run left out of the medians): on Intel, close to the warm ones (Kulisa 0.29 to
+0.41 s ready, Ren'Py 1.47 to 2.04 s). On NVIDIA, Kulisa's first run of each game took 1.2 to 1.4 s,
+and Ren'Py's first runs of the Tutorial and Learn to Code RPG 4.7 and 5.5 s.
 
 ### What the numbers say, and don't
 
-- **Startup**: Kulisa shows its menu about 8 times sooner: under half a second against
-  three to four. Ren'Py starts Python and runs the game's init code before it opens a window.
-- **CPU while playing**: Kulisa used a third of Ren'Py's CPU time for the same skip-through,
-  and ran late frames less often (p95 7.0 ms against 11.4 ms, the worst frame half as long).
-  Ren'Py's numbers are with a redraw forced every frame, which is not how it normally runs.
-- **CPU while idle**: Kulisa used about twice Ren'Py's idle CPU (17 to 20% of a core against
-  7 to 9%), because it drew every frame at the display's rate (165 Hz here) even when
-  nothing moved. It now skips frames that would look like the one on screen (see the
-  decision log in `docs/DESIGN.md`). Measured the same way afterwards (3 to 8 runs per game),
-  the idle main menu takes **5%** (The Question, median of 8 runs from 3.4 to 7.7%), **5%**
-  (Tutorial, 4.1 to 5.6%) and **6%** (Learn to Code RPG, 3.8 to 6.6%): below Ren'Py's.
-  Ready times stayed at 0.22 to 0.58 s.
-- **Memory**: Kulisa has more private memory (263 to 330 MB against 170 to 245 MB). Most of it
-  is the Vulkan driver's, which reserves a fixed amount per device, and it barely changes
-  between a 2,500-line and a 19,000-line game. Its working set is smaller (308 against
-  384 MB at the menu, 375 against 461 MB while playing). On OpenGL (`WGPU_BACKEND=gl`) Kulisa
-  used 68 MB private, but four times the CPU, so the default stays.
-- **Not like for like**: when measured, the imported games showed the template's main menu,
-  not the game's (Learn to Code RPG's Ren'Py menu is animated, which is why its "ready" never
-  settles and its idle CPU varies). Kulisa played no music in The Question (Opus, which plays
-  now) and showed placeholders for Learn to Code RPG's layered sprites, so it loaded less. Ren'Py also runs each game's screens
-  and Python. Only The Question's play run is close to the same work; the other numbers are
-  startup and memory with these caveats.
-- **One machine**, an integrated GPU, Windows only.
+- **Startup**: Kulisa's window opens within a tenth of a second on both GPUs, and its menu
+  is ready 5 to 9 times sooner than Ren'Py's on Intel (a quarter of a second against 1.5 to
+  2.1) and about 3 times sooner on NVIDIA (0.7 to 0.8 s against 2.0 to 2.6). Ren'Py starts
+  Python and runs the game's init code before it opens a window. Both engines are ready later
+  on the RTX 4060 than on the integrated GPU; Kulisa's window opens as fast there, and the
+  extra half second comes before its first frame.
+- **CPU while playing**: Kulisa used about a third of Ren'Py's CPU time for the same
+  skip-through on Intel (2.1 against 6.0 s) and under half on NVIDIA (2.7 against 5.9 s). It
+  ran late frames less often on both (p95 7.2 against 12.1 ms on Intel, 7.9 against 11.7 ms on
+  NVIDIA). The worst frames differ by GPU: on Intel Kulisa's was half as long (48 against
+  103 ms); on NVIDIA Ren'Py's rarest late frames were shorter (p99 15.0 against 16.1 ms, worst
+  37 against 47 ms). Ren'Py's numbers are with a redraw forced every frame, which is not how
+  it normally runs.
+- **CPU while idle**: about the same for both, 5 to 9% of a core on the main menu.
+- **Memory**: on Intel, Kulisa has more private memory (260 to 333 MB against 170 to 247 MB)
+  and a smaller working set (306 to 379 MB against 388 to 463 MB). Most of Kulisa's private
+  memory is the Vulkan driver's, which reserves a fixed amount per device, and it barely
+  changes between a 2,500-line and a 19,000-line game. On NVIDIA both engines' private memory
+  roughly doubles from the driver, and Kulisa's is the lower of the two at the menu (427 to
+  436 MB against 465 to 499 MB), with a smaller working set too (178 to 185 MB against 237 to
+  261 MB). While playing on NVIDIA, Kulisa's private peak is higher (506 against 470 MB).
+- **Not like for like**: Ren'Py also runs each game's screens and Python, which the import
+  leaves out, so in the Tutorial and Learn to Code RPG Kulisa does less work at startup.
+  The Question and Tutorial use Ren'Py's stock main menu, which the import replaces with the
+  template's; Learn to Code RPG shows its own, converted. Only The Question's play run is
+  close to the same work; the other numbers are startup and memory with these caveats.
+- **One machine**, Windows only.
