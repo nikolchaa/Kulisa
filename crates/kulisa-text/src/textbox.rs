@@ -74,7 +74,9 @@ impl TextBox {
         let frame = (time * 24.0) as u32; // shake updates at 24 Hz, like hand-drawn jitter
         for g in &self.layout.glyphs {
             let start = self.reveal_at(g.reveal_units, g.reveal_pause);
-            let alpha = if self.typewriter.fade <= 0.0 {
+            // Without a typewriter (cps 0) the text is complete at once, so it shows at once:
+            // a fade would keep redrawing a line that skipping replaces every few frames.
+            let alpha = if self.typewriter.fade <= 0.0 || self.typewriter.cps <= 0.0 {
                 if self.elapsed >= start { 1.0 } else { 0.0 }
             } else {
                 ((self.elapsed - start) / self.typewriter.fade).clamp(0.0, 1.0)
@@ -141,6 +143,11 @@ mod tests {
         let b = textbox("abc", Typewriter { cps: 0.0, fade: 0.0 });
         assert_eq!(visible(&b), 3);
         assert!(b.is_complete());
+        // Instant text ignores the fade: it is complete, so it is fully shown.
+        let b = textbox("a", Typewriter { cps: 0.0, fade: 0.2 });
+        let mut q = Vec::new();
+        b.quads(0.0, &mut q);
+        assert_eq!(q[0].color.a, 1.0);
         let mut b = textbox("a", Typewriter { cps: 10.0, fade: 0.2 });
         b.advance(0.1);
         let mut q = Vec::new();
