@@ -96,6 +96,8 @@ pub(crate) struct State {
     pub tweens: Vec<(u64, Tween)>,
     pub next_id: u64,
     pub audio: Option<Audio>,
+    /// The audio device opening on its thread (desktops).
+    pub(crate) audio_opening: Option<std::sync::mpsc::Receiver<Result<Audio, String>>>,
     pub sounds: HashMap<String, Sound>,
     /// Looping track per channel, as requested (played once audio is available).
     pub tracks: BTreeMap<String, String>,
@@ -720,6 +722,7 @@ impl Game {
             tweens: Vec::new(),
             next_id: 0,
             audio: None,
+            audio_opening: None,
             sounds: HashMap::new(),
             tracks: BTreeMap::new(),
             volumes: BTreeMap::new(),
@@ -856,6 +859,7 @@ impl Game {
 
     /// Advances time, tweens, script tasks, the story's timed pauses and text animation.
     pub fn frame(&mut self, dt: f32) {
+        self.poll_audio();
         quality::update(&self.state, dt);
         let dt = dt.clamp(0.0, 0.25);
         {
@@ -1045,11 +1049,50 @@ impl Game {
 
     /// Opens the audio device and starts what the game already asked for. Browsers allow
     /// this only after a user gesture, so the runtime calls it on the first input there.
+    /// On desktops the device opens on a thread of its own (it can take half a second), and
+    /// [`Game::frame`] takes it once it is open; what plays before then starts with it.
     pub fn start_audio(&mut self) {
-        if self.state.borrow().audio.is_some() {
+        let mut st = self.state.borrow_mut();
+        if st.audio.is_some() || st.audio_opening.is_some() {
             return;
         }
-        let mut audio = match Audio::new() {
+        if cfg!(any(target_arch = "wasm32", target_os = "android", target_os = "ios")) {
+            drop(st);
+            return self.audio_opened(Audio::new());
+        }
+        #[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
+        {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let spawned = std::thread::Builder::new().name("kulisa-audio-open".into()).spawn(move || {
+                let _ = tx.send(Audio::new());
+            });
+            match spawned {
+                Ok(_) => st.audio_opening = Some(rx),
+                Err(e) => log::warn!("audio unavailable: {e}"),
+            }
+        }
+    }
+
+    /// Takes the audio device once its thread opened it.
+    fn poll_audio(&mut self) {
+        let opened = match &self.state.borrow().audio_opening {
+            Some(rx) => match rx.try_recv() {
+                Ok(result) => Some(result),
+                Err(std::sync::mpsc::TryRecvError::Empty) => return,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    Some(Err("the audio thread stopped".into()))
+                }
+            },
+            None => return,
+        };
+        self.state.borrow_mut().audio_opening = None;
+        if let Some(result) = opened {
+            self.audio_opened(result);
+        }
+    }
+
+    fn audio_opened(&mut self, audio: Result<Audio, String>) {
+        let mut audio = match audio {
             Ok(a) => a,
             Err(e) => return log::warn!("audio unavailable: {e}"),
         };
