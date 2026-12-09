@@ -23,7 +23,8 @@ what it does with each part of a Ren'Py game, and how to finish the job.
    ```
 
 2. Read `IMPORT.md` in the new folder. It says whether the story compiles and lists every
-   line the import changed, approximated or left out, file by file.
+   line the import changed, approximated or left out, file by file. The same note repeated in
+   one file is written once, with how many times it happened.
 
 3. Search the story for `# Ren'Py:`. Each one is a line that still needs porting, kept as a
    comment where it was.
@@ -48,11 +49,11 @@ line.
 |---|---|
 | `label`, `jump`, `call`, `return`, `pass` | the same. Labels inside labels, and `menu name:`, become labels of their own. Local labels (`label .scene`, `jump chapter.scene`) become `chapter_scene`. A label that runs off its end gets a `jump` to the next one, as Ren'Py runs on into it; one inside an `if` or a choice is flattened, and jumps to it are left out (noted). |
 | say lines, `extend`, `"Name" "text"` | the same; string speakers get a generated character, `extend` a new line |
-| `define e = Character("Eileen", color="#c8ffc8")` | `define e = Character("Eileen", { color = "#c8ffc8" })`; `kind=` gives the name; names like `"[player_name]"` fill in as they show |
+| `define e = Character("Eileen", color="#c8ffc8")` | `define e = Character("Eileen", { color = "#c8ffc8" })`; `kind=` gives the name (`kind=nvl` alone, a nameless character); names like `"[player_name]"` fill in as they show |
 | `menu:` with captions and `if` guards | the same |
 | `if`/`elif`/`else` | the same, with Python expressions in Luau |
 | `scene`, `show`, `hide`, `with` | the same; `at left`/`right`/`center` map to the template's positions, other positions are dropped |
-| transitions | `fade`, `dissolve` and the wipes stay; moves, slides, zooms and the game's own `Dissolve`/`ImageDissolve` become `dissolve`; `Fade` becomes `fade`; shakes are dropped |
+| transitions | `fade`, `dissolve` and the wipes stay; moves, slides, zooms and the game's own `Dissolve`/`ImageDissolve` become `dissolve`; `Fade` becomes `fade`; a per-layer dict (`{ 'master': dissolve }`) becomes its transition, played on the whole screen; shakes are dropped |
 | `play`, `queue`, `stop`, `voice` | `play`/`stop`; audio names (`define audio.x`, files in `audio/`) resolve to files |
 | `pause`, `renpy.pause` | `pause` |
 | `$ x = 1`, `$ x += 1`, `python:` blocks | `$` lines and `lua:` blocks; a block of plain lines converts line by line |

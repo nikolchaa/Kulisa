@@ -89,7 +89,8 @@ that underlining on hover was dropped.
 
 ## How they play now
 
-All three import, compile and start in the real window on Windows (the benchmarks below).
+All seven import and compile; the first three also start in the real window on Windows (the
+benchmarks below), and renpy-template was compared with Ren'Py in a screenshot pair.
 Played headless (every line advanced, choices picked by a seeded random number), and The
 Question also played through in the window:
 
@@ -126,40 +127,53 @@ Question also played through in the window:
 
 ## What still doesn't convert, and how often
 
-Counts are from the `IMPORT.md` reports of the three games (statements, not lines), after
-the second round and `persistent` (item 3 below); where a count changed, the first round's
-is in brackets.
+Counts are from the `IMPORT.md` reports of all seven games, imported again on 9 December 2026
+with the importer as it is now (statements, not lines; a note that stands for several uses
+counts each). Q is The Question, Tut the Tutorial, LtC Learn to Code RPG, KS Katawa Shoujo:
+Re-Engineered, RT renpy-template, ERG EasyRenPyGui, RR renpy-rhythm.
 
-| Gap | The Question | Tutorial | Learn to Code RPG |
-|---|---:|---:|---:|
-| Screens defined | 23 | 40 | 51 |
-| `call` / `show` / `hide screen` | 0 | 103 | 43 |
-| ATL: `transform` blocks | 2 | 14 | 6 |
-| ATL: animated `image`s | 0 | 10 | 9 |
-| ATL: blocks after `show x:` | 0 | 73 | 0 |
-| `while` loops | 0 | 0 | 13 |
-| `layeredimage` left out | 0 | 0 | 0 (16) |
-| of the converted, with a Python `attribute_function` | 0 | 0 | 16 |
-| Python blocks (`init python`, `python:`) left out whole | 3 | 12 (15) | 24 (37) |
-| `$` lines not converted (flat `python:` blocks now count here) | 0 | 15 (14) | 240 (228) |
-| of which: methods (`todo_list.add_todo(...)`) | 0 | 1 | 141 (143) |
-| of which: the game's Python functions | 0 | 6 | 39 (38) |
-| of which: Ren'Py's API (`renpy.*`, `_return`) | 0 | 7 | 42 (38) |
-| of which: indexing | 0 | 0 | 12 (6) |
-| Conditions skipped (Ren'Py API, indexing, methods) | 0 | 1 (3) | 12 (28) |
-| of which: `persistent.*` (Ren'Py's saved-across-games data) | 0 | 0 | 0 (16) |
-| `renpy.input` | 0 | 0 | 0 (4) |
-| Opus audio files that do not play | 0 (1) | 0 (1) | 0 |
-| Positions other than left/center/right | 0 | 29 | 0 |
-| Transitions approximated | 0 | 74 | 145 |
-| Text tags dropped (`{a}`, `{u}`, custom tags) | 0 | 58 | 44 |
+| Gap | Q | Tut | LtC | KS | RT | ERG | RR |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Screens left out | 23 | 40 | 49 | 24 | 23 | 25 | 26 |
+| `call` / `show` / `hide screen` | 0 | 103 | 43 | 80 | 1 | 0 | 1 |
+| ATL: `transform` blocks | 2 | 14 | 6 | 32 | 5 | 3 | 2 |
+| ATL: animated `image`s | 0 | 10 | 9 | 68 | 1 | 0 | 0 |
+| ATL: blocks after `show x:` | 0 | 73 | 0 | 1,287 | 2 | 0 | 0 |
+| `while` loops | 0 | 0 | 13 | 1 | 0 | 0 | 1 |
+| `layeredimage` left out | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| of the converted, with a Python `attribute_function` | 0 | 0 | 16 | 0 | 1 | 0 | 0 |
+| Python blocks (`init python`, `python:`) left out whole | 3 | 12 | 24 | 18 | 8 | 8 | 7 |
+| `$` lines not converted (flat `python:` blocks count here) | 0 | 15 | 240 | 780 | 0 | 2 | 6 |
+| of which: methods (`todo_list.add_todo(...)`) | 0 | 1 | 144 | 0 | 0 | 0 | 0 |
+| of which: the game's Python functions | 0 | 6 | 39 | 36 | 0 | 0 | 2 |
+| of which: Ren'Py's API (`renpy.*`, `_return`) | 0 | 7 | 42 | 744 | 0 | 2 | 4 |
+| of which: indexing | 0 | 0 | 12 | 0 | 0 | 0 | 0 |
+| Conditions skipped (Ren'Py API, indexing, methods) | 0 | 1 | 10 | 296 | 0 | 0 | 0 |
+| of which: `persistent.*` (Ren'Py's saved-across-games data) | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `renpy.input` | 0 | 0 | 0 | 0 | 0 | 1 | 0 |
+| Labels inside `if` or choice blocks (flattened) | 0 | 0 | 0 | 61 | 0 | 0 | 0 |
+| of which: jumped to, so the jump is left out | 0 | 0 | 0 | 3 | 0 | 0 | 0 |
+| Opus audio files that do not play | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Positions other than left/center/right | 0 | 29 | 0 | 914 | 1 | 0 | 0 |
+| Transitions approximated | 0 | 74 | 145 | 9,294 | 0 | 0 | 0 |
+| Text tags dropped (`{a}`, `{vspace}`, custom tags) | 0 | 22 | 20 | 343 | 1 | 0 | 0 |
+| Notes in `IMPORT.md` | 37 | 540 | 520 | 4,075 | 58 | 64 | 48 |
+
+Since the first count, `layeredimage`, `persistent`, `renpy.input` and Opus went to zero
+(the fixes above); Learn to Code RPG lost two screens to the converted main menu. The one
+`renpy.input` left is ERG's `renpy.input(...).strip().lower()`, a method chain. Katawa
+Shoujo's numbers are mostly a few things used thousands of times: 8,509 of its transitions
+are one per-layer dissolve (`{ 'master': dissolve }`, played as a whole-screen dissolve),
+721 of its `$` lines are `renpy.music.set_volume`, its extra positions are its own
+(`tworight`, `twoleft`, `bgright`, `bgleft`: 831 uses), and 307 of its text tags are
+`{vspace}`.
 
 What a port needs most, judging by these games:
 
 1. **Screens** are in every game, and the generated ones (`screens.rpy`) are what the template
    already replaces. The rest are game-specific interfaces. Of those, only a game's own main
    menu is converted (above).
-2. **Python methods on the game's own objects** dominate Learn to Code RPG (141 of 240 lines).
+2. **Python methods on the game's own objects** dominate Learn to Code RPG (144 of 240 lines).
    They need the classes ported to Luau first; converting the calls alone would not help.
 3. **`persistent`** (done): 16 conditions in Learn to Code RPG read Ren'Py's data kept across
    playthroughs (achievements, reminders). Stories now have `persistent` too, and all 16
@@ -170,7 +184,12 @@ What a port needs most, judging by these games:
 4. **Expressions picked in Python** (`attribute_function`): when the function is called with a
    `define`d list of strings whose first words are the image's `null` attributes, the list
    becomes `config.looks`; other functions are left for a person to port as `config.looks`.
-5. **ATL** is everywhere in the Tutorial, which demonstrates it, and rare in the games.
+5. **ATL** is everywhere in the Tutorial, which demonstrates it, rare in the smaller games, and
+   constant in Katawa Shoujo: 1,287 `show x:` blocks, nearly all of them placing a sprite
+   (`center`, `xpos`, its own `tworight`) or easing it there.
+6. **A handful of Ren'Py calls used everywhere**: Katawa Shoujo's 744 Ren'Py-API `$` lines are
+   721 `renpy.music.set_volume` and a few others. Converting that one call (to the template's
+   music volume) would clear almost all of them.
 
 Smaller differences found on the way:
 
