@@ -231,6 +231,27 @@ fn transition(src: &str, defs: &BTreeMap<String, (String, String)>) -> (Option<S
     }
 }
 
+/// The transition of a layer dict (`{ 'master': dissolve }`, Ren'Py's per-layer `with`): the
+/// first layer's, if it is one the import knows.
+fn layer_transition(value: &str) -> Option<String> {
+    let toks = expr::tokenize(value.split('#').next().unwrap_or(value)).ok()?;
+    let [expr::Tok::Open('{'), expr::Tok::Str(_), expr::Tok::Colon, expr::Tok::Ident(t), ..] =
+        toks.as_slice()
+    else {
+        return None;
+    };
+    match transition(t, &BTreeMap::new()) {
+        (Some(to), _)
+            if to != *t
+                || ["fade", "dissolve", "wipeleft", "wiperight", "wipeup", "wipedown"]
+                    .contains(&t.as_str()) =>
+        {
+            Some(to)
+        }
+        _ => None,
+    }
+}
+
 /// Ren'Py's transition classes, for transitions games define (`define flash = Fade(...)`).
 const TRANSITION_CLASSES: &[&str] = &[
     "Fade",
@@ -244,6 +265,22 @@ const TRANSITION_CLASSES: &[&str] = &[
     "CropMove",
     "PushMove",
     "Swing",
+];
+
+/// Statements that end a label without a block (Ren'Py runs on through the rest).
+const TOP_LEVEL: &[&str] = &[
+    "label",
+    "define",
+    "default",
+    "image",
+    "init",
+    "python",
+    "screen",
+    "transform",
+    "style",
+    "layeredimage",
+    "translate",
+    "testcase",
 ];
 
 /// Ren'Py statement keywords: a line starting with one is never a say line.
@@ -290,7 +327,7 @@ fn custom_note(kw: &str) -> String {
 
 /// `["a b", 'c d']`: the strings of a list that holds nothing else.
 fn string_list(value: &str) -> Option<Vec<String>> {
-    let toks = expr::tokenize(value).ok()?;
+    let toks = expr::tokenize(value.split('#').next().unwrap_or(value)).ok()?;
     let [expr::Tok::Open('['), inner @ .., expr::Tok::Close(']')] = toks.as_slice() else { return None };
     let mut out = Vec::new();
     for t in inner {
@@ -359,6 +396,8 @@ pub struct Converter {
     /// The indentation of the current label's statements: labels and named menus found there
     /// become labels of their own.
     label_body: Option<usize>,
+    /// The last global label: Ren'Py's local labels (`label .x`) belong to it.
+    global_label: Option<String>,
     file: String,
     out: Vec<String>,
     hoisted: Vec<String>,
@@ -390,7 +429,16 @@ impl Converter {
     }
 
     fn push(&mut self, indent: usize, text: impl AsRef<str>) {
-        self.out.push(format!("{}{}", " ".repeat(indent), text.as_ref()));
+        let pad = " ".repeat(indent);
+        let text = text.as_ref();
+        // A comment of a statement that spanned lines (a `"""` string): every line stays one.
+        if text.starts_with('#') && text.contains('\n') {
+            for (k, l) in text.lines().enumerate() {
+                self.out.push(if k == 0 { format!("{pad}{l}") } else { format!("{pad}#    {l}") });
+            }
+            return;
+        }
+        self.out.push(format!("{pad}{text}"));
     }
 
     /// Leaves an unconverted line in the story as a comment.
@@ -419,6 +467,13 @@ impl Converter {
                     }
                 }
             }
+            // `default persistent.fx = { 'master': dissolve }`: a layer transition players can
+            // change; its default stands.
+            if let Some((name, value)) = t.strip_prefix("default ").and_then(|r| r.split_once('='))
+                && let Some(to) = layer_transition(value.trim())
+            {
+                self.game_transitions.insert(name.trim().to_string(), (to, value.trim().to_string()));
+            }
             if let Some(rest) = t.strip_prefix("define ") {
                 let rest = rest.trim_start_matches(|c: char| c == '-' || c.is_ascii_digit()).trim();
                 let Some((name, value)) = rest.split_once('=') else { continue };
@@ -444,6 +499,12 @@ impl Converter {
                         let class = value.split('(').next().unwrap_or("").to_string();
                         let to = if class == "Fade" { "fade" } else { "dissolve" };
                         self.game_transitions.insert(n.to_string(), (to.to_string(), class));
+                    }
+                    // `{ 'master': dissolve }`: a transition for one layer (Kulisa has one).
+                    n if is_ident(n.strip_prefix("persistent.").unwrap_or(n))
+                        && let Some(to) = layer_transition(value) =>
+                    {
+                        self.game_transitions.insert(n.to_string(), (to, value.to_string()));
                     }
                     n if n.starts_with("audio.") => {
                         if let Some(file) = string() {
@@ -503,6 +564,7 @@ impl Converter {
         self.hoisted.clear();
         let lines = logical_lines(src);
         self.label_body = None;
+        self.global_label = None;
         self.root(&lines, 0, lines.len(), 0);
         self.flush_tallies();
         let mut out = std::mem::take(&mut self.hoisted);
@@ -581,12 +643,21 @@ impl Converter {
         let mut open: Option<usize> = None;
         let mut i = start;
         while i < end {
-            let next = block_end(lines, i, end);
+            let mut next = block_end(lines, i, end);
             let label = match first_word(&lines[i].text) {
-                ("label", rest) => Some(rest.split(['(', ':', ' ']).next().unwrap_or("").trim().to_string()),
+                ("label", rest) => self.label_name(rest.split(['(', ':', ' ']).next().unwrap_or("")),
                 _ => None,
+            };
+            // A label without a block: Ren'Py runs on through the statements after it, up to
+            // the next label or definition.
+            if label.is_some() && next == i + 1 {
+                let at = lines[i].indent;
+                while next < end
+                    && !(lines[next].indent <= at && TOP_LEVEL.contains(&first_word(&lines[next].text).0))
+                {
+                    next = block_end(lines, next, end);
+                }
             }
-            .filter(|name| is_ident(name));
             if let (Some(name), Some(at)) = (&label, open.take()) {
                 self.out.insert(at, format!("{}jump {name}", " ".repeat(indent + 4)));
             }
@@ -624,13 +695,16 @@ impl Converter {
         let (kw, rest) = first_word(t);
         match kw {
             "label" => {
-                let name = rest.split(['(', ':', ' ']).next().unwrap_or("").trim();
-                if rest.contains('(') {
-                    self.note(line.no, format!("label `{name}`: parameters were dropped"));
-                }
-                if !is_ident(name) {
+                let raw = rest.split(['(', ':', ' ']).next().unwrap_or("").trim();
+                let Some(name) = self.label_name(raw) else {
                     self.comment_out(indent, line, "unusual label");
                     return;
+                };
+                if !raw.starts_with('.') {
+                    self.global_label = Some(name.clone());
+                }
+                if rest.contains('(') {
+                    self.note(line.no, format!("label `{name}`: parameters were dropped"));
                 }
                 if !self.out.is_empty() && self.out.last().is_some_and(|l| !l.is_empty()) {
                     self.out.push(String::new());
@@ -745,7 +819,18 @@ impl Converter {
                 if value.starts_with("Character(")
                     && value["Character(".len()..].trim_start().starts_with("kind") =>
             {
-                format!("Character({kind}.name, {}", &value["Character(".len()..])
+                let args = &value["Character(".len()..];
+                if kind == "nvl" || kind == "adv" {
+                    // Ren'Py's own nameless characters (NVL mode shows as the text box here).
+                    let rest = args.split_once(',').map_or(")", |(_, r)| r).trim_start();
+                    if rest.starts_with(')') {
+                        "Character(None)".to_string()
+                    } else {
+                        format!("Character(None, {rest}")
+                    }
+                } else {
+                    format!("Character({kind}.name, {args}")
+                }
             }
             _ => value.to_string(),
         };
@@ -1009,7 +1094,7 @@ impl Converter {
                 "with" => {
                     let (tr, note) = transition(rest, &self.game_transitions);
                     if let Some(n) = note {
-                        self.note(line.no, n);
+                        self.tally(line.no, n);
                     }
                     if let Some(tr) = tr {
                         self.push(indent, format!("with {tr}"));
@@ -1063,10 +1148,26 @@ impl Converter {
     /// becomes a label of its own: the story falls into it as Ren'Py's does, and the statements
     /// after it follow it, which is what they do in Ren'Py. Returns false where that cannot be
     /// done (deeper in a block, or an unusual name).
+    /// A Ren'Py label name as a Kulisa one: a local `.x` (of the last global label `g`) and
+    /// `g.x` both become `g_x`.
+    fn label_name(&self, name: &str) -> Option<String> {
+        let name = name.trim();
+        let full = match name.strip_prefix('.') {
+            Some(local) => format!("{}_{local}", self.global_label.as_deref()?),
+            None => name.replacen('.', "_", 1),
+        };
+        is_ident(&full).then_some(full)
+    }
+
     fn split_label(&mut self, name: &str, args: bool, line: &Line, indent: usize) -> bool {
-        if self.label_body != Some(indent) || !is_ident(name) {
+        if self.label_body != Some(indent) {
             return false;
         }
+        let Some(full) = self.label_name(name) else { return false };
+        if !name.starts_with('.') {
+            self.global_label = Some(full.clone());
+        }
+        let name = full.as_str();
         if args {
             self.note(line.no, format!("label `{name}`: parameters were dropped"));
         }
@@ -1088,10 +1189,10 @@ impl Converter {
         if target.contains('(') {
             self.note(line.no, format!("the arguments of `{kw} {name}` were dropped"));
         }
-        if !is_ident(name) {
+        let Some(name) = self.label_name(name) else {
             self.comment_out(indent, line, "not converted");
             return false;
-        }
+        };
         self.push(indent, format!("{kw} {name}"));
         true
     }
@@ -1196,17 +1297,17 @@ impl Converter {
                     let first = value.split(',').next().unwrap_or("").trim();
                     match position(first) {
                         Some(p) => at = Some(p),
-                        None => self.note(line.no, format!("position `{value}` was dropped")),
+                        None => self.tally(line.no, format!("position `{value}` was dropped")),
                     }
                 }
                 "with" => {
                     let (t, note) = transition(&value, &self.game_transitions);
                     if let Some(n) = note {
-                        self.note(line.no, n);
+                        self.tally(line.no, n);
                     }
                     with = t;
                 }
-                other => self.note(line.no, format!("`{other} {value}` was dropped")),
+                other => self.tally(line.no, format!("`{other} {value}` was dropped")),
             }
             tail = rest_words[stop..].to_vec();
         }
@@ -1265,7 +1366,7 @@ impl Converter {
             self.audio.insert(f.clone());
             return Some(f);
         }
-        self.note(line, format!("audio file `{name}` was not found in the game"));
+        self.tally(line, format!("audio file `{name}` was not found in the game"));
         None
     }
 
@@ -1653,6 +1754,44 @@ fn names_dereferenced(value: &str) -> Vec<String> {
         }
     }
     out
+}
+
+/// Comments out `jump`s and `call`s to labels no story file has: a label Ren'Py has inside an
+/// `if` or a choice (Kulisa's labels are top level, so the import flattens it), or one the game
+/// never defines.
+fn drop_dead_jumps(stories: &mut [(String, String)], notes: &mut Vec<Note>) {
+    let labels: BTreeSet<String> = stories
+        .iter()
+        .flat_map(|(_, s)| s.lines())
+        .filter_map(|l| l.strip_prefix("label ")?.strip_suffix(':').map(str::to_string))
+        .collect();
+    for (path, src) in stories.iter_mut() {
+        let mut out = Vec::new();
+        for (n, l) in src.lines().enumerate() {
+            let t = l.trim_start();
+            let indent = &l[..l.len() - t.len()];
+            let target = t.strip_prefix("jump ").or_else(|| t.strip_prefix("call ")).map(str::trim);
+            match target {
+                Some(name) if !labels.contains(name) => {
+                    notes.push(Note {
+                        file: path.clone(),
+                        line: n + 1,
+                        message: format!(
+                            "`{t}`: no label `{name}` (Ren'Py's may sit inside an `if` or a choice, which Kulisa's labels cannot), so the line is left out"
+                        ),
+                    });
+                    out.push(format!("{indent}# Ren'Py: {t}"));
+                    out.push(format!("{indent}pass"));
+                }
+                _ => out.push(l.to_string()),
+            }
+        }
+        *src = out.join(
+            "
+",
+        ) + "
+";
+    }
 }
 
 /// Comments out `define`/`default` lines that read from names the import left out (a
@@ -2089,6 +2228,7 @@ pub fn import(project: &Path) -> Result<Import, String> {
         out.stories.push(("story/renpy.kulisa".into(), IN_HELPER_FILE.into()));
     }
     drop_unresolved(&mut out.stories, &mut conv.notes);
+    drop_dead_jumps(&mut out.stories, &mut conv.notes);
 
     // Images: every file under images/ is named after its file name (folders ignored,
     // lowercase), as Ren'Py does; `image` statements name the others.

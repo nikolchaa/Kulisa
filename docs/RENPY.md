@@ -15,6 +15,10 @@ No game content is in this repository; the games were downloaded to a scratch fo
 | The Question | Ren'Py 8.6.2 SDK (`the_question/`) | MIT (Ren'Py's license; its art is "under the same terms") | 5 scripts, 2,500 lines (mostly the generated `gui.rpy`/`screens.rpy`), 11 MB |
 | The Ren'Py Tutorial | Ren'Py 8.6.2 SDK (`tutorial/`) | MIT, as above | 24 scripts, 9,400 lines, a showcase of nearly every Ren'Py feature |
 | Learn to Code RPG | [freeCodeCamp/LearnToCodeRPG](https://github.com/freeCodeCamp/LearnToCodeRPG) | BSD-3-Clause (repository) | 34 scripts, 19,400 lines, 1,000+ quiz questions, layered sprites, minigames, 280 MB |
+| Katawa Shoujo: Re-Engineered | [fleetingheart/ksre](https://github.com/fleetingheart/ksre) | MPL-2.0 (code), CC BY-NC-ND 3.0 (assets) | 39 scripts, 126,000 lines, a full commercial-length VN, 2.6 GB |
+| renpy-template | [RuolinZheng08/renpy-template](https://github.com/RuolinZheng08/renpy-template) | none stated (tried locally only) | 12 scripts, 3,100 lines, a GUI template with icon buttons, blinking sprites and parallax |
+| EasyRenPyGui | [shawna-p/EasyRenPyGui](https://github.com/shawna-p/EasyRenPyGui) | none stated (tried locally only) | 19 scripts, 2,000 lines, a simplified custom GUI |
+| renpy-rhythm | [RuolinZheng08/renpy-rhythm](https://github.com/RuolinZheng08/renpy-rhythm) | MIT | 5 scripts, 2,900 lines, a rhythm minigame (mostly Python) |
 
 Line counts leave out translations (`tl/`).
 
@@ -67,6 +71,12 @@ counts before and after):
 | The text box, names, choices, quick menu and click-to-continue mark kept the template's look | Learn to Code RPG | the styles Ren'Py's screens use (`window`, `namebox`, `say_label`, `say_dialogue`, `choice_*`, `quick_button*`, `gui.*` defines included), `screen quick_menu` (buttons with known actions; icons of a font-icon text tag such as `{icon=name}`) and `screen ctc` become `game/theme.luau`, with their images and fonts; **template**: the theme, and window auto hides the box at menus without a caption |
 | Eyes made in Python (`renpy.image(x + "_eyes_blink", DynamicBlink(...))` in a loop) were missing | Learn to Code RPG | a `..._blink` look without an image shows the `..._open` one (also for `auto` groups, which take the looks the `attribute_function` list names) |
 | `Composite` / `LiveComposite` rooms were left out (the background went missing) | Learn to Code RPG | the part at (0, 0) stands in for the image; the other parts (decorations the game's state picks) are noted |
+| Local labels (`label .scene`, `jump .scene`, `jump chapter.scene`) were flattened and their jumps lost | Katawa Shoujo (224 labels) | they become labels of their own, `chapter_scene`; a label with no block takes in the top-level statements after it, as Ren'Py runs them |
+| Jumps to labels Ren'Py keeps inside an `if` or a choice did not compile | Katawa Shoujo (3) | the jump is left out with a note (Kulisa's labels are top level) |
+| `Character(kind=nvl, ...)` (a narrator for NVL mode) was left out, so its lines did not compile | Katawa Shoujo | becomes a nameless character; NVL mode shows as the text box |
+| A `"""` string spanning lines leaked into the story when its statement was left as a comment | Katawa Shoujo | every line of the comment keeps its `#` |
+| Per-layer transitions (`default persistent.charachange = { 'master': dissolve }`, 8,500 uses) were dropped | Katawa Shoujo | the layer's transition is used |
+| One note per use of the same dropped transition, position or missing sound (15,000 notes) | Katawa Shoujo | repeats are counted per file in one note (4,075 notes) |
 
 A third change brought over the screen players see first. `screen main_menu()` and the
 screens it uses become `ui/main_menu.luau` (boxes, frames, images, text and buttons, with
@@ -91,9 +101,9 @@ Question also played through in the window:
   characters stand as their layered sprites (base, eyes, brows, mouth). Their expressions
   (`show annika serious`) are picked by a Python `attribute_function` from lists of plain
   strings (`"serious eyes_blink brows_neutral mouth_frown"`); the import turns those lists and
-  the `null` default into `config.looks` lines, so faces show as in Ren'Py. One look has no
-  image: `eyes_blink` is a blinking displayable the game registers in a Python loop, so the
-  eyes stay empty until `images/<tag>/<layer>/eyes_blink.png` exists (IMPORT.md names it).
+  the `null` default into `config.looks` lines, so faces show as in Ren'Py. `eyes_blink` is a
+  blinking displayable the game registers in a Python loop; the import shows the open eyes
+  for it (no blink).
   The quizzes, phone, to-do list and rhythm minigame are screens and Python, so those scenes
   play only their dialogue.
 - **The Tutorial** shows its introduction and closing lines from `start`; its menu of lessons
@@ -101,6 +111,18 @@ Question also played through in the window:
   instead, all 26 lessons play their dialogue without script errors, and the input lesson asks
   for a name. What the lessons demonstrate (screens, ATL, NVL, the director) is what doesn't
   convert.
+- **Katawa Shoujo: Re-Engineered** compiles (36 story files, 32,000 lines of dialogue) and
+  plays its dialogue with names, but without pictures or music: it registers every background
+  and sprite in Python (`renpy.image` in a loop over `bgs/` and `sprites/`) and names its music
+  with its own `ks_music()` helper, neither of which the import runs. Moving the files to
+  `images/` under Ren'Py's names (`bgs/op_snowywoods.jpg` as `images/bg op_snowywoods.jpg`)
+  brings them back. It replaces Ren'Py's standard screens with its own, so it keeps the
+  template's look. Three jumps to labels it keeps inside the route `if` are left out (noted).
+- **renpy-template** matches Ren'Py in a screenshot pair: text box, name, dialogue font, icon
+  quick menu and click-to-continue mark come from its `gui.rpy` and screens. Only its parallax
+  background (ATL) stays still.
+- **EasyRenPyGui** and **renpy-rhythm** compile and play their few lines; they are mostly
+  screens and Python (a custom GUI, a rhythm game), which the report lists.
 
 ## What still doesn't convert, and how often
 

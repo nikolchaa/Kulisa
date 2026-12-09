@@ -760,3 +760,49 @@ label start:
     );
     assert!(notes.iter().any(|n| n.contains("image `bg odd` is not a plain file")), "{notes:#?}");
 }
+
+#[test]
+fn layer_dicts_local_labels_and_run_on_labels() {
+    let src = r##"define narrator_nvl = Character(kind=nvl, what_color="#666666")
+default persistent.fx = { 'master' : dissolve } # can be turned off
+define creditss = """Line one
+Line two"""
+
+label chapter:
+    label .start:
+        "One."
+        with persistent.fx
+        if flag:
+            label .inner:
+                "Inside."
+        jump .start
+    jump chapter.start
+
+label run_on:
+
+label .scene:
+narrator_nvl "Top level, after an empty label."
+jump .inner
+"##;
+    let mut c = Converter::new(Default::default());
+    c.prescan(src);
+    let out = c.convert("script.rpy", src);
+    for want in [
+        "define narrator_nvl = Character(\"\", { what_color = \"#666666\" })",
+        "label chapter_start:",
+        "    with dissolve",
+        "    jump chapter_start",
+        "label run_on:",
+        "label run_on_scene:",
+        "    narrator_nvl \"Top level, after an empty label.\"",
+    ] {
+        assert!(out.contains(want), "`{want}` not in:\n{out}");
+    }
+    assert!(!out.contains("\nLine two"), "{out}");
+    let mut stories = vec![("story/script.kulisa".to_string(), out)];
+    let mut notes = Vec::new();
+    super::drop_dead_jumps(&mut stories, &mut notes);
+    // `.inner` sits inside an `if`, so it was flattened and the jump to it is left out.
+    assert!(stories[0].1.contains("# Ren'Py: jump run_on_inner"), "{}", stories[0].1);
+    assert!(notes.iter().any(|n| n.message.contains("no label `run_on_inner`")));
+}
