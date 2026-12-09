@@ -305,12 +305,25 @@ fn import(a: &Args) -> Result {
     }
     // The game's look (text box, names, choices, quick menu), after the theme table.
     let theme = dest.join("game/theme.luau");
-    if !imported.theme.is_empty()
-        && let Ok(src) = fs::read_to_string(&theme)
-    {
-        let lines = imported.theme.join("\n");
-        let edited = src.replacen("local theme = {}\n", &format!("local theme = {{}}\n\n{lines}\n"), 1);
-        fs::write(&theme, edited).map_err(|e| format!("{}: {e}", theme.display()))?;
+    if !imported.theme.is_empty() {
+        let src = fs::read_to_string(&theme).unwrap_or_default();
+        let mut placed = false;
+        let mut edited: Vec<String> = Vec::new();
+        for l in src.lines() {
+            edited.push(l.to_string());
+            if !placed && l.trim_end() == "local theme = {}" {
+                edited.push(String::new());
+                edited.extend(imported.theme.iter().cloned());
+                placed = true;
+            }
+        }
+        if placed {
+            fs::write(&theme, edited.join("\n") + "\n").map_err(|e| format!("{}: {e}", theme.display()))?;
+        } else {
+            eprintln!(
+                "The template has no game/theme.luau with `local theme = {{}}`: the game's look was not kept."
+            );
+        }
     }
     for (path, source) in &imported.stories {
         let p = dest.join(path);

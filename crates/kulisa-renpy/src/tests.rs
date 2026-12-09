@@ -722,3 +722,41 @@ init python:
             .any(|n| n.message.contains("`Dance`: its action `Function(dance)` is not converted"))
     );
 }
+
+#[test]
+fn composites_show_their_first_part() {
+    let dir = std::env::temp_dir().join(format!("kulisa-renpy-composite-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("game/images/rooms")).unwrap();
+    for f in ["images/rooms/bg room_empty.png", "images/hall.png", "images/plant.png"] {
+        std::fs::write(dir.join("game").join(f), b"png").unwrap();
+    }
+    let script = r#"
+image bg room = LiveComposite(
+    (1920, 1080),
+    (0, 0), 'bg room_empty',
+    (0, 0), ConditionSwitch("has_plant", "plant", True, Null()),
+    )
+image bg hall = Composite((1920, 1080), (0, 0), "images/hall.png", (10, 20), "plant")
+image bg odd = Composite((1920, 1080), (5, 0), "plant")
+
+label start:
+    scene bg room
+    "Hi."
+    return
+"#;
+    std::fs::write(dir.join("game/script.rpy"), script).unwrap();
+    let out = import(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let room = out.copies.iter().find(|(_, to)| to == "images/bg room.png").expect("bg room");
+    assert!(room.0.ends_with("bg room_empty.png"), "{room:?}");
+    let hall = out.copies.iter().find(|(_, to)| to == "images/bg hall.png").expect("bg hall");
+    assert!(hall.0.ends_with("hall.png"), "{hall:?}");
+    assert!(!out.copies.iter().any(|(_, to)| to.starts_with("images/bg odd")));
+    let notes: Vec<&str> = out.notes.iter().map(|n| n.message.as_str()).collect();
+    assert!(
+        notes.iter().any(|n| n.contains("`bg room` = `LiveComposite(...)` shows only its first part `bg room_empty`")),
+        "{notes:#?}"
+    );
+    assert!(notes.iter().any(|n| n.contains("image `bg odd` is not a plain file")), "{notes:#?}");
+}

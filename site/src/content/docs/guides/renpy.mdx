@@ -66,6 +66,8 @@ line.
 | `$ name = renpy.input("Name?", default="Sam")` | `$ name = "Sam"` then `input name "Name?"`: the player types the answer |
 | `layeredimage` | the template's layer folders (see [Layered characters](#layered-characters)) |
 | `gui.main_menu_background` | the main menu's picture |
+| the text box, names, choices, quick menu and a `ctc` screen (their styles and `gui.*` values) | `game/theme.luau`: the same images, fonts, colors and places, with the template's skip, auto, rollback and history behind them; quick menu icons drawn with a font-icon text tag (`{icon=name}`) come along |
+| `Composite`, `LiveComposite` | the part at (0, 0) (a room without the decorations the game's state picks) |
 | `screen main_menu()`, when it is not Ren'Py's stock layout | `ui/main_menu.luau` (see [The main menu](#the-main-menu)) |
 | `.opus` music and sounds | play as they are |
 
@@ -79,7 +81,7 @@ and dicts as tables, `len(x)` as `#x`, `_()` as the text itself, and a few built
 These are reported, never guessed:
 
 - **Screens** other than the main menu (`screen`, `call screen`, `show screen`) and their
-  **styles**. Kulisa templates draw
+  **styles**, apart from the in-game look above. Kulisa templates draw
   their interface in Luau; see the template's `ui/` folder and the
   [Luau API](https://github.com/nikolchaa/Kulisa/blob/main/docs/API.md).
 - **ATL**: `transform` blocks, animated `image`s, and blocks after `show x:`. The image still

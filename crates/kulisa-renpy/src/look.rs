@@ -252,6 +252,10 @@ impl Out<'_> {
         let (idle, slice, _) = self.background(button.idle.get("background"));
         let (hover, _, _) = self.background(button.hover.get("background"));
         let icon_font = self.icons.as_ref().map(|i| i.font.clone());
+        let insensitive =
+            ["quick_button_text_insensitive_color", "button_text_insensitive_color", "insensitive_color"]
+                .iter()
+                .find_map(|n| self.defs.gui(n));
         let icon_font = icon_font.and_then(|f| self.file(&f, "fonts"));
         table(&[
             ("items", Some(format!("{{ {} }}", items.join(", ")))),
@@ -264,6 +268,7 @@ impl Out<'_> {
             ("color", Self::color(text.idle.get("color"))),
             ("hover_color", Self::color(text.hover.get("color"))),
             ("selected_color", Self::color(self.defs.gui("quick_button_text_selected_color").as_ref())),
+            ("disabled_color", Self::color(insensitive.as_ref())),
             ("idle", idle),
             ("hover", hover),
             ("slice", slice),
@@ -381,8 +386,8 @@ fn icons(sources: &[(String, String)]) -> Option<Icons> {
             .collect();
         let font = src
             .split(['"', '\''])
-            .find(|s| [".ttf", ".otf"].iter().any(|e| s.to_lowercase().ends_with(e)) && !s.contains(' '))?
-            .to_string();
+            .find(|s| [".ttf", ".otf"].iter().any(|e| s.to_lowercase().ends_with(e)) && !s.contains(' '));
+        let Some(font) = font.map(str::to_string) else { continue };
         let mut chars = Vec::new();
         for line in src.lines() {
             let line = line.trim().trim_end_matches(',');
