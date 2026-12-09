@@ -30,10 +30,10 @@ const FOLDER: &str = "menu";
 
 // The game's definitions ------------------------------------------------------------------
 
-struct Screen {
-    file: String,
-    line: usize,
-    body: Vec<Line>,
+pub(crate) struct Screen {
+    pub(crate) file: String,
+    pub(crate) line: usize,
+    pub(crate) body: Vec<Line>,
 }
 
 #[derive(Default)]
@@ -44,17 +44,17 @@ struct StyleDef {
 }
 
 #[derive(Default)]
-struct Defs {
-    screens: BTreeMap<String, Screen>,
+pub(crate) struct Defs {
+    pub(crate) screens: BTreeMap<String, Screen>,
     styles: BTreeMap<String, StyleDef>,
     defines: BTreeMap<String, String>,
     /// Image names (Ren'Py's) to files of the game.
     images: BTreeMap<String, String>,
-    files: BTreeSet<String>,
+    pub(crate) files: BTreeSet<String>,
 }
 
 impl Defs {
-    fn read(sources: &[(String, String)], files: &BTreeSet<String>) -> Self {
+    pub(crate) fn read(sources: &[(String, String)], files: &BTreeSet<String>) -> Self {
         let mut defs = Defs { files: files.clone(), ..Default::default() };
         for f in files.iter().filter(|f| f.starts_with("images/")) {
             if let Some((stem, _)) = f.rsplit('/').next().and_then(|n| n.rsplit_once('.')) {
@@ -143,7 +143,7 @@ impl Defs {
         def.props.extend(props);
     }
 
-    fn eval(&self, src: &str) -> Option<Value> {
+    pub(crate) fn eval(&self, src: &str) -> Option<Value> {
         self.eval_at(&tokenize(src).ok()?, 0)
     }
 
@@ -254,12 +254,12 @@ impl Defs {
         }
     }
 
-    fn gui(&self, name: &str) -> Option<Value> {
+    pub(crate) fn gui(&self, name: &str) -> Option<Value> {
         self.eval(&format!("gui.{name}"))
     }
 
     /// The first of these files the game has, or the image of that name.
-    fn find_image(&self, spec: &str, state: &str) -> Option<String> {
+    pub(crate) fn find_image(&self, spec: &str, state: &str) -> Option<String> {
         let specs = if spec.contains("[prefix_]") {
             vec![spec.replace("[prefix_]", &format!("{state}_")), spec.replace("[prefix_]", "")]
         } else {
@@ -284,7 +284,7 @@ impl Defs {
         }
     }
 
-    fn look(&self, style: &str) -> Look {
+    pub(crate) fn look(&self, style: &str) -> Look {
         let mut chain = vec![style.to_string()];
         while let Some(p) = self.parent(chain.last().unwrap()) {
             if chain.contains(&p) {
@@ -381,7 +381,7 @@ impl Defs {
 // Values and styles -----------------------------------------------------------------------
 
 #[derive(Clone, Debug, PartialEq)]
-enum Value {
+pub(crate) enum Value {
     Int(i64),
     Float(f64),
     Bool(bool),
@@ -405,9 +405,9 @@ impl Value {
 
 /// Style properties, idle and hover, with Ren'Py's shorthands spelled out.
 #[derive(Clone, Default)]
-struct Look {
-    idle: BTreeMap<String, Value>,
-    hover: BTreeMap<String, Value>,
+pub(crate) struct Look {
+    pub(crate) idle: BTreeMap<String, Value>,
+    pub(crate) hover: BTreeMap<String, Value>,
 }
 
 /// State prefixes the menu has no use for.

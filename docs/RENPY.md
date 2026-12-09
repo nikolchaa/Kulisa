@@ -64,6 +64,9 @@ counts before and after):
 | A `python:` block with one line that does not convert was left out whole | Tutorial, Learn to Code RPG | flat blocks convert line by line, like `$` lines |
 | A converted line that was not valid Luau showed only when the game ran | (none found) | `kulisa import` compiles every condition, `$` line and `lua:` block and reports Luau errors with the story line |
 | The template's main menu art and sample images came along | all | the game's `gui.main_menu_background` is the menu, and the sample images go (those a template's own code shows stay) |
+| The text box, names, choices, quick menu and click-to-continue mark kept the template's look | Learn to Code RPG | the styles Ren'Py's screens use (`window`, `namebox`, `say_label`, `say_dialogue`, `choice_*`, `quick_button*`, `gui.*` defines included), `screen quick_menu` (buttons with known actions; icons of a font-icon text tag such as `{icon=name}`) and `screen ctc` become `game/theme.luau`, with their images and fonts; **template**: the theme, and window auto hides the box at menus without a caption |
+| Eyes made in Python (`renpy.image(x + "_eyes_blink", DynamicBlink(...))` in a loop) were missing | Learn to Code RPG | a `..._blink` look without an image shows the `..._open` one (also for `auto` groups, which take the looks the `attribute_function` list names) |
+| `Composite` / `LiveComposite` rooms were left out (the background went missing) | Learn to Code RPG | the part at (0, 0) stands in for the image; the other parts (decorations the game's state picks) are noted |
 
 A third change brought over the screen players see first. `screen main_menu()` and the
 screens it uses become `ui/main_menu.luau` (boxes, frames, images, text and buttons, with

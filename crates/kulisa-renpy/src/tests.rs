@@ -402,7 +402,7 @@ fn layered_images_become_layer_folders() {
     std::fs::write(dir.join("game/gui/main_menu.png"), b"png").unwrap();
     let script = r#"
 define gui.main_menu_background = "gui/main_menu.png"
-define moods = ["calm eyes_open smile", "cross eyes_shut wink", "unrelated words"]
+define moods = ["calm eyes_open smile", "cross eyes_shut wink", "unrelated eyes_blink"]
 
 layeredimage kid:
     always "kid_base"
@@ -438,6 +438,7 @@ image side kid = LayeredImageProxy("kid")
         "images/kid/01_eyes/eyes_open.png",
         "images/kid/01_eyes/default.png",
         "images/kid/01_eyes/eyes_shut.png",
+        "images/kid/01_eyes/eyes_blink.png",
         "images/kid/02_mouth/smile.png",
         "images/kid/02_mouth/default.png",
         "images/kid/03_hat/hat.png",
@@ -458,7 +459,8 @@ image side kid = LayeredImageProxy("kid")
     let note = out.notes.iter().find(|n| n.message.starts_with("layeredimage `kid`")).unwrap();
     assert_eq!(note.line, 5);
     for part in [
-        "a base, 4 layers and 4 looks",
+        "a base, 4 layers and 5 looks",
+        "blinking looks (`eyes_blink`) show their open-eyed image",
         "(calm, cross) can stand for other looks with `config.looks`",
         "layers without a default (hat) show nothing",
         "`attribute_function` (Python)",
@@ -554,4 +556,169 @@ fn images_made_from_files_keep_their_first_file() {
     assert_eq!(names, [("goro_eyes_narrowblink", "images/goro_narrow.png"), ("wave", "images/wave1.webp")]);
     assert!(c.notes.iter().any(|n| n.message.contains("`DynamicBlink(...)` became its first image")));
     assert!(c.notes.iter().any(|n| n.message.contains("image `sky` is not a plain file")));
+}
+
+#[test]
+fn the_look_of_the_screens_becomes_a_theme() {
+    let dir = std::env::temp_dir().join(format!("kulisa-renpy-theme-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for f in [
+        "gui/textbox.png",
+        "gui/namebox.png",
+        "gui/button/choice_idle_background.png",
+        "gui/button/choice_hover_background.png",
+        "fonts/Lato.ttf",
+        "fonts/icons.ttf",
+        "fonts/mono.ttf",
+    ] {
+        let p = dir.join("game").join(f);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, b"x").unwrap();
+    }
+    let gui = r##"
+define gui.accent_color = '#002ead'
+define gui.text_font = "fonts/Lato.ttf"
+define gui.interface_text_font = "fonts/mono.ttf"
+define gui.text_size = 33
+define gui.text_color = '#404040'
+define gui.name_text_size = 40
+define gui.textbox_height = 278
+define gui.name_xpos = 450
+define gui.name_ypos = 12
+define gui.dialogue_xpos = 450
+define gui.dialogue_ypos = 75
+define gui.dialogue_width = 1116
+define gui.namebox_borders = Borders(5, 5, 5, 5)
+define gui.choice_button_width = 1185
+define gui.choice_button_borders = Borders(150, 8, 150, 8)
+define gui.choice_button_text_idle_color = '#404040'
+define gui.choice_button_text_hover_color = "#ffffff"
+define gui.choice_spacing = 33
+define gui.quick_button_text_size = 25
+define gui.quick_button_text_idle_color = "#666666"
+"##;
+    let screens = r##"
+style default:
+    properties gui.text_properties()
+style window:
+    xfill True
+    ysize gui.textbox_height
+    background Image("gui/textbox.png", xalign=0.5, yalign=1.0)
+style namebox:
+    xpos gui.name_xpos
+    ypos gui.name_ypos
+    background Frame("gui/namebox.png", gui.namebox_borders, tile=False)
+    padding gui.namebox_borders.padding
+style say_label:
+    properties gui.text_properties("name", accent=True)
+style say_dialogue:
+    properties gui.text_properties("dialogue")
+    xpos gui.dialogue_xpos
+    xsize gui.dialogue_width
+    ypos gui.dialogue_ypos
+style choice_vbox:
+    xalign 0.5
+    ypos 405
+    yanchor 0.5
+    spacing gui.choice_spacing
+style choice_button is default:
+    properties gui.button_properties("choice_button")
+style choice_button_text is default:
+    properties gui.button_text_properties("choice_button")
+style quick_button_text:
+    properties gui.button_text_properties("quick_button")
+
+screen quick_menu():
+    hbox:
+        xalign 0.55
+        yalign 0.98
+        textbutton _("{icon=icon-back} Back") action Rollback()
+        textbutton _("Save") action ShowMenu('save')
+        textbutton _("Dance") action Function(dance)
+
+screen ctc(arg=None):
+    hbox:
+        xalign 0.96
+        yalign 0.96
+        spacing 10
+        text "{icon=icon-down}" at bob:
+            size 40
+            color gui.accent_color
+        text _("Click to continue"):
+            font gui.interface_text_font
+            size 24
+            color gui.accent_color
+
+label start:
+    "Hi."
+    return
+"##;
+    let icons = r##"
+init python:
+    font_ui_ico = 'fonts/icons.ttf'
+    icons = {
+        'icon-back': u'\ue900',
+        'icon-down': u'\ue92c',
+    }
+    def icon_tag(tag, argument):
+        return [(renpy.TEXT_TAG, "font=" + font_ui_ico), (renpy.TEXT_TEXT, icons[argument]), (renpy.TEXT_TAG, "/font")]
+    config.self_closing_custom_text_tags["icon"] = icon_tag
+"##;
+    std::fs::write(dir.join("game/gui.rpy"), gui).unwrap();
+    std::fs::write(dir.join("game/screens.rpy"), screens).unwrap();
+    std::fs::write(dir.join("game/icons.rpy"), icons).unwrap();
+    let out = import(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let line = |part: &str| {
+        out.theme.iter().find(|l| l.starts_with(&format!("theme.{part} ="))).cloned().unwrap_or_default()
+    };
+    assert_eq!(line("textbox"), "theme.textbox = { image = \"gui/renpy/textbox.png\", height = 278 }");
+    assert_eq!(
+        line("name"),
+        "theme.name = { x = 450, y = 12, font = \"fonts/Lato.ttf\", size = 40, color = \"#002ead\", box = { image = \"gui/renpy/namebox.png\", slice = { 5, 5, 5, 5 }, padding = { 5, 5, 5, 5 } } }"
+    );
+    assert!(
+        line("dialogue").contains(
+            "x = 450, y = 75, width = 1116, font = \"fonts/Lato.ttf\", size = 33, color = \"#404040\""
+        ),
+        "{}",
+        line("dialogue")
+    );
+    let choice = line("choice");
+    for part in [
+        "y = 405",
+        "spacing = 33",
+        "width = 1185",
+        "slice = { 150, 8, 150, 8 }",
+        "hover_color = \"#ffffff\"",
+        "hover = \"gui/renpy/button/choice_hover_background.png\"",
+    ] {
+        assert!(choice.contains(part), "`{part}` not in {choice}");
+    }
+    let quick = line("quick");
+    assert!(
+        quick.contains("items = { { label = \"Back\", action = \"back\", icon = \"\\u{e900}\" }, { label = \"Save\", action = \"save\" } }"),
+        "{quick}"
+    );
+    assert!(
+        quick.contains("x = 0.55, y = 0.98") && quick.contains("icon_font = \"fonts/icons.ttf\""),
+        "{quick}"
+    );
+    let ctc = line("ctc");
+    assert!(ctc.contains("text = \"Click to continue\", font = \"fonts/mono.ttf\", size = 24, color = \"#002ead\", icon = \"\\u{e92c}\""), "{ctc}");
+    let to: Vec<&str> = out.copies.iter().map(|(_, to)| to.as_str()).collect();
+    for want in [
+        "gui/renpy/textbox.png",
+        "gui/renpy/button/choice_idle_background.png",
+        "fonts/Lato.ttf",
+        "fonts/icons.ttf",
+        "fonts/mono.ttf",
+    ] {
+        assert!(to.contains(&want), "missing {want} in {to:#?}");
+    }
+    assert!(
+        out.notes
+            .iter()
+            .any(|n| n.message.contains("`Dance`: its action `Function(dance)` is not converted"))
+    );
 }

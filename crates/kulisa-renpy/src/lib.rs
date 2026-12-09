@@ -8,6 +8,7 @@
 
 mod expr;
 mod layered;
+mod look;
 mod menu;
 mod text;
 
@@ -320,6 +321,9 @@ pub struct Converter {
     pub info: GameInfo,
     /// Image statements with a file: (image name, path in the game, file, line).
     pub images: Vec<(String, String, String, usize)>,
+    /// Images that stand for another image by name (a composite's base): (image name, the
+    /// image it shows, file, line).
+    aliases: Vec<(String, String, String, usize)>,
     /// `layeredimage`s, laid out as layer folders by `import`.
     layered: Vec<layered::Layered>,
     /// Tags whose side image is their layered image (`image side eileen = LayeredImageProxy("eileen")`).
@@ -788,6 +792,43 @@ impl Converter {
                     format!("image `{name}` = `{f}(...)` became its first image `{path}`, still"),
                 );
                 self.images.push((name, path.clone(), self.file.clone(), line.no));
+            }
+            // `Composite((w, h), (0, 0), "base", (x, y), ...)`: a picture put together from
+            // parts, often a room plus decorations the game's state picks. The part at (0, 0)
+            // stands in for it.
+            Ok([expr::Tok::Ident(f), expr::Tok::Open('('), toks @ ..])
+                if ["Composite", "LiveComposite"].contains(&f.as_str()) =>
+            {
+                let first = toks.iter().position(|t| matches!(t, expr::Tok::Str(_)));
+                let at_origin = first.is_some_and(|k| {
+                    k >= 6
+                        && matches!(
+                            &toks[k - 6..k],
+                            [
+                                expr::Tok::Open('('),
+                                expr::Tok::Num(x),
+                                expr::Tok::Comma,
+                                expr::Tok::Num(y),
+                                expr::Tok::Close(')'),
+                                expr::Tok::Comma,
+                            ] if x == "0" && y == "0"
+                        )
+                });
+                match first.map(|k| &toks[k]) {
+                    Some(expr::Tok::Str(part)) if at_origin => {
+                        self.note(
+                            line.no,
+                            format!("image `{name}` = `{f}(...)` shows only its first part `{part}`; the other parts were left out"),
+                        );
+                        if IMAGE_EXTENSIONS.iter().any(|e| part.to_lowercase().ends_with(&format!(".{e}"))) {
+                            self.images.push((name, part.clone(), self.file.clone(), line.no));
+                        } else {
+                            let of = part.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+                            self.aliases.push((name, of, self.file.clone(), line.no));
+                        }
+                    }
+                    _ => self.note(line.no, format!("image `{name}` is not a plain file and was left out")),
+                }
             }
             // A side image drawn from a layered image, in the speaker's looks.
             Ok([expr::Tok::Ident(f), expr::Tok::Open('('), expr::Tok::Str(tag), rest @ ..])
@@ -1763,6 +1804,8 @@ pub struct Import {
     pub looks: Vec<String>,
     /// `config.side_images` lines for game/config.luau.
     pub side_images: Vec<String>,
+    /// `theme.*` lines for game/theme.luau (the look of the text box, choices, quick menu).
+    pub theme: Vec<String>,
 }
 
 fn walk(dir: &Path, base: &Path, out: &mut Vec<String>) {
@@ -1859,6 +1902,7 @@ fn lay_out(
         parts.insert(n.clone());
     }
     let (mut layers, mut looks_count, mut missing) = (0, 0, Vec::new());
+    let mut blinks = Vec::new();
     // Layers that show nothing until a look is asked for (a face, often).
     let mut no_default = Vec::new();
     for (n, layer) in li.layers.iter().skip(1).enumerate() {
@@ -1871,10 +1915,33 @@ fn lay_out(
                     looks.push((look, layered::Img::Name(name.clone()), false));
                 }
             }
+            // Looks the `attribute_function` list names with this prefix, for images made in
+            // Python (`renpy.image(...)` in a loop) that the import cannot list.
+            let words = expressions.into_iter().flatten().flat_map(|e| e.split_whitespace());
+            for look in words.filter(|w| !prefix.is_empty() && w.starts_with(prefix.as_str())) {
+                if look.len() > prefix.len() && !looks.iter().any(|l| l.0 == look) {
+                    let name = format!("{pattern}{}", &look[prefix.len()..]);
+                    looks.push((look.to_string(), layered::Img::Name(name), false));
+                }
+            }
         }
         let before = copies.len();
-        for (look, img, default) in looks {
-            match layer_file(&img, taken, statements, files) {
+        for (look, mut img, default) in looks {
+            let mut file = layer_file(&img, taken, statements, files);
+            // A blinking image made in Python (`DynamicBlink`, an ATL loop) has no file: its
+            // open-eyed one stands in, so the face is not left without eyes.
+            if file.is_none()
+                && let layered::Img::Name(n) = &img
+                && let Some(stem) = n.strip_suffix("_blink")
+            {
+                let open = layered::Img::Name(format!("{stem}_open"));
+                if let Some(f) = layer_file(&open, taken, statements, files) {
+                    blinks.push(format!("`{look}`"));
+                    file = Some(f);
+                    img = open;
+                }
+            }
+            match file {
                 Some(f) if png(&f) => {
                     if look != "default" {
                         copies.push((game.join(&f), format!("images/{tag}/{folder}/{look}.png")));
@@ -1919,6 +1986,12 @@ fn lay_out(
     }
     if !missing.is_empty() {
         note.push_str(&format!("; images not found: {}", missing.join(", ")));
+    }
+    if !blinks.is_empty() {
+        note.push_str(&format!(
+            "; blinking looks ({}) show their open-eyed image (the blink is made in Python)",
+            blinks.join(", ")
+        ));
     }
     let looks = looks_line(li, &copies, expressions, &mut note);
     (copies, note, looks)
@@ -2054,6 +2127,25 @@ pub fn import(project: &Path) -> Result<Import, String> {
             None => conv.note(line, format!("image `{name}`: `{path}` was not found")),
         }
     }
+    // Images that show another one: a copy of its file under their own name.
+    let named: BTreeMap<String, String> = taken
+        .iter()
+        .map(|(n, f)| (n.clone(), f.clone()))
+        .chain(conv.images.iter().map(|(n, p, _, _)| (n.to_lowercase(), p.clone())))
+        .collect();
+    for (name, of, file, line) in conv.aliases.clone() {
+        let src = named
+            .get(&of)
+            .and_then(|p| [p.clone(), format!("images/{p}")].into_iter().find(|p| files.contains(p)));
+        conv.file = file;
+        match src {
+            Some(src) => {
+                let ext = src.rsplit_once('.').map_or("png", |(_, e)| e).to_lowercase();
+                out.copies.push((game.join(&src), format!("images/{name}.{ext}")));
+            }
+            None => conv.note(line, format!("image `{name}`: the image `{of}` was not found")),
+        }
+    }
     // Layered images become layer folders; their parts need no copy of their own unless a
     // story shows them by name.
     let statements = conv.images.clone();
@@ -2105,6 +2197,12 @@ pub fn import(project: &Path) -> Result<Import, String> {
     for a in &conv.audio {
         out.copies.push((game.join(a), a.clone()));
     }
+    let theme = look::theme(&sources, &conv.files);
+    out.theme = theme.lines;
+    for (from, to) in theme.files {
+        out.copies.push((game.join(from), to));
+    }
+    conv.notes.extend(theme.notes);
     let menu = menu::convert(&sources, &conv.files, conv.info.size.unwrap_or((1920, 1080)));
     match menu.menu {
         // What it says holds once someone writes the menu: see `Import::use_main_menu`.

@@ -303,6 +303,15 @@ fn import(a: &Args) -> Result {
             .collect();
         fs::write(&config, edited.join("\n") + "\n").map_err(|e| format!("{}: {e}", config.display()))?;
     }
+    // The game's look (text box, names, choices, quick menu), after the theme table.
+    let theme = dest.join("game/theme.luau");
+    if !imported.theme.is_empty()
+        && let Ok(src) = fs::read_to_string(&theme)
+    {
+        let lines = imported.theme.join("\n");
+        let edited = src.replacen("local theme = {}\n", &format!("local theme = {{}}\n\n{lines}\n"), 1);
+        fs::write(&theme, edited).map_err(|e| format!("{}: {e}", theme.display()))?;
+    }
     for (path, source) in &imported.stories {
         let p = dest.join(path);
         fs::create_dir_all(p.parent().unwrap()).map_err(|e| e.to_string())?;
