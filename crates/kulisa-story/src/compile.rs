@@ -137,6 +137,9 @@ pub struct StmtInfo {
     pub first_op: u32,
     /// FNV-1a of the statement's first line; identifies it across script edits.
     pub hash: u64,
+    /// Identifies the line or menu for seen lines and chosen choices: the hash, plus the
+    /// caption and choice texts for a menu (whose first line is just `menu:`).
+    pub key: u64,
     pub loc: Loc,
 }
 
@@ -366,6 +369,17 @@ impl Compiler<'_> {
             code.stmts.push(StmtInfo {
                 first_op: code.ops.len() as u32,
                 hash: fnv1a(&s.source),
+                key: match &s.kind {
+                    StmtKind::Menu { caption, choices } => {
+                        let mut text = s.source.clone();
+                        for t in caption.iter().map(|c| &c.text).chain(choices.iter().map(|c| &c.text)) {
+                            text.push('\n');
+                            text.push_str(t);
+                        }
+                        fnv1a(&text)
+                    }
+                    _ => fnv1a(&s.source),
+                },
                 loc: s.loc.clone(),
             });
             self.stmt(s, code);

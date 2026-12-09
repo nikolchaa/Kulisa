@@ -833,7 +833,7 @@ impl Vm {
         let code = self.program.labels.get(&f.label)?;
         let stmt = *code.op_stmt.get(f.pc as usize)?;
         let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-        for b in f.label.bytes().chain(code.stmts.get(stmt as usize)?.hash.to_le_bytes()) {
+        for b in f.label.bytes().chain(code.stmts.get(stmt as usize)?.key.to_le_bytes()) {
             h = (h ^ b as u64).wrapping_mul(0x0100_0000_01b3);
         }
         Some(h)
@@ -1289,6 +1289,17 @@ label leave:
         assert_eq!(next_line(&mut vm2, &mut h2), "New line.");
         assert_eq!(next_line(&mut vm2, &mut h2), "One.");
         assert_eq!(vm2.line_key(), Some(one));
+    }
+
+    #[test]
+    fn menus_in_one_label_have_their_own_keys() {
+        let story = "label start:\n    menu:\n        \"Tea\":\n            pass\n        \"Coffee\":\n            pass\n    menu:\n        \"Left\":\n            pass\n        \"Right\":\n            pass\n";
+        let (mut vm, mut h) = vm(story);
+        assert_eq!(next_line(&mut vm, &mut h), "menu:Tea|Coffee");
+        let first = vm.line_key().unwrap();
+        vm.choose(&mut h, 0).unwrap();
+        assert_eq!(next_line(&mut vm, &mut h), "menu:Left|Right");
+        assert_ne!(vm.line_key(), Some(first), "chosen choices of one menu are not the other's");
     }
 
     #[test]
