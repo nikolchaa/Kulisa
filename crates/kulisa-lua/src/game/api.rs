@@ -1218,7 +1218,8 @@ pub(crate) fn preload_image(st: &mut State, path: &str) {
 /// Uploads the images that finished decoding, so showing them costs nothing. A preload
 /// that failed is reported when the image is used.
 pub(crate) fn upload_preloaded(st: &mut State) {
-    for (path, image) in st.preload.finished() {
+    // About one full HD image a frame: uploading a whole scene at once would hold up a frame.
+    for (path, image) in st.preload.finished(2_100_000) {
         match image {
             Ok(image) if !st.images.contains_key(&path) => {
                 add_image(st, &path, &image);

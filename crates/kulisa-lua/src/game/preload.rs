@@ -96,13 +96,23 @@ impl Preloader {
         None
     }
 
-    /// Results that are ready, without waiting.
-    pub(crate) fn finished(&mut self) -> Vec<Decoded> {
+    /// Results that are ready, without waiting: about `pixels` worth (at least one), so a
+    /// frame never uploads a whole scene's images at once. The rest wait for later frames.
+    pub(crate) fn finished(&mut self, pixels: u64) -> Vec<Decoded> {
         #[cfg(not(target_arch = "wasm32"))]
         while let Some((p, image)) = self.workers.as_ref().and_then(|w| w.done.try_recv().ok()) {
             self.receive(p, image);
         }
-        self.arrived.drain().collect()
+        let mut out = Vec::new();
+        let mut budget = pixels;
+        while budget > 0 {
+            let Some(path) = self.arrived.keys().next().cloned() else { break };
+            let image = self.arrived.remove(&path).expect("the key was just read");
+            let size = image.as_ref().map_or(0, |i| u64::from(i.width) * u64::from(i.height));
+            budget = budget.saturating_sub(size.max(1));
+            out.push((path, image));
+        }
+        out
     }
 
     /// The file at `path` changed: a decode under way or done is out of date.
