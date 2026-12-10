@@ -70,6 +70,7 @@ export default defineConfig({
 				{
 					label: 'Reference',
 					items: [
+						{ label: 'Performance', slug: 'performance' },
 						{ label: 'Luau API', link: 'https://github.com/nikolchaa/Kulisa/blob/main/docs/API.md', attrs: { target: '_blank' } },
 						{ label: 'Design and decisions', link: 'https://github.com/nikolchaa/Kulisa/blob/main/docs/DESIGN.md', attrs: { target: '_blank' } },
 					],

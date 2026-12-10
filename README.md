@@ -44,6 +44,8 @@ or throw it away and become a chat app, a text RPG or a desktop simulator.
   and iOS, all built and tested in CI.
 - **Fast and lean.** A batched GPU renderer on wgpu with WGSL shaders, effect chains, meshes and
   GPU particles. Small builds, instant start, quality tiers that step down on slow devices.
+  On the same games, menus are ready 3 to 8 times sooner than in Ren'Py, with a quarter of
+  the CPU time while playing ([benchmarks](docs/RENPY.md#benchmarks-against-renpy)).
 - **Built for touch, mouse, keyboard and gamepad.** Gestures, safe areas, phone and tablet
   layouts, focus navigation, haptics and sensors.
 - **Rollback and update-safe saves.** Scroll back through the story; saves survive story edits.
