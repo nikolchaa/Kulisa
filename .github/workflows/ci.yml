@@ -1,9 +1,14 @@
 name: CI
 
+# Code reaches main through pull requests, which run every job; main is fast-forwarded to the
+# commit they tested, so a push to main only rebuilds and deploys the website. Changes to
+# docs/ and Markdown files alone run nothing.
 on:
   push:
     branches: [main]
+    paths-ignore: ["docs/**", "**.md"]
   pull_request:
+    paths-ignore: ["docs/**", "**.md"]
   # The "Run workflow" button on the Actions tab (e.g. when a push did not start a run).
   workflow_dispatch:
 
@@ -23,6 +28,7 @@ defaults:
 
 jobs:
   lint:
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -43,6 +49,7 @@ jobs:
 
   desktop:
     name: ${{ matrix.name }}
+    if: github.event_name != 'push'
     strategy:
       fail-fast: false
       matrix:
@@ -75,6 +82,7 @@ jobs:
 
   ios:
     name: iOS
+    if: github.event_name != 'push'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
@@ -99,6 +107,7 @@ jobs:
 
   android:
     name: Android
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -117,6 +126,7 @@ jobs:
   # The VS Code extension (editors/vscode): unit tests and grammar tests, Node only.
   vscode:
     name: VS Code extension
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     defaults:
       run:
