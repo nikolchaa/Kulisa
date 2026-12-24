@@ -50,6 +50,9 @@ pub(crate) const TURNS: &str =
 
 const BESIDE: &str = "a movement that repeats beside others with another length was left out";
 
+/// How many movements the import writes for one animation. More than that no one could read.
+const MOST: usize = 200;
+
 /// What the blocks of a game can use.
 #[derive(Debug)]
 pub(crate) struct Scope {
@@ -480,9 +483,15 @@ impl Scope {
 
     /// What a place sets: one of Ren'Py's, or a `transform` of the game that only sets values.
     pub(crate) fn place(&self, name: &str) -> Option<Values> {
+        self.place_in(name, &[])
+    }
+
+    /// The same for a name in the transforms `inside`.
+    fn place_in(&self, name: &str, inside: &[String]) -> Option<Values> {
         if self.transforms.contains_key(name) {
             self.named(name)?;
-            let track = Player::new(self, false).call(name, &[], &Vars::new())?;
+            let mut player = Player { inside: inside.to_vec(), ..Player::new(self, false) };
+            let track = player.call(name, &[], &Vars::new())?;
             return track.still().then(|| track.keys_with(self));
         }
         let (_, at) = PLACES.iter().find(|(n, _)| *n == name)?;
@@ -559,17 +568,20 @@ struct Track {
 impl Track {
     /// Whether it only sets values, at once.
     fn still(&self) -> bool {
-        self.again.is_none() && self.end == 0.0 && !self.parts.is_empty()
+        let at_once = self.end == 0.0 && self.parts.iter().all(|p| p.time == 0.0);
+        self.again.is_none() && at_once && !self.parts.is_empty()
     }
 
     fn keys_with(&self, scope: &Scope) -> Values {
         self.parts.iter().flat_map(|p| p.all(scope)).collect()
     }
 
-    /// With a counted loop written out.
+    /// With a counted loop written out, as far as that goes.
     fn unrolled(mut self) -> Track {
+        let rounds = (self.times as usize).min(MOST / self.parts.len().max(1)).max(1);
         let once = Track { times: 1, ..self.clone() };
-        for _ in 1..std::mem::replace(&mut self.times, 1).min(20) {
+        self.times = 1;
+        for _ in 1..rounds {
             self.then(once.clone());
         }
         self
@@ -578,6 +590,16 @@ impl Track {
     /// Whether `animate` can play it: it does not say where something stands.
     fn on_top(&self, scope: &Scope) -> bool {
         self.keys_with(scope).keys().all(|k| !PLACE.contains(k))
+    }
+
+    /// Takes out parts that do nothing any more, and a loop with nothing in it.
+    fn tidy(&mut self) {
+        let does = |p: &Part| p.picture.is_some() || p.place.is_some() || !p.values.is_empty();
+        self.again = self.again.and_then(|(first, start)| {
+            let first_left = self.parts[..first].iter().filter(|p| does(p)).count();
+            self.parts[first..].iter().any(does).then_some((first_left, start))
+        });
+        self.parts.retain(does);
     }
 
     /// Takes the place out of a loop that stays there all the time.
@@ -591,13 +613,14 @@ impl Track {
                 p.values = rest;
                 still.parts.push(Part { place: p.place.take(), values, ..Default::default() });
             }
+            self.tidy();
         }
         still
     }
 
     /// Plays `next` after what is there.
     fn then(&mut self, next: Track) {
-        let mut next = if next.times > 1 { next.unrolled() } else { next };
+        let mut next = next.unrolled();
         for p in &mut next.parts {
             p.start += self.end;
         }
@@ -618,8 +641,8 @@ struct Player<'a> {
     beside: Option<Track>,
     /// When the block that plays now starts.
     start: f64,
-    /// How many transforms are in each other, and which ones were played.
-    depth: usize,
+    /// The transforms that play now, one inside the other, and all that were played.
+    inside: Vec<String>,
     called: BTreeSet<String>,
 }
 
@@ -632,7 +655,7 @@ impl<'a> Player<'a> {
             left_out: Vec::new(),
             beside: None,
             start: 0.0,
-            depth: 0,
+            inside: Vec::new(),
             called: BTreeSet::new(),
         }
     }
@@ -652,6 +675,20 @@ impl<'a> Player<'a> {
         }
     }
 
+    /// Plays `next` after what is in `track`.
+    fn then(&mut self, track: &mut Track, next: Track) {
+        if next.times > 1 && next.parts.len() * next.times as usize > MOST {
+            self.note(
+                "a counted loop inside of other movement is too long to write out, so it plays fewer times",
+            );
+        }
+        if track.parts.len() + next.parts.len() > MOST {
+            self.note("an animation that is too long to write out was cut short");
+        } else {
+            track.then(next);
+        }
+    }
+
     /// Plays a block in the one that `track` is of, after what is there.
     fn inner(&mut self, lines: &[Line], vars: &Vars, looping: bool, track: &Track) -> Track {
         self.start += track.end;
@@ -665,6 +702,7 @@ impl<'a> Player<'a> {
         let mut track = Track { times: 1, ..Default::default() };
         let looping = looping || lines.iter().any(|l| l.text.starts_with("repeat"));
         let mut i = 0;
+        // Nothing plays after a loop without an end.
         while i < lines.len() && track.again.is_none() {
             let next = block_end(lines, i, lines.len());
             let (line, inner) = (&lines[i], &lines[i + 1..next]);
@@ -693,24 +731,24 @@ impl<'a> Player<'a> {
                 "parallel" => {
                     let tracks = blocks.iter().map(|(_, b)| self.inner(b, vars, looping, &track)).collect();
                     let together = self.together(tracks, self.start + track.end == 0.0);
-                    track.then(together);
+                    self.then(&mut track, together);
                 }
                 "block" => {
                     let block = self.inner(inner, vars, looping, &track);
-                    track.then(block);
+                    self.then(&mut track, block);
                 }
                 // One block at random. In a loop, taking turns is what comes closest.
                 "choice" if looping => {
                     self.note("random `choice`s take turns");
                     for (_, b) in &blocks {
                         let block = self.inner(b, vars, looping, &track);
-                        track.then(block);
+                        self.then(&mut track, block);
                     }
                 }
                 "choice" => {
                     self.note("of a random `choice`, the first is taken");
                     let block = self.inner(blocks[0].1, vars, looping, &track);
-                    track.then(block);
+                    self.then(&mut track, block);
                 }
                 // What happens when it shows. The rest is about screens, and about leaving.
                 "on" => {
@@ -721,13 +759,18 @@ impl<'a> Player<'a> {
                     }
                     if let Some((_, b)) = shows {
                         let block = self.inner(b, vars, looping, &track);
-                        track.then(block);
+                        self.then(&mut track, block);
                     }
                 }
-                "repeat" => match number(&toks[1..]) {
-                    Some(n) => track.times = n.max(1.0) as u32,
-                    None => track.again = (track.end > 0.0).then_some((0, 0.0)),
-                },
+                // What takes no time repeats nothing. No line below it ever plays.
+                "repeat" => {
+                    match number(&toks[1..]) {
+                        _ if track.end <= 0.0 || track.parts.is_empty() => {}
+                        Some(n) => track.times = n.max(1.0) as u32,
+                        None => track.again = Some((0, 0.0)),
+                    }
+                    break;
+                }
                 "pause" => track.end += number(&toks[1..]).unwrap_or(0.0),
                 "time" => track.end = number(&toks[1..]).unwrap_or(track.end),
                 "pass" | "event" | "animation" => {}
@@ -914,12 +957,14 @@ impl<'a> Player<'a> {
         track: &mut Track,
     ) {
         let place = if name == "default" { "center" } else { name };
-        if args.is_empty() && self.scope.place(place).is_some() {
+        if self.inside.iter().any(|n| n == name) {
+            self.drop(line, format!("`{name}` plays itself, so that was left out"));
+        } else if args.is_empty() && self.scope.place_in(place, &self.inside).is_some() {
             part.values.retain(|k, _| !PLACE.contains(k));
             part.place = Some(place.to_string());
         } else if self.scope.transforms.contains_key(name) {
             let known = self.left_out.len();
-            let mut other = self.call(name, args, vars).unwrap_or_default();
+            let other = self.call(name, args, vars).unwrap_or_default();
             if self.left_out.len() > known {
                 // This line is where something is missing, not one of the transform.
                 self.left_out.truncate(known);
@@ -930,8 +975,7 @@ impl<'a> Player<'a> {
                 // In `linear 0.5 to(0.3)` its values are where it goes.
                 part.values.extend(other.keys_with(self.scope));
             } else {
-                other = if other.times > 1 { other.unrolled() } else { other };
-                track.then(other);
+                self.then(track, other);
                 part.start = track.end;
             }
         } else if ["Position", "Transform", "At"].contains(&name) {
@@ -973,7 +1017,7 @@ impl<'a> Player<'a> {
     /// Plays a transform of the game.
     fn call(&mut self, name: &str, args: &[&[Tok]], vars: &Vars) -> Option<Track> {
         let t = self.scope.transforms.get(name)?;
-        if self.depth > 8 {
+        if self.inside.len() > 8 {
             return None;
         }
         let mut own = Vars::new();
@@ -996,10 +1040,10 @@ impl<'a> Player<'a> {
                 }
             }
         }
-        self.depth += 1;
+        self.inside.push(name.to_string());
         self.called.insert(name.to_string());
         let track = self.block(&t.lines, &own, false);
-        self.depth -= 1;
+        self.inside.pop();
         Some(track)
     }
 
@@ -1009,7 +1053,6 @@ impl<'a> Player<'a> {
         let scope = self.scope;
         let mut tracks: Vec<Track> = tracks.into_iter().map(Track::unrolled).collect();
         let end = tracks.iter().map(|t| t.end).fold(0.0, f64::max);
-        tracks.retain(|t| !t.parts.is_empty());
         let mut later = BTreeSet::new();
         for t in tracks.iter_mut().rev() {
             let keys: Vec<&str> = t.keys_with(scope).into_keys().collect();
@@ -1020,9 +1063,10 @@ impl<'a> Player<'a> {
                     (p.place, p.values) = (None, all);
                 }
             }
-            t.parts.retain(|p| p.picture.is_some() || p.place.is_some() || !p.values.is_empty());
+            t.tidy();
             later.extend(keys);
         }
+        tracks.retain(|t| !t.parts.is_empty());
         if tracks.iter().any(|t| t.again.is_some()) {
             tracks = self.apart(tracks, from_start);
         }
@@ -1284,6 +1328,7 @@ fn write(player: &mut Player, mut track: Track, lift: bool) -> Steps {
     }
     (out.before, out.lines) = (text(&before), text(&steps));
     match (track.again, track.times) {
+        _ if steps.is_empty() => {}
         (Some(_), _) => out.lines.push("repeat".into()),
         (_, n @ 2..) => out.lines.push(format!("repeat {n}")),
         _ => {}
@@ -1550,7 +1595,7 @@ pub(crate) struct Pictures {
 pub(crate) fn pictures(scope: &Scope, lines: &[Line]) -> Pictures {
     let mut player = Player::new(scope, true);
     let track = player.block(lines, &Vars::new(), false);
-    let track = if track.times > 1 { track.unrolled() } else { track };
+    let track = track.unrolled();
     let at_once = track.parts.first().is_some_and(|p| p.start == 0.0);
     let (first, start) = track.again.filter(|(first, _)| *first < track.parts.len()).unwrap_or((0, 0.0));
     let parts = &track.parts[first..];

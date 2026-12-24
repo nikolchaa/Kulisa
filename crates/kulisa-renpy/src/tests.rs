@@ -984,6 +984,64 @@ transform logo_turning_loop:
     );
 }
 
+/// Found by importing random scripts.
+#[test]
+fn odd_animations_compile() {
+    let steps = |block: &str| {
+        let script = format!(
+            "transform still:\n    xpos -1\ntransform spin:\n    linear 1.0 rotate 360\n    spin\n\
+             transform ping:\n    pong\n    pong\ntransform pong:\n    ping\n    repeat 5\n\
+             transform wait:\n    repeat 5\ntransform sudden:\n    linear 2.0 alpha 0.5\n    time 0\n\
+             transform twice:\n    ypos 0\n    repeat 2\n\
+             label start:\n    show mila{block}\n    \"Hi.\"\n"
+        );
+        let mut c = Converter::default();
+        c.prescan(&script);
+        let story = c.convert("t.rpy", &script);
+        let movement = c.movement_file();
+        let mut files = vec![("t.kulisa", story.as_str())];
+        files.extend(movement.as_deref().map(|m| ("movement.kulisa", m)));
+        if let Err(e) = kulisa_story::compile(&files) {
+            panic!("{block}\n{story}\n{}\n{e}", movement.unwrap_or_default());
+        }
+        let steps = story.lines().skip(2).take_while(|l| l.starts_with("        "));
+        (steps.map(|l| l.trim().to_string()).collect::<Vec<_>>().join("; "), c.notes)
+    };
+    // Transforms that play themselves, or each other.
+    let (spin, notes) = steps(":\n        spin\n        alpha 0.5");
+    assert_eq!(spin, "rotation 360 over 1; opacity 0.5");
+    assert!(notes.iter().any(|n| n.message.contains("`spin` plays itself")), "{notes:?}");
+    for at in ["spin", "ping", "wait", "sudden", "still, wait", "twice"] {
+        steps(&format!(" at {at}"));
+        steps(&format!(" at {at}:\n        linear 0.5 xpos 0.3"));
+        steps(&format!(":\n        linear 0.5 {at}\n        repeat"));
+    }
+    // What stands below a `repeat` never plays.
+    let (loops, _) = steps(
+        ":\n        linear 0.5 xpos 0.3\n        repeat 3\n        linear 0.5 xpos 0.4\n        repeat",
+    );
+    assert_eq!(loops, "pos_x 0.3 over 0.5; repeat 3");
+    let (endless, _) = steps(
+        ":\n        block:\n            linear 0.5 xpos 0.3\n            repeat\n        time 40\n        xpos 0.4",
+    );
+    assert_eq!(endless, "pos_x 0.3 over 0.5; repeat");
+    // Loops in loops end somewhere.
+    let nested = "        block:\n            linear 0.1 xpos 0.3\n            linear 0.1 xpos 0.4\n            repeat 90000\n";
+    let (long, notes) = steps(&format!(":\n{nested}        ypos 0.5"));
+    assert!((100..1000).contains(&long.split("; ").count()), "{}", long.len());
+    assert!(notes.iter().any(|n| n.message.contains("too long to write out")), "{notes:?}");
+    // A loop that only waits, and one after something that another movement takes over.
+    let waits = "xpos 0.3\n            block:\n                time 0.3\n                repeat";
+    let after = "linear 0.5 alpha 0.5\n            block:\n                linear 0.5 xoffset 10\n                repeat";
+    for (block, expected) in [(waits, "pos_x 0.3 opacity 1"), (after, "opacity 1; pause 0.5; x 10 over 0.5")]
+    {
+        let (both, _) = steps(&format!(
+            ":\n        parallel:\n            {block}\n        parallel:\n            alpha 1.0"
+        ));
+        assert_eq!(both, expected);
+    }
+}
+
 #[test]
 fn pictures_of_several_images_and_colors_go_to_the_settings() {
     let dir = std::env::temp_dir().join(format!("kulisa-renpy-pictures-{}", std::process::id()));
