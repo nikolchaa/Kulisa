@@ -156,6 +156,7 @@ impl StoryHost {
             lua.create_function(|lua, (name, opts): (String, Option<Table>)| {
                 let t = lua.create_table()?;
                 if let Some(opts) = opts {
+                    crate::game::check_character(lua, &opts);
                     for pair in opts.pairs::<LuaValue, LuaValue>() {
                         let (k, v) = pair?;
                         t.raw_set(k, v)?;

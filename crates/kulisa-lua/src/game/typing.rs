@@ -93,7 +93,7 @@ pub(super) fn install(lua: &Lua, input: &Table) -> mlua::Result<()> {
         // start_text{ id = "widget id" } or start_text{ rect = { x, y, width, height } }: the field
         // the on-screen keyboard must not cover (the view lifts when it would).
         lua.create_function(|lua, opts: Option<Table>| {
-            let focus = match opts {
+            let focus = match &opts {
                 None => None,
                 Some(o) => match (o.get::<LuaValue>("id")?, o.get::<LuaValue>("rect")?) {
                     (LuaValue::String(s), _) => Some(Focus::Widget(s.to_string_lossy().to_string())),
@@ -105,6 +105,7 @@ pub(super) fn install(lua: &Lua, input: &Table) -> mlua::Result<()> {
                 },
             };
             with(lua, |st| {
+                super::hints::options(st, "kulisa.input.start_text", opts.as_ref(), &["id", "rect"]);
                 st.typing.focus = focus;
                 if !st.typing.active {
                     st.typing.active = true;

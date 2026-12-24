@@ -188,6 +188,8 @@ pub(super) fn install(lua: &Lua, k: &Table) -> mlua::Result<()> {
         lua.create_function(|lua, (path, opts): (String, Option<Table>)| {
             let options = options(opts.as_ref())?;
             with(lua, |st| {
+                let known = ["loop", "paused", "volume", "channel"];
+                super::hints::options(st, "kulisa.video.play", opts.as_ref(), &known);
                 let location = rt(st.assets.video(&path))?;
                 if let Some(channel) = &options.channel
                     && let Some(audio) = &st.audio

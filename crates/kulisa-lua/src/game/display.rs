@@ -4,10 +4,11 @@
 //! fullscreen, quit).
 
 use kulisa_core::{ScaleMode, Vec2, Viewport, parse_aspect};
+use kulisa_platform::SETTINGS;
 use mlua::{Table, Value as LuaValue};
 
-use super::State;
 use super::api::number;
+use super::{State, hints};
 
 /// The kind of device, from the OS and screen size.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -235,6 +236,17 @@ pub(crate) fn configure(st: &mut State, t: &Table, modes: &[(&str, ScaleMode)]) 
     viewport.aspect = p.aspect.flatten();
     apply(st, viewport, p.orientation.unwrap_or(Orientation::Auto));
     Ok(())
+}
+
+/// Tells about misspelled options of `kulisa.display{}`, which are the settings of `[display]`.
+pub(crate) fn check(st: &mut State, t: &Table) {
+    let known = |section| SETTINGS.iter().find(|(s, _)| *s == section).map_or(&[][..], |(_, k)| k);
+    hints::options(st, "kulisa.display", t, known("display"));
+    for form in ["phone", "tablet", "desktop"] {
+        let profile = t.raw_get::<Table>(form).ok();
+        let known = known("display.phone");
+        hints::options(st, &format!("`{form}` of kulisa.display"), profile.as_ref(), known);
+    }
 }
 
 /// Uses `viewport` and asks the runtime for the orientation (and, on desktop at startup,

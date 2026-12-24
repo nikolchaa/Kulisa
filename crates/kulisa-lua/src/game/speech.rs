@@ -70,6 +70,8 @@ pub(super) fn install(lua: &Lua, k: &Table) -> mlua::Result<()> {
                 _ => None,
             };
             with(lua, |st| {
+                let known = ["interrupt", "volume", "language"];
+                super::hints::options(st, "kulisa.speech.say", opts.as_ref(), &known);
                 let language = language.unwrap_or_else(|| {
                     st.lang.current.clone().unwrap_or_else(|| st.config.source_language.clone())
                 });

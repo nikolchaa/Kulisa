@@ -6,6 +6,7 @@ use std::collections::HashMap;
 
 use kulisa_core::{Color, Node, NodeId, NodeKind, Rect, Slice, Vec2};
 use kulisa_render::Renderer;
+use kulisa_story::suggest;
 use kulisa_text::{Align as TextAlignment, TextBox, TextStyle, TextSystem, Typewriter};
 use kulisa_ui::{
     Align, Anchor, Area, Areas, Deps, Element, Fill, Gestures, Justify, Kind, Layout, Look, Measure, Sides,
@@ -16,7 +17,7 @@ use mlua::{
 };
 
 use super::api::{NO_FONT, NodeRef, color, image_arg, layout_text, number, rt, shared, with};
-use super::{Shared, State, TextNode, report};
+use super::{Shared, State, TextNode, hints, report};
 
 /// The scene nodes of one widget.
 #[derive(Debug, Default)]
@@ -149,6 +150,105 @@ fn read(st: &mut State, values: &Table, v: LuaValue) -> mlua::Result<LuaValue> {
 
 // ---------------------------------------------------------------------------------------
 // Widget tables to elements
+
+/// The properties of every widget.
+const WIDGET: &[&str] = &[
+    "visible",
+    "key",
+    "id",
+    "width",
+    "height",
+    "grow",
+    "min_width",
+    "min_height",
+    "max_width",
+    "max_height",
+    "padding",
+    "margin",
+    "gap",
+    "align",
+    "justify",
+    "anchor",
+    "x",
+    "y",
+    "selected",
+    "disabled",
+    "autofocus",
+    "on_click",
+    "on_change",
+    "on_press",
+    "on_drag",
+    "block",
+    "clip",
+    "cursor",
+];
+/// How a widget looks, also with one of [`STATES`] in front.
+const LOOKS: &[&str] =
+    &["background", "image", "bar", "thumb", "tint", "color", "opacity", "slice", "slice_scale"];
+const STATES: &[&str] = &["hover_", "pressed_", "selected_", "disabled_"];
+/// The kinds of widgets, and the properties that only they have.
+const KINDS: &[(&str, &[&str])] = &[
+    ("box", &["layout"]),
+    ("row", &["layout"]),
+    ("column", &["layout"]),
+    ("grid", &["layout", "columns"]),
+    ("spacer", &["layout"]),
+    ("button", &["layout"]),
+    ("text", &["text", "size", "font", "line_height", "cps", "fade"]),
+    ("image", &[]),
+    ("slider", &["value", "min", "max", "step", "vertical", "thumb_size"]),
+    ("scroll", &["direction", "start"]),
+    ("node", &["node"]),
+    (
+        "input",
+        &[
+            "layout",
+            "value",
+            "placeholder",
+            "max_length",
+            "password",
+            "edit",
+            "on_submit",
+            "size",
+            "font",
+            "placeholder_color",
+        ],
+    ),
+];
+
+/// Tells about mistakes in the new widget `t`, in development runs: properties that do nothing, and
+/// broken tags in its text.
+pub(super) fn check(st: &mut State, kind: &str, t: &Table) {
+    let own = KINDS.iter().find(|(k, _)| *k == kind).map_or(&[][..], |(_, own)| own);
+    let look = |name: &str| {
+        let name = STATES.iter().find_map(|s| name.strip_prefix(s)).unwrap_or(name);
+        LOOKS.contains(&name)
+    };
+    let known = |name: &str| WIDGET.contains(&name) || own.contains(&name) || look(name);
+    for name in hints::unknown(st, t, known) {
+        let states: Vec<String> =
+            STATES.iter().flat_map(|s| LOOKS.iter().map(move |l| format!("{s}{l}"))).collect();
+        let all = [WIDGET, own, LOOKS].concat().into_iter().chain(states.iter().map(String::as_str));
+        let help = match KINDS.iter().find(|(_, own)| own.contains(&name.as_str())) {
+            Some((other, _)) => format!("; kulisa.ui.{other} takes it"),
+            None => suggest(&name, all).map_or_else(String::new, |s| format!("; did you mean `{s}`?")),
+        };
+        st.hint(&format!("kulisa.ui.{kind} has no property `{name}`{help}"));
+    }
+    if let ("text", Ok(LuaValue::String(text))) = (kind, t.raw_get("text")) {
+        hints::text(st, &text.to_string_lossy(), true);
+    }
+    // `background = { image = "frame.png", tint = "#ffb454" }`.
+    for (name, fill) in t.pairs::<LuaValue, LuaValue>().flatten() {
+        if let (LuaValue::String(name), LuaValue::Table(fill)) = (name, fill)
+            && look(&name.to_string_lossy())
+            && fill.raw_get::<LuaValue>("image").is_ok_and(|v| !v.is_nil())
+        {
+            let what = format!("`{}` of kulisa.ui.{kind}", name.to_string_lossy());
+            hints::options(st, &what, &fill, &["image", "tint"]);
+        }
+    }
+}
 
 struct Convert<'a> {
     st: &'a mut State,
@@ -847,8 +947,8 @@ fn sync_text(st: &mut State, w: &mut Widget<UiNodes>, group: NodeId, inner: Rect
         node.style = text_style(&t, color, Some(wrap));
         node.text.typewriter = Typewriter { cps: t.cps, fade: t.fade };
     }
-    if let Err(e) = layout_text(st, id, restart) {
-        log::warn!("{e}");
+    if layout_text(st, id, restart).is_err() {
+        hints::text(st, &t.markup, false);
         if let Some(node) = st.texts.get_mut(&id) {
             node.markup = kulisa_text::escape(&t.markup);
         }
@@ -976,6 +1076,7 @@ pub(crate) fn api(lua: &Lua) -> mlua::Result<Table> {
                 None => (100, false, false, Area::Safe),
             };
             with(lua, |st| {
+                hints::options(st, "kulisa.ui.screen", opts.as_ref(), &["z", "modal", "nav", "area"]);
                 st.ui.defs.insert(name.clone(), ScreenDef { build, z, modal, nav, area: a });
                 if st.ui.ui.screen(&name).is_some() {
                     st.ui.ui.show(&name, z, modal, a);

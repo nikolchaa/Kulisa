@@ -155,6 +155,24 @@ pub struct GameConfig {
 pub const ORIENTATIONS: &[&str] = &["auto", "landscape", "portrait", "any"];
 pub const QUALITY_TIERS: &[&str] = &["auto", "low", "medium", "high"];
 
+const DISPLAY: &[&str] = &["width", "height", "scale", "aspect", "orientation"];
+
+/// The settings that the engine and the build tools read, per section. A game may add its own
+/// (its scripts read them from `kulisa.config`), so a name that is not here can still be right.
+pub const SETTINGS: &[(&str, &[&str])] = &[
+    ("game", &["id", "title", "version", "build", "icon", "language", "language_name"]),
+    ("display", &["width", "height", "scale", "aspect", "orientation", "phone", "tablet", "desktop"]),
+    ("display.phone", DISPLAY),
+    ("display.tablet", DISPLAY),
+    ("display.desktop", DISPLAY),
+    ("window", &["size", "fullscreen", "background"]),
+    ("quality", &["tier"]),
+    ("android", &["package", "keystore", "key_alias"]),
+    ("ios", &["bundle_id", "identity", "provisioning_profile"]),
+    ("macos", &["bundle_id", "identity", "notary_profile"]),
+    ("steam", &["app_id", "sdk"]),
+];
+
 /// Whether `id` can name storage folders and packages.
 pub fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')

@@ -651,7 +651,7 @@ impl Vm {
         })
     }
 
-    fn position_loc(&self) -> Option<Loc> {
+    pub fn position_loc(&self) -> Option<Loc> {
         let f = self.frames.last()?;
         let code = self.program.labels.get(&f.label)?;
         let stmt = *code.op_stmt.get(f.pc as usize)?;

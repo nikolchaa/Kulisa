@@ -2,6 +2,8 @@
 //! bitmap font, so they show even when the game has no fonts or failed to start. It shows
 //! every error in development runs, and otherwise the errors no `error` handler takes.
 
+use std::collections::HashSet;
+
 use kulisa_core::{Color, Node, NodeKind, Quad, Rect, Scene, Sprite, TextureId, UVec2, Vec2};
 use kulisa_render::{Image, Renderer};
 
@@ -23,6 +25,10 @@ pub(crate) struct ErrorView {
     pub visible: bool,
     /// Development run: every error shows, with reload hints.
     pub dev: bool,
+    /// What [`super::State::hint`] showed: each mistake shows once.
+    pub hinted: HashSet<String>,
+    /// The broken texts of the story's current line, with its place ([`super::hints::said`]).
+    pub said: Vec<(String, String)>,
     /// The pointer whose press hid the view: its release is not passed on.
     pub swallow_release: Option<u32>,
     dirty: bool,
@@ -48,6 +54,12 @@ impl ErrorView {
         self.dropped = 0;
         self.visible = false;
         self.scene = None;
+    }
+
+    /// Hides the view and starts over: what is still wrong shows again.
+    pub fn clear(&mut self) {
+        self.hide();
+        self.hinted.clear();
     }
 
     pub fn messages(&self) -> &[String] {

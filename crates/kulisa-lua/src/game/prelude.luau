@@ -1,6 +1,9 @@
 -- Kulisa Luau prelude: coroutine scheduling. Runs before the sandbox is enabled, so it can
 -- still add fields to the `kulisa` table.
 
+-- Only there in development runs: they tell about options and widget properties that do nothing.
+local check, check_widget = kulisa._check, kulisa._check_widget
+
 local tasks = {}
 
 local function resume(co, ...)
@@ -92,11 +95,16 @@ end
 
 function kulisa.video.cutscene(path, opts)
     opts = opts or {}
+    if check then
+        check("kulisa.video.cutscene", opts, { "loop", "paused", "volume", "channel", "skippable", "on_done" })
+    end
     local ui = kulisa.ui
     if cutscene then
         cutscene.skip()
     end
-    local video = kulisa.video.play(path, opts)
+    local video = kulisa.video.play(path, {
+        loop = opts.loop, paused = opts.paused, volume = opts.volume, channel = opts.channel,
+    })
     local layer = kulisa.layer({ parallax = 0, z = 2 ^ 30 })
     local back = kulisa.sprite({ parent = layer, tint = "#000000" })
     local picture = kulisa.sprite({ parent = layer, image = video.image, visible = false })
@@ -174,8 +182,15 @@ function kulisa.animate(node, t, opts)
         if wrong then
             error(`step {i} of the animation: {wrong}`, 2)
         end
+        if check then
+            check(`step {i} of the animation`, step, { "props", "time", "ease" })
+        end
     end
     opts = opts or {}
+    if check then
+        check("the animation", t, { "steps", "times" })
+        check("kulisa.animate", opts, { "instant" })
+    end
     local times = t.times or 1
     local base = {
         x = node.x, y = node.y, rotation = node.rotation, opacity = node.opacity,
@@ -250,6 +265,9 @@ end
 -- down. `fps` plays them (`from`, `to`, `loop = false` to stop at the end). The handle has
 -- `frame`, `done`, `show(n)` and `stop()`.
 function kulisa.frames(node, opts)
+    if check then
+        check("kulisa.frames", opts, { "cols", "rows", "from", "to", "fps", "loop" })
+    end
     local cols, rows = opts.cols or 1, opts.rows or 1
     local first, last = opts.from or 1, opts.to or cols * rows
     node.width, node.height = node.width / cols, node.height / rows
@@ -345,6 +363,9 @@ do
     local function kind(k)
         return function(t)
             t = t or {}
+            if check_widget then
+                check_widget(k, t)
+            end
             t._kind = k
             return t
         end
@@ -359,12 +380,18 @@ do
             opts.text = t
             t = opts
         end
+        if check_widget then
+            check_widget("text", t)
+        end
         t._kind = "text"
         return t
     end
     -- Empty space that takes what is left in a row or column.
     function ui.spacer(t)
         t = t or {}
+        if check_widget then
+            check_widget("spacer", t)
+        end
         t._kind = "box"
         t.width = t.width or "fill"
         t.height = t.height or "fill"
@@ -529,6 +556,9 @@ do
         local value = opts.value
         if type(value) ~= "table" and type(value) ~= "userdata" then
             error("ui.input needs `value = signal`", 2)
+        end
+        if check_widget then
+            check_widget("input", opts)
         end
         local text = value() or ""
         local editing = active_id() == id

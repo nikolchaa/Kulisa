@@ -150,7 +150,7 @@ fn text_nodes_lay_out_and_type() {
     g.eval::<()>("t", "label.text = 'Hi'").unwrap();
     assert!(g.eval::<f32>("t", "return label.width").unwrap() < w);
     let err = g.eval::<()>("t", "label.text = '{b}open'").unwrap_err();
-    assert!(err.contains("text markup"), "{err}");
+    assert!(err.contains("`{b}` is never closed with `{/b}`, in the text \"{b}open\""), "{err}");
 }
 
 const STORY: &str = r#"

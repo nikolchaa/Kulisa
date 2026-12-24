@@ -7,6 +7,7 @@
 mod api;
 mod display;
 mod errors;
+mod hints;
 mod hit;
 mod interact;
 mod lang;
@@ -37,13 +38,14 @@ use kulisa_render::{Image, Renderer, SurfaceTarget};
 use kulisa_story::{Event, Program, Stage, Vm};
 use kulisa_text::{TextBox, TextStyle, TextSystem};
 use kulisa_ui::Gesture;
-use mlua::{Function, IntoLuaMulti, Lua, Table, Value as LuaValue};
+use mlua::{Function, IntoLuaMulti, Lua, Table, Value as LuaValue, WeakLua};
 
 use crate::story::{StoryHost, from_value, merge_persistent, persistent_data};
 pub use display::{Device, FormFactor, Orientation, Requests};
 pub use speech::SpeechRequest;
 
 const PRELUDE: &str = include_str!("prelude.luau");
+const PRELUDE_NAME: &str = "kulisa/prelude.luau";
 
 pub(crate) type Shared = Rc<RefCell<State>>;
 
@@ -84,6 +86,8 @@ pub(crate) struct StoryState {
 }
 
 pub(crate) struct State {
+    /// The Luau state, for the line that runs now ([`State::hint`]).
+    lua: WeakLua,
     pub assets: Assets,
     pub renderer: Renderer,
     pub scene: Scene,
@@ -152,6 +156,8 @@ pub(crate) struct State {
     pub speech: Vec<speech::SpeechRequest>,
     pub config: GameConfig,
     pub errors: errors::ErrorView,
+    /// What the scripts read from characters, once a story needed it ([`hints::character`]).
+    scripts: Option<hints::Scripts>,
     /// A development reload was asked for (Shift+R); the runtime picks it up.
     pub reload_requested: bool,
     /// The first error `kulisa.toml` or `main.luau` raised at startup.
@@ -288,6 +294,15 @@ impl State {
             Some(a) => a.stop(channel, fade),
             None => Ok(()),
         }
+    }
+}
+
+/// For the story host, which can also run without a game: [`hints::character`].
+pub(crate) fn check_character(lua: &Lua, options: &Table) {
+    if let Some(shared) = lua.app_data_ref::<Shared>()
+        && let Ok(mut st) = shared.try_borrow_mut()
+    {
+        hints::character(&mut st, options);
     }
 }
 
@@ -472,6 +487,7 @@ pub(crate) fn story_advance(lua: &Lua, shared: &Shared) -> Result<(), String> {
         st.flush_story_persistent();
         seen
     };
+    hints::said(&mut shared.borrow_mut(), events.last());
     dispatch(lua, shared, events, &seen).map_err(|e| e.to_string())
 }
 
@@ -714,7 +730,9 @@ impl Game {
         let white =
             ImageInfo { id: renderer.create_texture(&Image::solid(4, 4, [255; 4])), size: UVec2::splat(4) };
         let viewport = Viewport::new(1920.0, 1080.0, ScaleMode::Expand);
+        let lua = Lua::new();
         let mut state = State {
+            lua: lua.weak(),
             assets,
             renderer,
             scene: Scene::new(viewport.design),
@@ -769,6 +787,7 @@ impl Game {
             speech: Vec::new(),
             config,
             errors: Default::default(),
+            scripts: None,
             reload_requested: false,
             start_error: None,
             quality: Default::default(),
@@ -782,8 +801,8 @@ impl Game {
         state.errors.dev = dev;
         steam::connect(&mut state);
         let lang_error = lang::load(&mut state).and_then(|()| lang::choose(&mut state)).err();
+        hints::settings(&mut state);
         let shared = Rc::new(RefCell::new(state));
-        let lua = Lua::new();
         // Luau resolves global paths like `kulisa.screen.mode` once, when a function loads, if
         // it may assume globals never change (the sandbox lets it). The `kulisa` table holds
         // live values (the camera, the screen, the window), so its paths are read every time.
@@ -793,7 +812,7 @@ impl Game {
         let config = config_value(&lua, &ConfigValue::Table(shared.borrow().config.raw.root.clone()));
         let k: Table = lua.globals().get("kulisa").expect("the kulisa table");
         k.set("config", config.expect("converting the config")).expect("setting kulisa.config");
-        lua.load(PRELUDE).set_name("@kulisa/prelude.luau").exec().expect("running the prelude");
+        lua.load(PRELUDE).set_name(format!("@{PRELUDE_NAME}")).exec().expect("running the prelude");
         let host_error = host.and_then(|h| h(&lua).err()).map(|e| format!("host API: {e}"));
         lua.sandbox(true).expect("enabling the sandbox");
         // After the sandbox, so stories see the game's globals.
@@ -968,6 +987,12 @@ impl Game {
     /// The errors the error view shows (newest last); empty when it is hidden.
     pub fn shown_errors(&self) -> Vec<String> {
         self.state.borrow().errors.messages().to_vec()
+    }
+
+    /// The mistakes in the game's files that this development run told about (see [`hints`]), also
+    /// the ones that the error view does not show any more.
+    pub fn hints(&self) -> Vec<String> {
+        self.state.borrow().errors.hinted.iter().cloned().collect()
     }
 
     /// Whether the player asked for a development reload (Shift+R) since the last call.

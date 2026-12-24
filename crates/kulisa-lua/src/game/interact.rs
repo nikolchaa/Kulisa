@@ -12,7 +12,7 @@ use mlua::{
 };
 
 use super::api::{NodeRef, node_size, number, with};
-use super::{Shared, State, hit, report};
+use super::{Shared, State, hints, hit, report};
 
 /// Added to a lifted node's `z` while it is dragged.
 const LIFT: i32 = 10_000;
@@ -738,6 +738,53 @@ fn pick<T: Copy>(o: &Table, key: &str, names: &[(&str, T)]) -> mlua::Result<Opti
     }
 }
 
+const DRAG: &[&str] = &[
+    "on_start",
+    "on_move",
+    "on_drop",
+    "on_reject",
+    "on_click",
+    "on_end",
+    "tag",
+    "home",
+    "bounds",
+    "axis",
+    "lift",
+    "snap_time",
+    "rect",
+    "polygon",
+    "alpha",
+    "enabled",
+];
+const ZONE: &[&str] = &[
+    "on_enter",
+    "on_leave",
+    "on_drop",
+    "on_reject",
+    "accept",
+    "snap",
+    "by",
+    "capacity",
+    "rect",
+    "polygon",
+    "alpha",
+    "enabled",
+];
+const SPOT: &[&str] = &[
+    "on_click",
+    "on_press",
+    "on_release",
+    "on_enter",
+    "on_leave",
+    "priority",
+    "block",
+    "cursor",
+    "rect",
+    "polygon",
+    "alpha",
+    "enabled",
+];
+
 fn create_drag(lua: &Lua, (node, o): (AnyUserData, Option<Table>)) -> mlua::Result<Handle> {
     let node = NodeRef(node.borrow::<NodeRef>()?.0);
     let o = match o {
@@ -758,6 +805,7 @@ fn create_drag(lua: &Lua, (node, o): (AnyUserData, Option<Table>)) -> mlua::Resu
     let lift = o.get::<Option<bool>>("lift")?.unwrap_or(true);
     let snap_time = o.get::<Option<f32>>("snap_time")?.unwrap_or(0.15);
     with(lua, |st| {
+        hints::options(st, "kulisa.drag", &o, DRAG);
         let area = area_of(st, &node, &o, true)?;
         let id = {
             st.interact.next += 1;
@@ -812,6 +860,7 @@ fn create_zone(lua: &Lua, (node, o): (AnyUserData, Option<Table>)) -> mlua::Resu
     let by = pick(&o, "by", &[("pointer", By::Pointer), ("center", By::Center)])?.unwrap_or(By::Pointer);
     let capacity = o.get::<Option<usize>>("capacity")?;
     with(lua, |st| {
+        hints::options(st, "kulisa.drop_zone", &o, ZONE);
         let area = area_of(st, &node, &o, true)?;
         st.interact.next += 1;
         let id = st.interact.next;
@@ -834,6 +883,7 @@ fn create_spot(lua: &Lua, (node, o): (AnyUserData, Option<Table>)) -> mlua::Resu
         None => None,
     };
     with(lua, |st| {
+        hints::options(st, "kulisa.hotspot", &o, SPOT);
         let area = area_of(st, &node, &o, true)?;
         st.interact.next += 1;
         let id = st.interact.next;

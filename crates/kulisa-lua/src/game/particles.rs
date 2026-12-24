@@ -6,12 +6,12 @@ use kulisa_render::Image;
 use mlua::{Table, Value as LuaValue};
 
 use super::api::{color, image_arg, number};
-use super::{ImageInfo, State};
+use super::{ImageInfo, State, hints};
 
-/// Options `kulisa.particles` reads itself (the rest are node properties).
+/// Options `kulisa.particles` reads itself (the rest are node properties). The last two only
+/// count when the node is made.
 pub(crate) const OPTIONS: &[&str] = &[
     "image",
-    "capacity",
     "rate",
     "emitting",
     "emitter",
@@ -38,8 +38,9 @@ pub(crate) const OPTIONS: &[&str] = &[
     "animate",
     "stretch",
     "time_scale",
-    "warm_up",
     "seed",
+    "capacity",
+    "warm_up",
 ];
 
 /// The particle systems in the scene and their GPU buffers.
@@ -345,6 +346,7 @@ pub(crate) fn reset(st: &mut State, id: NodeId) -> mlua::Result<()> {
 
 /// `ps:set{...}`: changes any of the options.
 pub(crate) fn set_options(st: &mut State, id: NodeId, o: &Table) -> mlua::Result<()> {
+    hints::options(st, "particles:set", o, &OPTIONS[..OPTIONS.len() - 2]);
     let white = st.white.id;
     let mut ps = std::mem::replace(system(st, id)?, ParticleSystem::new(white, 1));
     let r = configure(st, &mut ps, o);

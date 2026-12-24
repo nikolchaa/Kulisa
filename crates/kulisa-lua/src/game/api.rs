@@ -18,6 +18,7 @@ use mlua::{
 };
 
 use super::display;
+use super::hints;
 use super::hit;
 use super::media::{self, TransitionSpec};
 use super::mesh;
@@ -200,6 +201,7 @@ fn effects(st: &mut State, v: &LuaValue) -> mlua::Result<Vec<Effect>> {
         out.push(match item? {
             LuaValue::UserData(ud) => Effect::new(ud.borrow::<ShaderRef>().map_err(|_| bad())?.0, [0.0; 16]),
             LuaValue::Table(e) => {
+                hints::options(st, "an effect", &e, &["shader", "params", "mask", "input", "scale"]);
                 let shader = e.get::<AnyUserData>("shader").map_err(|_| bad())?;
                 let shader = shader.borrow::<ShaderRef>().map_err(|_| bad())?.0;
                 let p = match e.get::<LuaValue>("params")? {
@@ -374,6 +376,7 @@ impl UserData for TransitionRef {
 
 /// `kulisa.screen.transition{ shader, time, ease, mask, params }`.
 fn transition_spec(st: &mut State, o: &Table) -> mlua::Result<TransitionSpec> {
+    hints::options(st, "a transition", o, &["shader", "time", "ease", "mask", "params"]);
     let shader = match o.get::<LuaValue>("shader")? {
         LuaValue::UserData(ud) => ud.borrow::<ShaderRef>()?.0,
         LuaValue::String(s) => rt(load_shader(st, &s.to_string_lossy()))?,
@@ -457,7 +460,8 @@ pub(crate) fn layout_text(st: &mut State, id: NodeId, restart: bool) -> Result<(
     let scale = st.scale();
     let State { texts, text, renderer, .. } = st;
     let Some(node) = texts.get_mut(&id) else { return Ok(()) };
-    let rich = kulisa_text::parse(&node.markup).map_err(|e| format!("text markup {e}"))?;
+    let rich = kulisa_text::parse(&node.markup)
+        .map_err(|e| format!("{}, in the text \"{}\"", e.message, node.markup))?;
     if !rich.text.is_empty() && !text.has_fonts() {
         return Err(NO_FONT.into());
     }
@@ -975,8 +979,10 @@ fn read_tween(node: NodeId, camera: bool, props: Table, opts: LuaValue) -> mlua:
 }
 
 fn tween(lua: &Lua, node: NodeId, camera: bool, props: Table, opts: LuaValue) -> mlua::Result<TweenRef> {
+    let options = opts.as_table().cloned();
     let t = read_tween(node, camera, props, opts)?;
     with(lua, |st| {
+        hints::options(st, "a tween", options.as_ref(), &["time", "delay", "ease", "yoyo", "repeat"]);
         if !camera {
             node_of(st, node)?;
         }
@@ -1298,10 +1304,12 @@ fn story_files(st: &State, files: Option<Vec<String>>) -> Result<Vec<(String, St
 }
 
 /// Compiles the story `files` (every `.kulisa` file when `None`).
-pub(crate) fn compile_story(st: &State, files: Option<Vec<String>>) -> Result<Program, String> {
+pub(crate) fn compile_story(st: &mut State, files: Option<Vec<String>>) -> Result<Program, String> {
     let sources = story_files(st, files)?;
     let refs: Vec<(&str, &str)> = sources.iter().map(|(f, s)| (f.as_str(), s.as_str())).collect();
-    compile_translated(&refs, &st.lang.languages).map_err(|e| e.to_string())
+    let program = compile_translated(&refs, &st.lang.languages).map_err(|e| e.to_string())?;
+    hints::tags(st, &program);
+    Ok(program)
 }
 
 /// Compiles the Luau of a compiled story.
@@ -1384,6 +1392,10 @@ fn story_api(lua: &Lua) -> mlua::Result<Table> {
                 opts.as_ref().map(|o| o.get::<Option<usize>>("ops")).transpose()?.flatten().unwrap_or(64);
             let images =
                 rt(with_story(&shared(lua), true, |s| Ok(s.vm.upcoming(label.as_deref(), ops.min(4096)))))?;
+            with(lua, |st| {
+                hints::options(st, "kulisa.story.upcoming", opts.as_ref(), &["label", "ops"]);
+                Ok(())
+            })?;
             let list = lua.create_table()?;
             for words in images {
                 list.raw_push(lua.create_sequence_from(words)?)?;
@@ -1516,6 +1528,10 @@ fn state_api(lua: &Lua) -> mlua::Result<Table> {
         lua.create_function(|lua, (name, hooks): (String, Table)| {
             let save: Function = hooks.get("save")?;
             let load: Function = hooks.get("load")?;
+            with(lua, |st| {
+                hints::options(st, "kulisa.state.register", &hooks, &["save", "load"]);
+                Ok(())
+            })?;
             rt(with_story(&shared(lua), false, |s| {
                 s.host.register_state(&name, save, load).map_err(|e| e.to_string())
             }))
@@ -1569,10 +1585,12 @@ fn save_api(lua: &Lua) -> mlua::Result<Table> {
                 Some(id) => id,
                 None => with(lua, |st| Ok(st.config.id.clone()))?,
             };
-            let version = opts.map(|o| o.get::<Option<u32>>("version")).transpose()?.flatten().unwrap_or(1);
+            let version =
+                opts.as_ref().map(|o| o.get::<Option<u32>>("version")).transpose()?.flatten().unwrap_or(1);
             let storage = rt(Storage::new(&id, "saves"))?;
             let persist = rt(Storage::new(&id, "persistent"))?;
             with(lua, |st| {
+                hints::options(st, "kulisa.save.setup", opts.as_ref(), &["id", "version"]);
                 st.game_id = id;
                 st.storage = Some(storage);
                 st.persist = Some(persist);
@@ -1613,6 +1631,7 @@ fn save_api(lua: &Lua) -> mlua::Result<Table> {
                 Ok((body, s.last_line.clone()))
             }))?;
             with(lua, |st| {
+                hints::options(st, "kulisa.save.write", opts.as_ref(), &["title", "data", "thumbnail"]);
                 storage(st)?;
                 // This save replaces one of the slot still waiting for its thumbnail.
                 st.media.pending_saves.retain(|p| p.slot != slot);
@@ -1829,7 +1848,7 @@ fn audio_api(lua: &Lua) -> mlua::Result<Table> {
         "play",
         lua.create_function(|lua, (channel, path, opts): (String, String, Option<Table>)| {
             let mut o = PlayOptions::default();
-            if let Some(opts) = opts {
+            if let Some(opts) = &opts {
                 o.looping = opts.get::<Option<bool>>("loop")?.unwrap_or(false);
                 o.volume = opts.get::<Option<f32>>("volume")?.unwrap_or(1.0);
                 o.fade_in = opts.get::<Option<f32>>("fade")?.unwrap_or(0.0);
@@ -1837,7 +1856,11 @@ fn audio_api(lua: &Lua) -> mlua::Result<Table> {
                 o.rate = opts.get::<Option<f32>>("rate")?.unwrap_or(1.0);
                 o.pan = opts.get::<Option<f32>>("pan")?.unwrap_or(0.0);
             }
-            with(lua, |st| rt(st.play(&channel, &path, o)))
+            with(lua, |st| {
+                let known = ["loop", "volume", "fade", "crossfade", "rate", "pan"];
+                hints::options(st, "kulisa.audio.play", opts.as_ref(), &known);
+                rt(st.play(&channel, &path, o))
+            })
         })?,
     )?;
     t.set(
@@ -1914,6 +1937,28 @@ pub(super) fn install(lua: &Lua) -> mlua::Result<()> {
             Ok(())
         })?,
     )?;
+    // For the prelude, in development runs: names in options and widgets that nothing reads.
+    if shared(lua).borrow().errors.dev {
+        k.set(
+            "_check",
+            lua.create_function(|lua, (what, t, known): (String, Table, Vec<String>)| {
+                let known: Vec<&str> = known.iter().map(String::as_str).collect();
+                with(lua, |st| {
+                    hints::options(st, &what, &t, &known);
+                    Ok(())
+                })
+            })?,
+        )?;
+        k.set(
+            "_check_widget",
+            lua.create_function(|lua, (kind, t): (String, Table)| {
+                with(lua, |st| {
+                    super::ui::check(st, &kind, &t);
+                    Ok(())
+                })
+            })?,
+        )?;
+    }
     // For `kulisa.animate`: what is wrong with the `props` and `ease` of a step, if anything.
     k.set(
         "_check_tween",
@@ -1929,7 +1974,10 @@ pub(super) fn install(lua: &Lua) -> mlua::Result<()> {
         "display",
         lua.create_function(|lua, (first, h, mode): (LuaValue, Option<f32>, Option<LuaValue>)| {
             if let LuaValue::Table(t) = &first {
-                return with(lua, |st| display::configure(st, t, MODES));
+                return with(lua, |st| {
+                    display::check(st, t);
+                    display::configure(st, t, MODES)
+                });
             }
             let w = number(&first, "width")?;
             let h = h.ok_or_else(|| {
@@ -2091,7 +2139,10 @@ pub(super) fn install(lua: &Lua) -> mlua::Result<()> {
         "pick_all",
         lua.create_function(move |lua, (x, y, opts): (f32, f32, Option<Table>)| {
             let (root, alpha) = pick_args(&opts)?;
-            let ids = with(lua, |st| Ok(hit::pick_all(st, Vec2::new(x, y), root, alpha)))?;
+            let ids = with(lua, |st| {
+                hints::options(st, "kulisa.pick_all", opts.as_ref(), &["root", "alpha"]);
+                Ok(hit::pick_all(st, Vec2::new(x, y), root, alpha))
+            })?;
             lua.create_sequence_from(ids.into_iter().map(NodeRef))
         })?,
     )?;
@@ -2100,7 +2151,10 @@ pub(super) fn install(lua: &Lua) -> mlua::Result<()> {
         lua.create_function(move |lua, (x, y, opts): (f32, f32, Option<Table>)| {
             let (root, alpha) = pick_args(&opts)?;
             let filter = opts.as_ref().map(|o| o.get::<Option<Function>>("filter")).transpose()?.flatten();
-            let ids = with(lua, |st| Ok(hit::pick_all(st, Vec2::new(x, y), root, alpha)))?;
+            let ids = with(lua, |st| {
+                hints::options(st, "kulisa.pick", opts.as_ref(), &["root", "alpha", "filter"]);
+                Ok(hit::pick_all(st, Vec2::new(x, y), root, alpha))
+            })?;
             for id in ids {
                 // The filter runs Luau, so the state is not borrowed here.
                 if filter.as_ref().is_none_or(|f| f.call::<bool>(NodeRef(id)).unwrap_or(false)) {

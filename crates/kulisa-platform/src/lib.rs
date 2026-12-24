@@ -17,7 +17,9 @@ pub use assets::fetch;
 pub use assets::{Assets, MediaLocation, Pack, VIDEO_CACHE, is_game_file, is_video, normalize};
 #[cfg(not(target_arch = "wasm32"))]
 pub use assets::{build_pack, game_videos};
-pub use config::{CONFIG_FILE, Config, ConfigValue, GameConfig, ORIENTATIONS, QUALITY_TIERS, valid_id};
+pub use config::{
+    CONFIG_FILE, Config, ConfigValue, GameConfig, ORIENTATIONS, QUALITY_TIERS, SETTINGS, valid_id,
+};
 pub use device::{
     Motion, dev_override, language_override, profile_override, quality_override, safe_area_override,
     system_language,

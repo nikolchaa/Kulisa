@@ -3,8 +3,8 @@
 use kulisa_core::{Color, Mesh, NodeId, NodeKind, Rect, Vec2, Vec4};
 use mlua::{Buffer, Lua, Table, Value as LuaValue};
 
-use super::State;
 use super::api::{color, image_arg, number};
+use super::{State, hints};
 
 fn mesh_mut(st: &mut State, id: NodeId) -> mlua::Result<&mut Mesh> {
     match st.scene.get_mut(id).map(|n| &mut n.kind) {
@@ -194,6 +194,7 @@ pub(super) fn set_array(st: &mut State, id: NodeId, name: &str, v: &LuaValue) ->
 }
 
 pub(super) fn set_geometry(st: &mut State, id: NodeId, o: &Table) -> mlua::Result<()> {
+    hints::options(st, "mesh:set_geometry", o, &["positions", "uvs", "colors", "data", "indices"]);
     let keep = mesh_mut(st, id)?.texture;
     *mesh_mut(st, id)? = make_from_arrays(o, keep)?;
     Ok(())

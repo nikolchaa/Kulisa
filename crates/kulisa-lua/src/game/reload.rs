@@ -50,7 +50,7 @@ impl Game {
 
     /// Hides the error view and forgets its errors.
     pub fn clear_errors(&mut self) {
-        self.state.borrow_mut().errors.hide();
+        self.state.borrow_mut().errors.clear();
     }
 
     /// Applies changed game files (paths relative to the game). Returns true when the game
@@ -61,7 +61,10 @@ impl Game {
             return true;
         }
         if !changed.is_empty() {
-            self.state.borrow_mut().files = Default::default();
+            let mut st = self.state.borrow_mut();
+            st.files = Default::default();
+            // What is still wrong is reported again.
+            st.errors.clear();
         }
         let mut errors = Vec::new();
         let (mut story, mut resized) = (false, false);
@@ -119,10 +122,6 @@ impl Game {
         if story && let Err(e) = self.reload_story() {
             errors.push(e);
         }
-        if errors.is_empty() {
-            // A successful reload clears what the last attempt reported.
-            self.state.borrow_mut().errors.hide();
-        }
         for e in errors {
             report(&self.state, &e);
         }
@@ -140,7 +139,7 @@ impl Game {
             super::ui::refresh_all(&mut st);
         }
         let Some(files) = files else { return Ok(()) };
-        let program = compile_story(&self.state.borrow(), files)?;
+        let program = compile_story(&mut self.state.borrow_mut(), files)?;
         let resume = with_story(&self.state, false, |s| {
             let at = match s.waiting {
                 Waiting::Nothing | Waiting::Ended => None,
