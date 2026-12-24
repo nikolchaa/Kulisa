@@ -121,15 +121,16 @@ label start:
         pass
     # Ren'Py: while points < 3:
     #    $ points += 1
-    hide eileen with dissolve
+    hide eileen with moveoutright
     stop music fadeout 1
     return
 
 label lake:
-    scene bg lake with dissolve
+    scene bg lake with dissolve_1
     play sound "audio/sfx/splash.ogg"
     play voice "voice/e001.ogg"
     e -happy @ cold "The water is cold."
+    with vpunch
     pause 1
     jump start
 
@@ -144,10 +145,9 @@ label hill:
         c.speakers_file().unwrap(),
         "# Speakers the Ren'Py script named with strings.\ndefine speaker_sam = Character(\"Sam\")\n"
     );
-    assert_eq!(
-        c.images,
-        [("bg park".to_string(), "backgrounds/park_day.jpg".to_string(), "script.rpy".to_string(), 9)]
-    );
+    let images: Vec<(&str, &str, usize)> = c.images.iter().map(|(n, p, _, l)| (&**n, &**p, *l)).collect();
+    assert_eq!(images, [("bg park", "backgrounds/park_day.jpg", 9), ("eileen wave", "eileen happy.png", 10)]);
+    assert_eq!(c.transitions["dissolve_1"], "{ shader = \"shaders/dissolve.wgsl\", time = 1 }");
     assert_eq!(
         c.audio.iter().collect::<Vec<_>>(),
         ["audio/sfx/splash.ogg", "music/theme.ogg", "voice/e001.ogg"]
@@ -160,7 +160,6 @@ label hill:
 
     let notes: Vec<String> = c.notes.iter().map(|n| format!("{}: {}", n.line, n.message)).collect();
     for expected in [
-        "10: image `eileen wave` uses ATL animation",
         "15: screen `hud` was left out",
         "18: Python code is not converted",
         "28: `{w}` (wait for a click)",
@@ -168,8 +167,6 @@ label hill:
         "34: `window hide` was dropped",
         "49: `$` line not converted",
         "50: `while` loops are not converted",
-        "52: transition `moveoutright` became `dissolve`",
-        "61: `with vpunch` (a screen shake) was dropped",
     ] {
         assert!(notes.iter().any(|n| n.starts_with(expected)), "missing note `{expected}` in {notes:#?}");
     }
@@ -319,28 +316,22 @@ fn bindings_that_need_left_out_names_are_left_out() {
 }
 
 #[test]
-fn audio_parts_formats_and_animation_blocks() {
+fn audio_parts_and_formats() {
     let mut c = Converter::new(
         ["audio/ring.wav", "audio/theme.opus", "audio/old.aiff"].map(String::from).into_iter().collect(),
     );
-    let script = "define flash = Fade(0.1, 0.0, 0.5, color=\"#fff\")
-";
-    c.prescan(script);
     let out = c.convert(
         "t.rpy",
-        "define flash = Fade(0.1, 0.0, 0.5, color=\"#fff\")\nlabel start:\n    play sound \"<from 1 to 2.5>audio/ring.wav\"\n    play music theme\n    play sound \"audio/old.aiff\"\n    show hero happy:\n        xalign 0.2\n    with flash\n    $ award(name=\"First\", points=2)\n    \"[quiz.end] and [bad thing?]\"\n",
+        "label start:\n    play sound \"<from 1 to 2.5>audio/ring.wav\"\n    play music theme\n    play sound \"audio/old.aiff\"\n    $ award(name=\"First\", points=2)\n    \"[quiz.end] and [bad thing?]\"\n",
     );
     assert!(out.contains("play sound \"audio/ring.wav\""), "{out}");
     assert!(out.contains("play music \"audio/theme.opus\""), "{out}");
-    assert!(out.contains("    show hero happy\n    with fade\n"), "{out}");
     assert!(out.contains("# Ren'Py: $ award(name=\"First\", points=2)"), "{out}");
     assert!(out.contains("\"[quiz[\\\"end\\\"]] and [[bad thing?]\""), "{out}");
     has_note(&c, "partial playback `<from 1 to 2.5>` was dropped");
     has_note(&c, "`.aiff` audio does not play in Kulisa");
     assert!(!notes(&c).iter().any(|n| n.contains("`.opus`")), "Opus plays");
-    has_note(&c, "animation (ATL) blocks were dropped");
     has_note(&c, "`award(...)` calls Python code");
-    has_note(&c, "transition `flash` (the game's `Fade`) became `fade`");
     has_note(&c, "`[bad thing?]` in the text");
 }
 
@@ -566,7 +557,7 @@ fn images_made_from_files_keep_their_first_file() {
     let names: Vec<(&str, &str)> = c.images.iter().map(|(n, p, ..)| (n.as_str(), p.as_str())).collect();
     assert_eq!(names, [("goro_eyes_narrowblink", "images/goro_narrow.png"), ("wave", "images/wave1.webp")]);
     assert!(c.notes.iter().any(|n| n.message.contains("`DynamicBlink(...)` became its first image")));
-    assert!(c.notes.iter().any(|n| n.message.contains("image `sky` is not a plain file")));
+    assert_eq!(c.solids["sky"], "#000");
 }
 
 #[test]
@@ -801,7 +792,7 @@ jump .inner
     for want in [
         "define narrator_nvl = Character(\"\", { what_color = \"#666666\" })",
         "label chapter_start:",
-        "    with dissolve",
+        "    with fx",
         "    jump chapter_start",
         "label run_on:",
         "label run_on_scene:",
@@ -810,10 +801,268 @@ jump .inner
         assert!(out.contains(want), "`{want}` not in:\n{out}");
     }
     assert!(!out.contains("\nLine two"), "{out}");
+    assert_eq!(c.transitions["fx"], "config.transitions.dissolve");
     let mut stories = vec![("story/script.kulisa".to_string(), out)];
     let mut notes = Vec::new();
     super::drop_dead_jumps(&mut stories, &mut notes);
     // `.inner` sits inside an `if`, so it was flattened and the jump to it is left out.
     assert!(stories[0].1.contains("# Ren'Py: jump run_on_inner"), "{}", stories[0].1);
     assert!(notes.iter().any(|n| n.message.contains("no label `run_on_inner`")));
+}
+
+const MOVEMENT: &str = r##"
+define config.screen_width = 1280
+define config.screen_height = 720
+define charamove = MoveTransition(1.0)
+define persistent.fast = { 'master' : Dissolve(0.2) }
+define eyes = ImageDissolve("eyes.png", 2.0, 64)
+
+transform closeleft:
+    xpos 0.25 xanchor 0.5 yalign 1.0
+
+transform hop(height=20):
+    yoffset -height
+    linear 0.25 yoffset 0
+    pause 1.0
+    repeat
+
+transform spare:
+    alpha 0.5
+
+image logo turning:
+    "logo.png"
+    rotate 0
+    linear 2.0 rotate 360
+    repeat
+
+label start:
+    scene sky with eyes
+    show logo turning at truecenter
+    show mila happy at closeleft
+    with charamove
+    "Hello." with persistent.fast
+    show mila sad at closeleft:
+        alpha 0.0
+        parallel:
+            ease 0.5 alpha 1.0
+        parallel:
+            linear 1.0 xpos 640
+    show mila at hop
+    show mila:
+        xalign 0.5
+        block:
+            linear 0.5 xalign 1.0
+            linear 0.5 xalign 0.0
+            repeat
+    show mila happy as twin at right behind mila
+    with Pause(0.5)
+    show twin:
+        crop (0, 0, 100, 100)
+        xpos 0.75
+    show logo still
+    show logo turning at right
+    "It turns."
+    show logo turning:
+        linear 1.0 xalign 0.0
+    show logo turning:
+        linear 1.0 xalign 1.0
+    show logo still with dissolve
+    hide mila with spin
+    with None
+    "He comes in from the side."
+    show logo still at offscreenright
+    with None
+    stop music
+    show logo at right
+    with move
+    return
+"##;
+
+#[test]
+fn movement_converts() {
+    let mut c = Converter::default();
+    c.prescan(MOVEMENT);
+    let out = c.convert("t.rpy", MOVEMENT);
+    let expected = r##"label start:
+    scene sky with eyes
+    show logo turning at truecenter:
+        rotation 0
+        rotation 360 over 2
+        repeat
+    show mila happy at closeleft
+    with charamove
+    with fast
+    "Hello."
+    show mila sad at closeleft:
+        opacity 0
+        opacity 1 over 0.5 in_out_sine, pos_x 0.5 over 1
+    show mila at hop
+    show mila:
+        align_x 0.5
+    show mila:
+        align_x 1 over 0.5
+        align_x 0 over 0.5
+        repeat
+    show twin mila happy at right
+    pause 0.5
+    show twin:
+        pos_x 0.75
+    # Ren'Py: crop (0, 0, 100, 100)
+    show logo still:
+        rotation 0
+    show logo turning at right:
+        rotation 0
+        rotation 360 over 2
+        repeat
+    "It turns."
+    show logo turning:
+        rotation 0
+        align_x 0 over 1
+    animate logo logo_turning_loop
+    show logo turning:
+        align_x 1 over 1
+    show logo still
+    animate logo
+    with dissolve
+    hide mila with spin
+    "He comes in from the side."
+    show logo still at offscreenright
+    stop music
+    with none
+    show logo at right
+    with move
+    return
+"##;
+    assert_eq!(out, expected);
+    let movement = c.movement_file().unwrap();
+    let transforms = r##"# Places and movements of the Ren'Py game, for `show x at NAME` and steps.
+
+transform closeleft:
+    pos_x 0.25 anchor_x 0.5 align_y 1
+
+transform hop:
+    y -20
+    y 0 over 0.25
+    pause 1
+    repeat
+
+transform logo_turning_loop:
+    rotation 0
+    rotation 360 over 2
+    repeat
+"##;
+    assert_eq!(movement, transforms);
+    let program = kulisa_story::compile(&[("t.kulisa", &out), ("movement.kulisa", &movement)]);
+    assert!(program.is_ok(), "{}", program.err().unwrap());
+
+    assert_eq!(
+        notes(&c),
+        [
+            "45: `behind mila` was dropped",
+            "47: `crop` has no counterpart in steps, so it was left out",
+            "51: something turns around the point it stands on; in Ren'Py it is around its middle (2 times; this is the first)",
+            "58: the transition `spin` plays as a dissolve: it is made in Python",
+            "17: transforms that no picture of the story uses were left out: `spare`",
+        ]
+    );
+    let config = c.config();
+    let settings = |table: &str| &config.iter().find(|(t, _)| *t == table).unwrap().1;
+    assert_eq!(settings("background_scale").lines().last(), Some("config.background_scale = 1"));
+    assert!(settings("background_positions").contains("truecenter = { align_x = 0.5, align_y = 0.5 },"));
+    assert_eq!(
+        settings("transitions").lines().skip(1).collect::<Vec<_>>(),
+        [
+            "for name, transition in {",
+            "    charamove = { move = true, time = 1 },",
+            "    eyes = { shader = \"shaders/wipe.wgsl\", time = 2, params = { 6, 0.25 }, mask = \"masks/eyes.png\" },",
+            "    fast = { shader = \"shaders/dissolve.wgsl\", time = 0.2 },",
+            "    spin = config.transitions.dissolve,",
+            "} do",
+            "    config.transitions[name] = transition",
+            "end",
+        ]
+    );
+}
+
+#[test]
+fn pictures_of_several_images_and_colors_go_to_the_settings() {
+    let dir = std::env::temp_dir().join(format!("kulisa-renpy-pictures-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("game/images")).unwrap();
+    std::fs::create_dir_all(dir.join("game/fx")).unwrap();
+    for f in ["images/fire low.png", "fx/high.png", "fx/eyes.png"] {
+        std::fs::write(dir.join("game").join(f), b"png").unwrap();
+    }
+    let script = r##"
+image sky = Solid("#204060")
+image evening = "sky"
+image bg night = "black"
+image fire:
+    "fire low" with Dissolve(0.2)
+    pause 1
+    "fx/high.png" with Dissolve(0.2)
+    pause 1
+    "fire low"
+    pause 0.5
+    "fx/high.png"
+    pause 0.5
+    repeat
+image flame = "fire"
+image half:
+    "fire low"
+    pause 1
+    "gone.png"
+    pause 1
+    repeat
+image faint:
+    "#0000"
+    "#000" with Dissolve(3)
+define eyes = ImageDissolve("fx/eyes.png", 2.0)
+define lids = ImageDissolve("fx/lids.png", 2.0)
+
+label start:
+    scene evening with eyes
+    show flame with lids
+    return
+"##;
+    std::fs::write(dir.join("game/script.rpy"), script).unwrap();
+    let out = import(&dir).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let settings = |table: &str| -> Vec<&str> {
+        out.config.iter().filter(|(t, _)| *t == table).flat_map(|(_, lines)| lines.lines()).collect()
+    };
+    assert_eq!(
+        settings("solids"),
+        [
+            "config.solids[\"bg night\"] = \"#000\"",
+            "config.solids.evening = \"#204060\"",
+            "config.solids.faint = \"#000\"",
+            "config.solids.sky = \"#204060\"",
+        ]
+    );
+    let fire = [
+        "    { \"fire low\", 1, fade = 0.2 },",
+        "    { \"fire 2\", 1, fade = 0.2 },",
+        "    { \"fire low\", 0.5 },",
+        "    { \"fire 2\", 0.5 },",
+        "}",
+    ];
+    let mut frames = vec!["config.frames.fire = {"];
+    frames.extend(fire);
+    frames.push("config.frames.flame = {");
+    frames.extend(fire);
+    frames.extend(["config.frames.half = {", "    { \"fire low\", 1 },", "}"]);
+    assert_eq!(settings("frames"), frames);
+    let copies: Vec<&str> = out.copies.iter().map(|(_, to)| to.as_str()).collect();
+    assert_eq!(copies, ["images/fire low.png", "images/fire 2.png", "masks/eyes.png"]);
+    assert!(settings("transitions").contains(&"    lids = config.transitions.dissolve,"));
+    let said: Vec<&str> = out.notes.iter().map(|n| n.message.as_str()).collect();
+    assert_eq!(
+        said,
+        [
+            "image `half 2`: `gone.png` was not found",
+            "image `faint` shows only its last picture, as colors cannot play among images",
+            "the image `fx/lids.png` of a transition was not found; it plays as a dissolve",
+        ]
+    );
 }

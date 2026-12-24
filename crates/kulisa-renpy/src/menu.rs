@@ -524,7 +524,7 @@ fn tree(lines: &[Line]) -> Vec<Node> {
 }
 
 /// Splits at spaces outside brackets and strings, as the screen language reads them.
-fn words(s: &str) -> Vec<String> {
+pub(crate) fn words(s: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut word = String::new();
     let (mut depth, mut in_string, mut escaped) = (0i32, None, false);
@@ -1150,7 +1150,7 @@ fn split_top(s: &str) -> Vec<String> {
 }
 
 /// A Ren'Py color (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`) in a form Kulisa reads.
-fn color_of(s: &str) -> Option<String> {
+pub(crate) fn color_of(s: &str) -> Option<String> {
     let hex = s.strip_prefix('#')?;
     if !hex.chars().all(|c| c.is_ascii_hexdigit()) {
         return None;

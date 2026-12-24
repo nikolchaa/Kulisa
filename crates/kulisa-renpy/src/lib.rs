@@ -1,20 +1,23 @@
 //! Imports Ren'Py projects: `.rpy` scripts become `.kulisa` stories (labels, dialogue,
-//! menus, conditions, jumps and calls, scene/show/hide/with, music and sound, simple `$`
-//! lines), images are renamed the way Ren'Py names them, and everything that could not be
-//! converted is listed in notes (and left in the story as comments).
+//! menus, conditions, jumps and calls, scene/show/hide/with and their animations, music and
+//! sound, simple `$` lines), images are renamed the way Ren'Py names them, and everything that
+//! could not be converted is listed in notes (and left in the story as comments).
 //!
-//! Screens, transforms, styles and Python blocks are Ren'Py's own; Kulisa games do those in
-//! Luau, so they are reported rather than translated.
+//! Screens, styles and Python blocks are Ren'Py's own; Kulisa games do those in Luau, so they are
+//! reported rather than translated.
 
+mod atl;
 mod expr;
 mod layered;
 mod look;
 mod menu;
 mod text;
+mod transitions;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use atl::{Source, Steps};
 use expr::quote;
 
 /// Something the import changed, approximated or left out.
@@ -205,82 +208,6 @@ fn words_until<'a>(s: &'a str, stops: &[&str]) -> (Vec<&'a str>, Vec<&'a str>) {
     (all[..at].to_vec(), all[at..].to_vec())
 }
 
-/// Ren'Py's transitions as the ones Kulisa templates ship (fade, dissolve, wipes): the
-/// transition to use (none for `None` and screen shakes) and a note when it changed.
-fn transition(src: &str, defs: &BTreeMap<String, (String, String)>) -> (Option<String>, Option<String>) {
-    let src = src.trim();
-    let name = src.split('(').next().unwrap_or("").trim();
-    match name {
-        "None" => (None, None),
-        "fade" | "dissolve" | "wipeleft" | "wiperight" | "wipeup" | "wipedown" => (Some(name.into()), None),
-        "Dissolve" => (Some("dissolve".into()), None),
-        "Fade" => (Some("fade".into()), None),
-        "vpunch" | "hpunch" => (None, Some(format!("`with {name}` (a screen shake) was dropped"))),
-        n if n.starts_with("move")
-            || n.starts_with("ease")
-            || n.starts_with("slide")
-            || n.starts_with("push")
-            || n.starts_with("zoom")
-            || [
-                "pixellate",
-                "irisin",
-                "irisout",
-                "blinds",
-                "squares",
-                "ImageDissolve",
-                "CropMove",
-                "PushMove",
-            ]
-            .contains(&n) =>
-        {
-            (Some("dissolve".into()), Some(format!("transition `{name}` became `dissolve`")))
-        }
-        // The game's own: `define flash = Fade(0.1, 0, 0.5)`.
-        n if defs.contains_key(n) => {
-            let (to, from) = &defs[n];
-            (Some(to.clone()), Some(format!("transition `{n}` (the game's `{from}`) became `{to}`")))
-        }
-        n if is_ident(n) => (Some(n.into()), None),
-        _ => (None, Some(format!("transition `{src}` was dropped"))),
-    }
-}
-
-/// The transition of a layer dict (`{ 'master': dissolve }`, Ren'Py's per-layer `with`): the
-/// first layer's, if it is one the import knows.
-fn layer_transition(value: &str) -> Option<String> {
-    let toks = expr::tokenize(value.split('#').next().unwrap_or(value)).ok()?;
-    let [expr::Tok::Open('{'), expr::Tok::Str(_), expr::Tok::Colon, expr::Tok::Ident(t), ..] =
-        toks.as_slice()
-    else {
-        return None;
-    };
-    match transition(t, &BTreeMap::new()) {
-        (Some(to), _)
-            if to != *t
-                || ["fade", "dissolve", "wipeleft", "wiperight", "wipeup", "wipedown"]
-                    .contains(&t.as_str()) =>
-        {
-            Some(to)
-        }
-        _ => None,
-    }
-}
-
-/// Ren'Py's transition classes, for transitions games define (`define flash = Fade(...)`).
-const TRANSITION_CLASSES: &[&str] = &[
-    "Fade",
-    "Dissolve",
-    "ImageDissolve",
-    "AlphaDissolve",
-    "MultipleTransition",
-    "ComposeTransition",
-    "MoveTransition",
-    "Pixellate",
-    "CropMove",
-    "PushMove",
-    "Swing",
-];
-
 /// Statements that end a label without a block (Ren'Py runs on through the rest).
 const TOP_LEVEL: &[&str] = &[
     "label",
@@ -354,16 +281,6 @@ fn string_list(value: &str) -> Option<Vec<String>> {
     (!out.is_empty()).then_some(out)
 }
 
-/// Ren'Py's positions as classic-vn's (left, center, right).
-fn position(at: &str) -> Option<&'static str> {
-    Some(match at {
-        "left" | "topleft" | "offscreenleft" => "left",
-        "right" | "topright" | "offscreenright" => "right",
-        "center" | "truecenter" | "top" | "default" => "center",
-        _ => return None,
-    })
-}
-
 /// Converts Ren'Py scripts one file at a time, after [`Converter::prescan`] has seen all of
 /// them (audio names, character images and game info can be defined in any file).
 #[derive(Default)]
@@ -397,8 +314,31 @@ pub struct Converter {
     defaulted: BTreeSet<String>,
     /// Every name a `define` or `default` of the game binds (from the prescan).
     bound: BTreeSet<String>,
-    /// Transitions the game defines: name -> (the template's transition, Ren'Py's class).
-    game_transitions: BTreeMap<String, (String, String)>,
+    /// What animations and transitions can use of the game.
+    scope: atl::Scope,
+    /// `config.screen_width` and `config.screen_height`, how games without `gui.init` say it.
+    screen: (Option<u32>, Option<u32>),
+    /// `config.transitions` for what the story says after `with`: name -> Luau.
+    transitions: BTreeMap<String, String>,
+    /// The images that those follow, and where the first one is: path in the game -> (file, line).
+    masks: BTreeMap<String, (String, usize)>,
+    /// The game's `transform`s that the story names, and those whose steps it has.
+    used_transforms: BTreeSet<String>,
+    inlined: BTreeSet<String>,
+    /// How the animated images move: name -> the lines of their block.
+    moving_images: BTreeMap<String, Vec<Line>>,
+    /// The moving images on stage: tag -> name, and what it changes.
+    moved: BTreeMap<String, (String, BTreeSet<&'static str>)>,
+    /// Loops that play on top of other movements, for `animate`: name -> steps.
+    loops: BTreeMap<String, Vec<String>>,
+    /// The ones on stage: tag -> name, and the image that moves like that by itself.
+    on_top: BTreeMap<String, (String, Option<String>)>,
+    /// A `with None` at this indent: what changed so far is there before the next change.
+    shown_at_once: Option<usize>,
+    /// Images that show others one after another.
+    frames: BTreeMap<String, Frames>,
+    /// Images that are only a color.
+    solids: BTreeMap<String, String>,
     /// `define`s whose value is a list of plain strings: name -> the strings.
     string_lists: BTreeMap<String, Vec<String>>,
     /// `define`/`default` names bound to a string or None.
@@ -418,6 +358,16 @@ pub struct Converter {
     out: Vec<String>,
     hoisted: Vec<String>,
     last_speaker: Option<String>,
+}
+
+/// An image that shows others one after another, as `config.frames` has it.
+#[derive(Clone, Debug)]
+struct Frames {
+    /// Name, seconds, and how long it takes to appear.
+    list: Vec<(String, f64, f64)>,
+    again: bool,
+    file: String,
+    line: usize,
 }
 
 impl Converter {
@@ -447,6 +397,15 @@ impl Converter {
     fn push(&mut self, indent: usize, text: impl AsRef<str>) {
         let pad = " ".repeat(indent);
         let text = text.as_ref();
+        if let Some(at) = self.shown_at_once {
+            let word = first_word(text).0;
+            if at == indent && ["show", "scene", "hide", "animate"].contains(&word) {
+                self.out.push(format!("{pad}with none"));
+            }
+            if !["play", "stop", "#", "$"].contains(&word) {
+                self.shown_at_once = None;
+            }
+        }
         // A comment of a statement that spanned lines (a `"""` string): every line stays one.
         if text.starts_with('#') && text.contains('\n') {
             for (k, l) in text.lines().enumerate() {
@@ -463,14 +422,60 @@ impl Converter {
         self.push(indent, format!("# Ren'Py: {}", line.text.replace('\n', " ")));
     }
 
+    /// What animations can use of the lines from `i` on: transforms, animated images, easings and
+    /// functions.
+    fn prescan_movement(&mut self, lines: &[Line], i: usize) {
+        let (t, line) = (lines[i].text.as_str(), lines[i].no);
+        let block = || lines[i + 1..block_end(lines, i, lines.len())].to_vec();
+        if let Some(head) = t.strip_prefix("transform ") {
+            self.scope.add_transform(head, &block(), &self.file, line);
+        } else if let Some(head) = t.strip_prefix("def ") {
+            self.scope.add_function(head, &block());
+            if i > 0 && lines[i - 1].text.starts_with("@renpy.atl_warper") {
+                self.scope.warpers.extend(head.split('(').next().map(|n| n.trim().to_string()));
+            }
+        } else if let Some(rest) = t.strip_prefix("image ") {
+            let (name, moves) = match (rest.split_once('='), rest.strip_suffix(':')) {
+                (_, Some(name)) if !name.contains(['=', '"', '\'']) => (name, block()),
+                (Some((name, value)), _)
+                    if ["Transform(", "At("].iter().any(|f| value.trim().starts_with(f)) =>
+                {
+                    (name, vec![Line { no: line, indent: 0, text: value.trim().to_string() }])
+                }
+                _ => return,
+            };
+            self.moving_images.insert(name.split_whitespace().collect::<Vec<_>>().join(" "), moves);
+        } else if let Some(args) = t.split_once("define.move_transitions(").map(|(_, args)| args) {
+            let toks = expr::tokenize(args).unwrap_or_default();
+            let family = transitions::family(&self.scope, &atl::arguments(&toks));
+            self.scope.families.extend(family);
+        } else if let Some((name, value)) = assignment(t).filter(|(_, v)| !v.is_empty()) {
+            let value = value.trim();
+            // Of Python, only what makes places and transitions.
+            let class = value.split('(').next().unwrap_or("");
+            let made = ["Position", "Transform"].contains(&class) || transitions::CLASSES.contains(&class);
+            if t.starts_with("define ") || t.starts_with("default ") || made {
+                self.scope.add_define(name, value, &self.file, line);
+            }
+            match (name, value.parse()) {
+                ("config.screen_width", Ok(w)) => self.screen.0 = Some(w),
+                ("config.screen_height", Ok(h)) => self.screen.1 = Some(h),
+                _ => {}
+            }
+        }
+    }
+
     /// Reads what any file can define for the others: `define audio.x`, characters' image
-    /// tags, `config.name`, `config.version`, `gui.init` and what each name is ever given.
+    /// tags, `config.name`, `config.version`, `gui.init`, transforms, transitions and what each
+    /// name is ever given.
     pub fn prescan(&mut self, src: &str) {
-        for line in logical_lines(src) {
+        let lines = logical_lines(src);
+        for (i, line) in lines.iter().enumerate() {
             let t = line.text.as_str();
             if let Some((name, value)) = assignment(t) {
                 self.flags.assign(name, value);
             }
+            self.prescan_movement(&lines, i);
             if let Some(rest) = t.strip_prefix("define ").or_else(|| t.strip_prefix("default ")) {
                 let rest = rest.trim_start_matches(|c: char| c == '-' || c.is_ascii_digit()).trim();
                 if let Some((name, value)) = rest.split_once('=') {
@@ -485,13 +490,6 @@ impl Converter {
                         self.values.insert(name.trim().to_string(), value);
                     }
                 }
-            }
-            // `default persistent.fx = { 'master': dissolve }`: a layer transition players can
-            // change; its default stands.
-            if let Some((name, value)) = t.strip_prefix("default ").and_then(|r| r.split_once('='))
-                && let Some(to) = layer_transition(value.trim())
-            {
-                self.game_transitions.insert(name.trim().to_string(), (to, value.trim().to_string()));
             }
             if let Some(rest) = t.strip_prefix("define ") {
                 let rest = rest.trim_start_matches(|c: char| c == '-' || c.is_ascii_digit()).trim();
@@ -512,19 +510,6 @@ impl Converter {
                     "config.version" => self.info.version = string(),
                     "config.window_icon" => self.info.icon = string(),
                     "gui.main_menu_background" => self.info.menu_background = string(),
-                    n if is_ident(n)
-                        && TRANSITION_CLASSES.iter().any(|c| value.starts_with(&format!("{c}("))) =>
-                    {
-                        let class = value.split('(').next().unwrap_or("").to_string();
-                        let to = if class == "Fade" { "fade" } else { "dissolve" };
-                        self.game_transitions.insert(n.to_string(), (to.to_string(), class));
-                    }
-                    // `{ 'master': dissolve }`: a transition for one layer (Kulisa has one).
-                    n if is_ident(n.strip_prefix("persistent.").unwrap_or(n))
-                        && let Some(to) = layer_transition(value) =>
-                    {
-                        self.game_transitions.insert(n.to_string(), (to, value.to_string()));
-                    }
                     n if n.starts_with("audio.") => {
                         if let Some(file) = string() {
                             self.audio_names.insert(n["audio.".len()..].to_string(), file);
@@ -573,6 +558,12 @@ impl Converter {
                     self.info.size = Some((w, h));
                 }
             }
+        }
+        if let (None, (Some(w), Some(h))) = (self.info.size, self.screen) {
+            self.info.size = Some((w, h));
+        }
+        if let Some((w, h)) = self.info.size {
+            self.scope.size = (w.into(), h.into());
         }
     }
 
@@ -730,6 +721,7 @@ impl Converter {
                 }
                 self.push(indent, format!("label {name}:"));
                 self.last_speaker = None;
+                self.moved.clear();
                 self.label_body = Some(indent + 4);
                 if !self.body(lines, i + 1, next, indent + 4) {
                     self.push(indent + 4, "pass");
@@ -761,15 +753,15 @@ impl Converter {
                 let li = layered::parse(tag, &self.file, line.no, &lines[i + 1..next], &self.values);
                 self.layered.push(li);
             }
-            "screen" | "transform" | "translate" | "testcase" => {
+            "screen" | "translate" | "testcase" => {
                 let what = rest.split([':', '(', ' ']).next().unwrap_or("");
                 self.note(
                     line.no,
-                    format!(
-                        "{kw} `{what}` was left out: Kulisa games build screens, styles and animation in Luau"
-                    ),
+                    format!("{kw} `{what}` was left out: Kulisa games build screens and styles in Luau"),
                 );
             }
+            // Those that the story uses are in a file of their own (`movement_file`).
+            "transform" => {}
             _ if self.custom_block(lines, i, next) => {
                 self.tally(line.no, custom_note(kw));
                 self.root(lines, i + 1, next, indent);
@@ -799,6 +791,9 @@ impl Converter {
             return None;
         };
         let (name, value) = (name.trim(), value.trim());
+        if self.is_movement(name, value) {
+            return None;
+        }
         // Data kept across playthroughs: the story's own `persistent` table.
         if kw == "default" && name.strip_prefix("persistent.").is_some_and(is_ident) {
             return match expr::expr(value, &self.flags) {
@@ -867,24 +862,31 @@ impl Converter {
         }
     }
 
+    /// Whether a value is a place or a transition: those go where the story names them.
+    fn is_movement(&self, name: &str, value: &str) -> bool {
+        self.scope.transforms.contains_key(name)
+            || expr::tokenize(value).is_ok_and(|toks| transitions::resolve(&self.scope, &toks).is_some())
+    }
+
     fn image(&mut self, lines: &[Line], i: usize, next: usize, rest: &str) {
         let line = &lines[i];
-        let Some((name, value)) = rest.split_once('=') else {
-            if next > i + 1 || rest.ends_with(':') {
-                self.note(
-                    line.no,
-                    format!(
-                        "image `{}` uses ATL animation and was left out",
-                        rest.trim_end_matches(':').trim()
-                    ),
-                );
-            }
-            return;
+        let (name, value) = match rest.split_once('=') {
+            Some((name, value)) => (name, value.trim()),
+            None => (rest.trim_end_matches(':'), ""),
         };
         let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
-        match expr::tokenize(value.trim()).as_deref() {
-            Ok([expr::Tok::Str(path)]) => {
-                self.images.push((name, path.clone(), self.file.clone(), line.no));
+        let block = lines[i + 1..next].to_vec();
+        let moves = if value.is_empty() { Some(block) } else { self.moving_images.get(&name).cloned() };
+        if let Some(moves) = moves {
+            self.animated_image(&name, &moves, line.no);
+            return;
+        }
+        match expr::tokenize(value).as_deref() {
+            Ok([expr::Tok::Str(picture)]) => self.picture(&name, picture, line.no),
+            Ok([expr::Tok::Ident(solid), expr::Tok::Open('('), expr::Tok::Str(color), ..])
+                if solid == "Solid" =>
+            {
+                self.picture(&name, color, line.no);
             }
             // `Blink("open.png", "closed.png")` and other displayables made from files: the
             // first file stands still in their place.
@@ -950,6 +952,73 @@ impl Converter {
         }
     }
 
+    /// An image that is a file, a color or another image.
+    fn picture(&mut self, name: &str, picture: &str, line: usize) {
+        if let Some(color) = menu::color_of(picture) {
+            self.solids.insert(name.to_string(), color);
+        } else if picture.contains('.') {
+            self.images.push((name.to_string(), picture.to_string(), self.file.clone(), line));
+        } else {
+            let of = picture.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+            self.aliases.push((name.to_string(), of, self.file.clone(), line));
+        }
+    }
+
+    /// `image eileen wave:` and a block. How it moves goes with the lines that show it.
+    fn animated_image(&mut self, name: &str, moves: &[Line], line: usize) {
+        let pictures = atl::pictures(&self.scope, moves);
+        let steps = atl::steps(&self.scope, &[Source::Block(moves)]);
+        // Where it stands is up to the lines that show it.
+        let of_steps = steps.notes.iter().filter(|n| *n != atl::TURNS && !pictures.notes.contains(n));
+        for n in pictures.notes.iter().chain(of_steps) {
+            self.tally(line, n.clone());
+        }
+        self.inlined.extend(steps.inlined);
+        match &pictures.list[..] {
+            [] => self.note(line, format!("image `{name}` was left out: its pictures are made in Python")),
+            [(one, _)] => self.picture(name, &one.image, line),
+            several => {
+                let mut list: Vec<(String, f64, f64)> = Vec::new();
+                for (i, (p, time)) in several.iter().enumerate() {
+                    let with = p.with.as_ref().and_then(|w| expr::tokenize(w).ok());
+                    let fade =
+                        with.and_then(|w| transitions::resolve(&self.scope, &w)).map_or(0.0, |t| t.time);
+                    let before = several[..i].iter().position(|(other, _)| other.image == p.image);
+                    let name = match self.image_of(&p.image).or(before.map(|n| list[n].0.clone())) {
+                        Some(name) => name,
+                        None => {
+                            let own = format!("{name} {}", i + 1);
+                            self.picture(&own, &p.image, line);
+                            own
+                        }
+                    };
+                    list.push((name, time.max(fade), fade));
+                }
+                let frames = Frames { list, again: pictures.again, file: self.file.clone(), line };
+                self.frames.insert(name.to_string(), frames);
+            }
+        }
+    }
+
+    /// The name that a file under images/ has as an image, or an image named by its words.
+    fn image_of(&self, picture: &str) -> Option<String> {
+        if menu::color_of(picture).is_some() {
+            return None;
+        }
+        if !picture.contains('.') {
+            return Some(picture.split_whitespace().collect::<Vec<_>>().join(" "));
+        }
+        let path = [picture.to_string(), format!("images/{picture}")]
+            .into_iter()
+            .find(|p| self.files.contains(p))?;
+        let stem =
+            |p: &str| Some(p.strip_prefix("images/")?.rsplit('/').next()?.rsplit_once('.')?.0.to_lowercase());
+        let name = stem(&path)?;
+        // Of two files with that name, the first one has it.
+        let first = self.files.iter().find(|f| stem(f).as_ref() == Some(&name));
+        (first == Some(&path)).then_some(name)
+    }
+
     /// An `init python:` block: its top-level assignments of plain names (`WORK = "work"`,
     /// `guide = eileen`) are the game's constants and become `define`s; everything else stays
     /// as comments. `hide` blocks and other stores keep their names to themselves.
@@ -992,6 +1061,9 @@ impl Converter {
     /// `NAME = value` in an `init python:` block as a `define`, if it converts and nothing
     /// else binds the name.
     fn python_constant(&mut self, line: &str) -> Option<String> {
+        if assignment(line).is_some_and(|(name, value)| self.is_movement(name, value.trim())) {
+            return None;
+        }
         let luau = expr::statement(line, &self.flags).ok()?;
         let (name, value) = luau.split_once(" = ")?;
         if !is_ident(name)
@@ -1099,26 +1171,19 @@ impl Converter {
                     self.python_comment(lines, i, next, indent, "`while` loops are not converted");
                     return false;
                 }
-                "scene" | "show" | "hide" => {
-                    // `show eileen:` with an ATL block: the image shows, the animation is dropped.
-                    let rest = match rest.strip_suffix(':') {
-                        Some(r) => {
-                            self.tally(line.no, format!("`{kw} ...:` animation (ATL) blocks were dropped"));
-                            r.trim_end()
-                        }
-                        None => rest,
-                    };
-                    return self.stage(kw, rest, line, indent);
-                }
+                "scene" | "show" | "hide" => return self.stage(lines, i, next, indent),
                 "with" => {
-                    let (tr, note) = transition(rest, &self.game_transitions);
-                    if let Some(n) = note {
-                        self.tally(line.no, n);
+                    if rest == "None" {
+                        self.shown_at_once = Some(indent);
                     }
-                    if let Some(tr) = tr {
-                        self.push(indent, format!("with {tr}"));
-                        return true;
+                    let with = self.with(rest, line.no);
+                    if let Some(with) = &with {
+                        self.push(indent, with);
                     }
+                    return with.is_some();
+                }
+                "camera" => {
+                    self.comment_out(indent, line, "moving the `camera` was left out");
                     return false;
                 }
                 "play" | "queue" | "voice" | "stop" => return self.audio_statement(kw, rest, line, indent),
@@ -1160,7 +1225,46 @@ impl Converter {
                 return self.dollar(code.trim(), line, indent);
             }
         }
-        self.say(line, indent)
+        self.say(line, indent, false)
+    }
+
+    /// The statement for a transition: `with NAME`, which `config.transitions` gets to know, or a
+    /// `pause`. None for `with None`.
+    fn with(&mut self, src: &str, line: usize) -> Option<String> {
+        use expr::Tok;
+        let toks = expr::tokenize(src).unwrap_or_default();
+        match &toks[..] {
+            [] => return None,
+            [Tok::Ident(none)] if none == "None" => return None,
+            [Tok::Ident(pause), Tok::Open('('), time @ .., Tok::Close(')')] if pause == "Pause" => {
+                let time = self.scope.value(time).and_then(|v| v.number()).unwrap_or(0.0);
+                return (time > 0.0).then(|| format!("pause {}", atl::num(time)));
+            }
+            _ => {}
+        }
+        let played = transitions::resolve(&self.scope, &toks).unwrap_or_else(transitions::unknown);
+        let made_in_python = played.note.is_some();
+        if let Some(note) = played.note {
+            self.tally(line, format!("the transition `{src}` {note}"));
+        }
+        let mut name = transitions::name(&toks);
+        if let Some(mask) = played.mask {
+            self.masks.entry(mask).or_insert_with(|| (self.file.clone(), line));
+        }
+        // `Dissolve(0.5)` is the template's own.
+        let its_own = played.luau.strip_prefix("config.transitions.").unwrap_or("");
+        let call = matches!(toks[..], [Tok::Ident(_), Tok::Open('('), ..]);
+        if call && !made_in_python && !its_own.is_empty() && !self.scope.defines.contains_key(its_own) {
+            name = its_own.to_string();
+        }
+        if its_own != name {
+            // Two that would have the same name.
+            while self.transitions.get(&name).is_some_and(|other| *other != played.luau) {
+                name.push('_');
+            }
+            self.transitions.insert(name.clone(), played.luau);
+        }
+        Some(format!("with {name}"))
     }
 
     /// A label inside a label (or a named menu, which is a label too) at the label's own level
@@ -1194,6 +1298,8 @@ impl Converter {
         self.out.push(String::new());
         self.push(indent - 4, format!("label {name}:"));
         self.last_speaker = None;
+        self.moved.clear();
+        self.on_top.clear();
         true
     }
 
@@ -1244,8 +1350,7 @@ impl Converter {
             } else if l.text.ends_with(':') {
                 choices += self.choice(lines, j, end, indent + 4) as usize;
             } else {
-                // The caption: a say line.
-                self.say(l, indent + 4);
+                self.say(l, indent + 4, true);
             }
             j = end;
         }
@@ -1294,68 +1399,304 @@ impl Converter {
         true
     }
 
-    fn stage(&mut self, kw: &str, rest: &str, line: &Line, indent: usize) -> bool {
-        let first = rest.split_whitespace().next().unwrap_or("");
+    /// `scene`, `show` and `hide`. What moves the picture becomes steps: the animation of the image
+    /// itself, what comes after `at`, and the block.
+    fn stage(&mut self, lines: &[Line], i: usize, next: usize, indent: usize) -> bool {
+        let (line, block) = (&lines[i], &lines[i + 1..next]);
+        let (kw, rest) = first_word(&line.text);
+        let words = menu::words(rest.strip_suffix(':').unwrap_or(rest));
+        let first = words.first().map_or("", String::as_str);
         if ["expression", "text", "screen", "layer"].contains(&first) {
             self.comment_out(indent, line, &format!("`{kw} {first}` is not converted"));
             return false;
         }
         let stops = ["at", "with", "behind", "onlayer", "zorder", "as"];
-        let (image, mut tail) = words_until(rest, &stops);
+        let stop = |from: usize| {
+            (from..words.len()).find(|k| stops.contains(&words[*k].as_str())).unwrap_or(words.len())
+        };
         // `show eileen -blush` takes a look off here too; `scene` and `hide` have none to take.
-        let off = |w: &str| w.starts_with('-');
-        let image: Vec<&str> = image.into_iter().filter(|w| kw == "show" || !off(w)).collect();
+        let mut image = words[..stop(0)].to_vec();
+        image.retain(|w| kw == "show" || !w.starts_with('-'));
         if let Some(bad) = image.iter().find(|w| !is_ident(w.strip_prefix('-').unwrap_or(w))) {
             self.comment_out(indent, line, &format!("image word `{bad}` is not a Kulisa name"));
             return false;
         }
-        let (mut at, mut with) = (None, None);
-        while let Some((&clause, rest_words)) = tail.split_first() {
-            let stop = rest_words.iter().position(|w| stops.contains(w)).unwrap_or(rest_words.len());
-            let value = rest_words[..stop].join(" ");
-            match clause {
-                "at" => {
-                    let first = value.split(',').next().unwrap_or("").trim();
-                    match position(first) {
-                        Some(p) => at = Some(p),
-                        None => self.tally(line.no, format!("position `{value}` was dropped")),
-                    }
-                }
-                "with" => {
-                    let (t, note) = transition(&value, &self.game_transitions);
-                    if let Some(n) = note {
-                        self.tally(line.no, n);
-                    }
-                    with = t;
-                }
+        if image.is_empty() && kw != "scene" {
+            self.comment_out(indent, line, "not converted");
+            return false;
+        }
+        let (mut at, mut with, mut own_tag) = (Vec::new(), None, None);
+        let mut k = stop(0);
+        while k < words.len() {
+            let end = stop(k + 1);
+            let value = words[k + 1..end].join(" ");
+            match words[k].as_str() {
+                "at" => at = expr::tokenize(&value).unwrap_or_default(),
+                "with" => with = self.with(&value, line.no),
+                "as" if is_ident(&value) && kw != "hide" => own_tag = Some(value),
                 other => self.tally(line.no, format!("`{other} {value}` was dropped")),
             }
-            tail = rest_words[stop..].to_vec();
+            k = end;
         }
-        let mut s = match kw {
-            "hide" => match image.first() {
-                Some(tag) => format!("hide {tag}"),
-                None => {
-                    self.comment_out(indent, line, "not converted");
-                    return false;
-                }
-            },
-            "show" if image.is_empty() => {
-                self.comment_out(indent, line, "not converted");
-                return false;
-            }
-            _ => [kw].into_iter().chain(image.iter().copied()).collect::<Vec<_>>().join(" "),
+        // At the end of a line, or a line of its own.
+        let after = |with: &Option<String>| match with {
+            Some(w) if w.starts_with("with ") => format!(" {w}"),
+            _ => String::new(),
         };
-        if kw == "show"
-            && let Some(at) = at
-        {
-            s = format!("{s} at {at}");
+        match kw {
+            "scene" => {
+                self.moved.clear();
+                self.on_top.clear();
+            }
+            "hide" => {
+                self.moved.remove(&image[0]);
+                self.on_top.remove(&image[0]);
+            }
+            _ => {}
         }
-        if let Some(t) = with {
-            s = format!("{s} with {t}");
+        if kw == "hide" || image.is_empty() {
+            let tag = image.first().map(|t| format!(" {t}")).unwrap_or_default();
+            self.push(indent, format!("{kw}{tag}{}", after(&with)));
+            return true;
         }
-        self.push(indent, s);
+
+        // A block can change the picture as well.
+        let pictures = atl::pictures(&self.scope, block);
+        let picture = if pictures.again { pictures.list.first() } else { pictures.list.last() };
+        if let Some((picture, _)) = picture {
+            let named: Vec<String> = picture.image.split_whitespace().map(str::to_string).collect();
+            if named.first() == image.first() && named.iter().all(|w| is_ident(w)) {
+                if pictures.list.len() > 1 || !pictures.at_once {
+                    self.tally(
+                        line.no,
+                        "a block that changes the picture on the way shows one from the start",
+                    );
+                } else if let (None, Some(w)) = (&with, &picture.with) {
+                    with = self.with(w, line.no);
+                }
+                image = named;
+            } else {
+                self.tally(line.no, "a picture in the block of a `show` was left out");
+            }
+        }
+
+        let mut name = image.join(" ");
+        let mut own = self.moving_images.get(&name).cloned();
+        let bare = image.len() == 1 && own.is_none();
+        // Under another tag, the picture needs a name that starts with it.
+        if let Some(tag) = own_tag.filter(|tag| *tag != image[0]) {
+            image.insert(0, tag);
+            let of = std::mem::replace(&mut name, image.join(" ")).to_lowercase();
+            if !self.aliases.iter().any(|(n, ..)| *n == name) {
+                self.aliases.push((name.clone(), of, self.file.clone(), line.no));
+            }
+        }
+        let tag = image[0].clone();
+        // Its own movement can be going on already.
+        if matches!(self.on_top.get(&tag), Some((_, Some(of))) if *of == name) {
+            own = None;
+        }
+        // What the image before did ends with it.
+        let was = if bare { None } else { self.moved.remove(&tag) };
+        let same = was.as_ref().is_none_or(|(was, _)| *was == name);
+        let reset = was.map(|(_, changed)| [atl::reset(&changed)]);
+
+        let mut sources: Vec<Source> = own.as_deref().map(Source::Block).into_iter().collect();
+        let of_image = sources.len();
+        sources.extend(atl::arguments(&at).into_iter().map(Source::At));
+        if !block.is_empty() {
+            sources.push(Source::Block(block));
+        }
+        let moved = sources.len() > of_image;
+        let mut steps = atl::steps(&self.scope, &sources);
+        // Now on top of the others, its movement is done with being one of them.
+        if let Some(reset) = reset.as_ref().filter(|_| !same || !steps.beside.is_empty()) {
+            sources.insert(0, Source::Block(reset));
+            steps = atl::steps(&self.scope, &sources);
+            sources.remove(0);
+        }
+        let mut own_loop = false;
+        if let Some(own) = &own {
+            // What the image itself lost is said where it is defined.
+            let mut own = atl::steps(&self.scope, &[Source::Block(own)]);
+            own_loop = own.lines.last().is_some_and(|l| l == "repeat") && !steps.beside.is_empty();
+            steps.notes.retain(|n| n == atl::TURNS || !own.notes.contains(n));
+            steps.left_out.retain(|l| !own.left_out.contains(l));
+            if moved {
+                let others = atl::steps(&self.scope, &sources[of_image..]).changes;
+                own.changes.retain(|k| !others.contains(k));
+            }
+            if !own.changes.is_empty() && !own_loop {
+                self.moved.insert(tag.clone(), (name.clone(), own.changes));
+            }
+        }
+        for n in &steps.notes {
+            self.tally(line.no, n.clone());
+        }
+        self.inlined.append(&mut steps.inlined);
+        self.used_transforms.append(&mut steps.uses);
+
+        // A loop that plays on top of them, until something else moves the picture.
+        let on_top = self.on_top.get(&tag).cloned();
+        let ends = match &on_top {
+            Some((_, None)) => moved,
+            Some((_, Some(of))) => *of != name && !bare,
+            None => false,
+        };
+        let animate = if !steps.beside.is_empty() {
+            let plays =
+                self.loop_named(if own_loop { &name } else { &tag }, std::mem::take(&mut steps.beside));
+            self.on_top.insert(tag.clone(), (plays.clone(), own_loop.then(|| name.clone())));
+            on_top.is_none_or(|(before, _)| before != plays).then(|| format!("animate {tag} {plays}"))
+        } else if ends {
+            self.on_top.remove(&tag);
+            Some(format!("animate {tag}"))
+        } else {
+            None
+        };
+
+        let at = steps.at.as_ref().map(|p| format!(" at {p}")).unwrap_or_default();
+        let colon = |steps: &[String]| if steps.is_empty() { "" } else { ":" };
+        let mut on_its_own = with.clone().filter(|w| !w.starts_with("with ") || animate.is_some());
+        if steps.before.is_empty() {
+            let with = with.filter(|_| on_its_own.is_none());
+            self.push(indent, format!("{kw} {name}{at}{}{}", after(&with), colon(&steps.lines)));
+        } else {
+            // A movement that repeats after another one is a `show` of its own.
+            self.push(indent, format!("{kw} {name}{at}:"));
+            for l in &steps.before {
+                self.push(indent + 4, l);
+            }
+            self.push(indent, format!("show {tag}:"));
+            on_its_own = with;
+        }
+        for l in &steps.lines {
+            self.push(indent + 4, l);
+        }
+        for l in &steps.left_out {
+            self.push(indent, format!("# Ren'Py: {}", l.replace('\n', " ")));
+        }
+        if let Some(animate) = animate {
+            self.push(indent, animate);
+        }
+        if let Some(with) = on_its_own {
+            self.push(indent, with);
+        }
         true
+    }
+
+    /// The name of a transform with these steps, for `animate`.
+    fn loop_named(&mut self, of: &str, steps: Vec<String>) -> String {
+        if let Some((name, _)) = self.loops.iter().find(|(_, s)| **s == steps) {
+            return name.clone();
+        }
+        let mut name = format!("{}_loop", of.replace(' ', "_"));
+        while self.loops.contains_key(&name) || self.scope.transforms.contains_key(&name) {
+            name.push('_');
+        }
+        self.loops.insert(name.clone(), steps);
+        name
+    }
+
+    /// The game's `transform`s that the stories name, as a story file of their own.
+    fn movement_file(&mut self) -> Option<String> {
+        let mut found: BTreeMap<String, Steps> = BTreeMap::new();
+        let mut wanted: Vec<String> = std::mem::take(&mut self.used_transforms).into_iter().collect();
+        while let Some(name) = wanted.pop() {
+            if let Some(steps) = atl::transform(&self.scope, &name).filter(|_| !found.contains_key(&name)) {
+                wanted.extend(steps.uses.iter().cloned());
+                self.inlined.extend(steps.inlined.iter().cloned());
+                found.insert(name, steps);
+            }
+        }
+        let mut out =
+            String::from("# Places and movements of the Ren'Py game, for `show x at NAME` and steps.\n");
+        for (name, steps) in &found {
+            let t = &self.scope.transforms[name];
+            let (line, file) = (t.line, t.file.clone());
+            self.file = file;
+            for n in &steps.notes {
+                self.note(line, format!("transform `{name}`: {n}"));
+            }
+            out.push_str(&format!("\ntransform {name}:\n"));
+            for l in &steps.lines {
+                out.push_str(&format!("    {l}\n"));
+            }
+        }
+        for (name, steps) in &self.loops {
+            out.push_str(&format!("\ntransform {name}:\n"));
+            for l in steps {
+                out.push_str(&format!("    {l}\n"));
+            }
+        }
+        // Screens can have the others.
+        let mut others: BTreeMap<String, (usize, Vec<String>)> = BTreeMap::new();
+        for (name, t) in &self.scope.transforms {
+            if !found.contains_key(name) && !self.inlined.contains(name) {
+                let of_file = others.entry(t.file.clone()).or_insert((t.line, Vec::new()));
+                of_file.0 = of_file.0.min(t.line);
+                of_file.1.push(format!("`{name}`"));
+            }
+        }
+        for (file, (line, names)) in others {
+            self.file = file;
+            self.note(
+                line,
+                format!("transforms that no picture of the story uses were left out: {}", names.join(", ")),
+            );
+        }
+        (!found.is_empty() || !self.loops.is_empty()).then_some(out)
+    }
+
+    /// What `game/config.luau` needs for the stories: the table, and the lines.
+    fn config(&self) -> Vec<(&'static str, String)> {
+        let field = |table: &str, name: &str| match is_ident(name) {
+            true => format!("config.{table}.{name}"),
+            false => format!("config.{table}[{name:?}]"),
+        };
+        let mut out = Vec::new();
+        if self.info.size.is_some() {
+            out.push(("background_positions", RENPY_PLACES.to_string()));
+            out.push((
+                "background_scale",
+                "-- Pictures show in their own size, backgrounds as well.\nconfig.background_scale = 1"
+                    .to_string(),
+            ));
+        }
+        out.extend(
+            self.solids
+                .iter()
+                .map(|(name, color)| ("solids", format!("{} = {color:?}", field("solids", name)))),
+        );
+        for (name, frames) in &self.frames {
+            let mut items: Vec<String> = frames
+                .list
+                .iter()
+                .map(|(name, time, fade)| {
+                    let fade =
+                        if *fade > 0.0 { format!(", fade = {}", atl::num(*fade)) } else { String::new() };
+                    format!("{{ {name:?}, {}{fade} }}", atl::num(*time))
+                })
+                .collect();
+            if !frames.again {
+                items.push("loop = false".into());
+            }
+            out.push((
+                "frames",
+                format!("{} = {{\n    {},\n}}", field("frames", name), items.join(",\n    ")),
+            ));
+        }
+        if !self.transitions.is_empty() {
+            let list = self.transitions.iter().map(|(name, luau)| format!("    {name} = {luau},\n"));
+            let list: String = list.collect();
+            out.push((
+                "transitions",
+                format!(
+                    "-- The transitions that the story names.\nfor name, transition in {{\n{list}}} do\n    config.transitions[name] = transition\nend"
+                ),
+            ));
+        }
+        out
     }
 
     /// The game path of an audio file named in a script: as written, under `audio/`, or a
@@ -1604,8 +1945,9 @@ impl Converter {
         true
     }
 
-    /// A say line: `who [attributes] "text" [with t]`, `"Name" "text"` or `"text"`.
-    fn say(&mut self, line: &Line, indent: usize) -> bool {
+    /// A say line: `who [attributes] "text" [with t]`, `"Name" "text"` or `"text"`. The `caption` of
+    /// a menu is one too.
+    fn say(&mut self, line: &Line, indent: usize, caption: bool) -> bool {
         let chars: Vec<char> = line.text.chars().collect();
         // The words before the text.
         let mut i = 0;
@@ -1651,8 +1993,10 @@ impl Converter {
         };
         let after: String = chars[i..].iter().collect();
         let after = after.trim();
-        if let Some(t) = after.strip_prefix("with ") {
-            self.note(line.no, format!("the say line's `with {}` was dropped", t.trim()));
+        let mut with = None;
+        if let Some(t) = after.strip_prefix("with ").filter(|_| !caption) {
+            // On a line of its own before it: the text shows while the transition plays.
+            with = self.with(t.trim(), line.no);
         } else if !after.is_empty()
             && !after.starts_with('(')
             && !after.starts_with("id ")
@@ -1706,6 +2050,9 @@ impl Converter {
         if words.first().is_none_or(|w| w != "extend") {
             self.last_speaker = who.clone();
         }
+        if let Some(with) = with {
+            self.push(indent, with);
+        }
         match who {
             Some(w) => self.push(indent, format!("{w}{looks} {}", quote(&body))),
             None => self.push(indent, quote(&body)),
@@ -1713,6 +2060,24 @@ impl Converter {
         true
     }
 }
+
+/// Where Ren'Py's own places are, for characters and backgrounds.
+const RENPY_PLACES: &str = "\
+-- Where Ren'Py's own places are.
+for name, place in {
+    left = { align_x = 0, align_y = 1 },
+    center = { align_x = 0.5, align_y = 1 },
+    right = { align_x = 1, align_y = 1 },
+    topleft = { align_x = 0, align_y = 0 },
+    top = { align_x = 0.5, align_y = 0 },
+    topright = { align_x = 1, align_y = 0 },
+    truecenter = { align_x = 0.5, align_y = 0.5 },
+    offscreenleft = { pos_x = 0, anchor_x = 1, align_y = 1 },
+    offscreenright = { pos_x = 1, anchor_x = 0, align_y = 1 },
+} do
+    config.positions[name] = place
+    config.background_positions[name] = place
+end";
 
 /// Names a converted `define` or `default` may use without the story defining them.
 const LUAU_GLOBALS: &[&str] = &[
@@ -1965,6 +2330,8 @@ pub struct Import {
     pub looks: Vec<String>,
     /// `config.side_images` lines for game/config.luau.
     pub side_images: Vec<String>,
+    /// What else game/config.luau needs: a table of it, and lines that add to it.
+    pub config: Vec<(&'static str, String)>,
     /// `theme.*` lines for game/theme.luau (the look of the text box, choices, quick menu).
     pub theme: Vec<String>,
 }
@@ -2249,9 +2616,11 @@ pub fn import(project: &Path) -> Result<Import, String> {
         return Err(format!("{} has no .rpy scripts", game.display()));
     }
     let mut conv = Converter::new(files.iter().cloned().collect());
+    conv.scope.game = game.clone();
     let mut sources = Vec::new();
     for f in &scripts {
         let src = std::fs::read_to_string(game.join(f)).map_err(|e| format!("{f}: {e}"))?;
+        conv.file = f.to_string();
         conv.prescan(&src);
         sources.push((f.to_string(), src));
     }
@@ -2270,6 +2639,13 @@ pub fn import(project: &Path) -> Result<Import, String> {
     }
     if let Some(s) = conv.speakers_file() {
         out.stories.push(("story/speakers.kulisa".into(), s));
+    }
+    if let Some(movement) = conv.movement_file() {
+        let path = "story/movement.kulisa";
+        match out.stories.iter_mut().find(|(p, _)| p == path) {
+            Some((_, story)) => story.push_str(&format!("\n{movement}")),
+            None => out.stories.push((path.into(), movement)),
+        }
     }
     if let Some(s) = helpers_file(&out.stories) {
         out.stories.push(("story/renpy.kulisa".into(), s));
@@ -2314,13 +2690,28 @@ pub fn import(project: &Path) -> Result<Import, String> {
             None => conv.note(line, format!("image `{name}`: `{path}` was not found")),
         }
     }
-    // Images that show another one: a copy of its file under their own name.
+    // Images that show another one: a copy of it under their own name.
+    let alias_of: BTreeMap<String, String> =
+        conv.aliases.iter().map(|(name, of, ..)| (name.to_lowercase(), of.clone())).collect();
     let named: BTreeMap<String, String> = taken
         .iter()
         .map(|(n, f)| (n.clone(), f.clone()))
         .chain(conv.images.iter().map(|(n, p, _, _)| (n.to_lowercase(), p.clone())))
         .collect();
-    for (name, of, file, line) in conv.aliases.clone() {
+    for (name, mut of, file, line) in conv.aliases.clone() {
+        for _ in 0..8 {
+            of = alias_of.get(&of).cloned().unwrap_or(of);
+        }
+        // Ren'Py has this one from the start.
+        let black = (of == "black" && !named.contains_key(&of)).then(|| "#000".to_string());
+        let color =
+            conv.solids.iter().find(|(n, _)| n.to_lowercase() == of).map(|(_, c)| c.clone()).or(black);
+        let frames = conv.frames.iter().find(|(n, _)| n.to_lowercase() == of).map(|(_, f)| f.clone());
+        if color.is_some() || frames.is_some() {
+            conv.solids.extend(color.map(|c| (name.clone(), c)));
+            conv.frames.extend(frames.map(|f| (name, f)));
+            continue;
+        }
         let src = named
             .get(&of)
             .and_then(|p| [p.clone(), format!("images/{p}")].into_iter().find(|p| files.contains(p)));
@@ -2331,6 +2722,63 @@ pub fn import(project: &Path) -> Result<Import, String> {
                 out.copies.push((game.join(&src), format!("images/{name}.{ext}")));
             }
             None => conv.note(line, format!("image `{name}`: the image `{of}` was not found")),
+        }
+    }
+    // The images that transitions follow.
+    for (mask, (file, line)) in std::mem::take(&mut conv.masks) {
+        let to = transitions::mask_path(&mask);
+        match [mask.clone(), format!("images/{mask}")].into_iter().find(|p| files.contains(p)) {
+            Some(src) => out.copies.push((game.join(src), to)),
+            None => {
+                conv.file = file;
+                conv.note(
+                    line,
+                    format!("the image `{mask}` of a transition was not found; it plays as a dissolve"),
+                );
+                for t in conv.transitions.values_mut().filter(|t| t.contains(&quote(&to))) {
+                    *t = "config.transitions.dissolve".into();
+                }
+            }
+        }
+    }
+    // Images that show others one after another do without the ones that are not there.
+    let have: BTreeSet<String> = out
+        .copies
+        .iter()
+        .filter_map(|(_, to)| Some(to.strip_prefix("images/")?.rsplit_once('.')?.0.to_string()))
+        .collect();
+    for (name, mut frames) in std::mem::take(&mut conv.frames) {
+        // With a color among them, what they end with stays: the template plays only images.
+        if frames.list.iter().any(|(image, ..)| conv.solids.contains_key(image)) {
+            let last = frames.list.split_off(frames.list.len() - 1);
+            conv.file = frames.file.clone();
+            conv.note(
+                frames.line,
+                format!("image `{name}` shows only its last picture, as colors cannot play among images"),
+            );
+            let mut colors = frames
+                .list
+                .iter()
+                .chain(&last)
+                .filter_map(|(image, ..)| conv.solids.remove(image).filter(|_| *image == last[0].0));
+            if let Some(color) = colors.by_ref().last() {
+                conv.solids.insert(name, color);
+                continue;
+            }
+            frames.list = last;
+        }
+        let (found, missing) = frames.list.into_iter().partition(|(image, ..)| have.contains(image));
+        frames.list = found;
+        for (image, ..) in &missing as &Vec<(String, f64, f64)> {
+            // One of its own can have said so.
+            let said = format!("image `{image}`: ");
+            if !conv.notes.iter().any(|n| n.message.starts_with(&said)) {
+                conv.file = frames.file.clone();
+                conv.note(frames.line, format!("image `{name}`: the image `{image}` was not found"));
+            }
+        }
+        if !frames.list.is_empty() {
+            conv.frames.insert(name, frames);
         }
     }
     // Layered images become layer folders; their parts need no copy of their own unless a
@@ -2347,7 +2795,10 @@ pub fn import(project: &Path) -> Result<Import, String> {
         conv.note(li.line, note);
     }
     out.side_images = conv.side_images.iter().map(|t| format!("config.side_images.{t} = true")).collect();
-    let shown_by_name = |name: &str| out.stories.iter().any(|(_, s)| s.contains(name));
+    out.config = conv.config();
+    let shown_by_name = |name: &str| {
+        out.stories.iter().any(|(_, s)| s.contains(name)) || out.config.iter().any(|(_, s)| s.contains(name))
+    };
     let unused: BTreeSet<String> = parts
         .iter()
         .filter(|n| !shown_by_name(n))

@@ -316,6 +316,7 @@ fn import(a: &Args) -> Result {
         None => "{ \"black\" }".into(),
     };
     let config = dest.join("game/config.luau");
+    let mut settings = "";
     if let Ok(src) = fs::read_to_string(&config) {
         let edited: Vec<String> = src
             .lines()
@@ -327,6 +328,26 @@ fn import(a: &Args) -> Result {
                     format!("{l}\n{}", imported.looks.join("\n"))
                 } else if l == "config.side_images = {}" && !imported.side_images.is_empty() {
                     format!("{l}\n{}", imported.side_images.join("\n"))
+                } else if l == "return config" {
+                    // The game's places, colors, pictures and transitions, where the template has some.
+                    let has = |table: &str| src.contains(&format!("\nconfig.{table} ="));
+                    let of_game: Vec<&str> = imported
+                        .config
+                        .iter()
+                        .filter(|(table, _)| has(table))
+                        .map(|(_, lines)| lines.as_str())
+                        .collect();
+                    if of_game.is_empty() {
+                        l.to_string()
+                    } else {
+                        settings = "- Transitions, places, animated images and plain colors are at the end of \
+                                    `game/config.luau`. Transitions that Kulisa has nothing for, such as ones \
+                                    made in Python, play as a dissolve, which is noted below.\n";
+                        format!(
+                            "-- From the Ren'Py game --------------------------\n\n{}\n\n{l}",
+                            of_game.join("\n")
+                        )
+                    }
                 } else {
                     l.to_string()
                 }
@@ -409,7 +430,7 @@ fn import(a: &Args) -> Result {
     // A converted line that is not valid Luau would otherwise only show when the game starts.
     let errors = check::check(&dest).errors;
     let compiled = if errors.is_empty() { Ok(()) } else { Err(Diagnostics(errors).to_string()) };
-    let report = import_report(&src, &imported, copied, &missing, &compiled, menu);
+    let report = import_report(&src, &imported, copied, &missing, &compiled, &[settings, menu]);
     fs::write(dest.join("IMPORT.md"), report).map_err(|e| e.to_string())?;
 
     println!(
@@ -460,7 +481,7 @@ fn import_report(
     copied: usize,
     missing: &[String],
     compiled: &std::result::Result<(), String>,
-    menu: &str,
+    of_template: &[&str],
 ) -> String {
     let mut r = format!(
         "# Imported from Ren'Py\n\nFrom `{}`: {} story files in `story/`, {copied} images and sounds copied.\n\n",
@@ -477,16 +498,16 @@ fn import_report(
     r.push_str(
         "## What to check\n\n\
          - Lines the import could not convert are in the story as `# Ren'Py:` comments.\n\
-         - Screens, transforms, styles and Python code are Ren'Py's own; Kulisa games do them in Luau \
+         - Screens, styles and Python code are Ren'Py's own; Kulisa games do them in Luau \
          (see `ui/` and `game/` in this template, and https://nikolchaa.github.io/Kulisa/api/).\n\
-         - Sprites stand at the template's positions (`left`, `center`, `right`); transitions are the \
-         template's (`fade`, `dissolve`, wipes).\n\
+         - Animations are steps under `show` and `scene` now, and the game's `transform`s are in \
+         `story/movement.kulisa` (https://nikolchaa.github.io/Kulisa/story/movement/).\n\
          - Layered images are folders in `images/`; `config.looks` in `game/config.luau` can give an \
          attribute several layers, as an `attribute_function` did.\n\
          - The main menu shows the game's `gui.main_menu_background` (or black): `config.menu_background` \
          in `game/config.luau`.\n",
     );
-    r.push_str(menu);
+    r.push_str(&of_template.concat());
     r.push('\n');
     if !missing.is_empty() {
         r.push_str("## Files that could not be copied\n\n");
@@ -725,6 +746,38 @@ mod tests {
         fs::write(dir.join("s.kulisa"), story).unwrap();
         let args = [first.to_string(), dir.to_string_lossy().into()];
         (dir, Args::parse(&args).unwrap())
+    }
+
+    #[test]
+    fn an_import_brings_places_and_transitions() {
+        let dir = env::temp_dir().join(format!("kulisa-main-import-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("lake/game")).unwrap();
+        fs::write(
+            dir.join("lake/game/script.rpy"),
+            "image sky = Solid(\"#8cf\")\n\
+             define flash = Fade(0.1, 0.0, 0.4, color=\"#fff\")\n\
+             transform peek:\n    xpos 0.3\n\
+             label start:\n    scene sky with flash\n    show mila at peek\n    \"Hi.\"\n    return\n",
+        )
+        .unwrap();
+        for (template, shows_them) in [("classic-vn", true), ("text-rpg", false)] {
+            let (src, dest) = (dir.join("lake"), dir.join(template));
+            let args = [&src, Path::new("--template"), Path::new(template), Path::new("--dir"), &dest];
+            import(&Args::parse(&args.map(|a| a.to_string_lossy().into_owned())).unwrap()).unwrap();
+            let config = fs::read_to_string(dest.join("game/config.luau")).unwrap();
+            let flash =
+                "    flash = { shader = \"shaders/fade.wgsl\", time = 0.5, params = { 1, 1, 1, 0.2, 0 } },\n";
+            assert_eq!(config.contains(flash), shows_them, "{config}");
+            assert_eq!(config.contains("\nconfig.solids.sky = \"#8cf\"\n"), shows_them, "{config}");
+            assert!(config.ends_with("\nreturn config\n"), "{config}");
+            let report = fs::read_to_string(dest.join("IMPORT.md")).unwrap();
+            assert_eq!(report.contains("Transitions, places, "), shows_them, "{report}");
+            assert!(report.contains("The story compiles."), "{report}");
+            let movement = fs::read_to_string(dest.join("story/movement.kulisa")).unwrap();
+            assert!(movement.contains("transform peek:\n    pos_x 0.3"), "{movement}");
+        }
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
