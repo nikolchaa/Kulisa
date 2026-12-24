@@ -67,6 +67,27 @@ impl Args {
         Ok(out)
     }
 
+    /// Refuses more names than `command` takes, instead of leaving them out without a word.
+    fn no_extra(&self, command: &str) -> Result {
+        let most = match command {
+            "templates" => 0,
+            "new" | "import" | "run" | "check" | "pack" | "serve" => 1,
+            "build" | "translate" => 2,
+            _ => return Ok(()),
+        };
+        let Some(extra) = self.positional.get(most) else { return Ok(()) };
+        Err(match command {
+            "new" => {
+                format!("a name with spaces needs quotes: kulisa new \"{}\"", self.positional.join(" "))
+            }
+            "import" => format!(
+                "`kulisa import` takes one folder, but there is also `{extra}`; \
+                 choose where the new game goes with --dir, and put paths with spaces in quotes"
+            ),
+            _ => format!("unexpected `{extra}` (paths with spaces need quotes); see `kulisa help`"),
+        })
+    }
+
     fn get(&self, name: &str) -> Option<&str> {
         self.options.get(name).map(String::as_str)
     }
@@ -102,7 +123,8 @@ fn main() {
         Some((c, rest)) => (c.as_str(), rest),
         None => ("help", &[][..]),
     };
-    let result = Args::parse(rest).and_then(|a| match command {
+    let parsed = Args::parse(rest).and_then(|a| a.no_extra(command).map(|()| a));
+    let result = parsed.and_then(|a| match command {
         "new" => new(&a),
         "import" => import(&a),
         "templates" => templates().map(|list| println!("{}", list.join("\n"))),
@@ -726,6 +748,22 @@ mod tests {
         translate(&args).unwrap();
         assert!(fs::read_to_string(&file).unwrap().contains("= Café"));
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn extra_names_are_refused() {
+        let check = |command: &str, args: &[&str]| {
+            let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+            Args::parse(&args).unwrap().no_extra(command)
+        };
+        assert!(check("new", &["My First Game", "--dir", "first"]).is_ok());
+        let err = check("new", &["My", "First", "Game"]).unwrap_err();
+        assert!(err.ends_with("kulisa new \"My First Game\""), "{err}");
+        assert!(check("import", &["cats", "--dir", "cats-kulisa"]).is_ok());
+        let err = check("import", &["cats", "cats-kulisa"]).unwrap_err();
+        assert!(err.contains("`cats-kulisa`") && err.contains("--dir"), "{err}");
+        assert!(check("build", &["web", "cats"]).is_ok() && check("run", &[]).is_ok());
+        assert!(check("build", &["web", "my", "cats"]).unwrap_err().contains("`cats`"));
     }
 
     #[test]
