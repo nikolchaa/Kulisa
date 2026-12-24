@@ -182,8 +182,13 @@ fn key_name(key: &Key) -> Option<String> {
     ];
     match key {
         Key::Named(n) => NAMED.iter().find(|(k, _)| k == n).map(|(_, s)| s.to_string()),
-        Key::Character(c) if c.as_str() == " " => Some("space".into()),
-        Key::Character(c) => Some(c.to_lowercase()),
+        Key::Character(c) => Some(match c.as_str() {
+            " " => "space".into(),
+            // Android gives the character these keys type instead of their names.
+            "\n" | "\r" => "enter".into(),
+            "\t" => "tab".into(),
+            _ => c.to_lowercase(),
+        }),
         _ => None,
     }
 }
@@ -916,4 +921,18 @@ pub fn run_android(app: AndroidApp) {
         .build()
         .expect("failed to create event loop");
     run_with(event_loop, Some(assets), false, None, app);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_have_one_name_however_the_system_sends_them() {
+        let typed = |c: &str| key_name(&Key::Character(c.into()));
+        assert_eq!(typed("\n"), key_name(&Key::Named(NamedKey::Enter)));
+        assert_eq!(typed("\t"), key_name(&Key::Named(NamedKey::Tab)));
+        assert_eq!(typed(" "), key_name(&Key::Named(NamedKey::Space)));
+        assert_eq!(typed("A").as_deref(), Some("a"));
+    }
 }
