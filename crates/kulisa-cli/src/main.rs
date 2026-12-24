@@ -421,7 +421,7 @@ fn import(a: &Args) -> Result {
     );
     match compiled {
         Ok(()) => println!("The story compiles. Play it with:\n  {}\n  kulisa run", cd(&dest)),
-        Err(e) => println!("The story does not compile yet (also in IMPORT.md):\n{e}"),
+        Err(e) => println!("The game has errors (also in IMPORT.md):\n{e}"),
     }
     Ok(())
 }
@@ -469,7 +469,7 @@ fn import_report(
     );
     r.push_str(match compiled {
         Ok(()) => "The story compiles.\n\n",
-        Err(_) => "**The story does not compile yet:**\n\n",
+        Err(_) => "**The game has errors:**\n\n",
     });
     if let Err(e) = compiled {
         r.push_str(&format!("```\n{e}\n```\n\n"));

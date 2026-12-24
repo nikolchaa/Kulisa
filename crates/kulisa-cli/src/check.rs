@@ -1,5 +1,6 @@
-//! `kulisa check`: compiles a game's stories, language files and Luau without running it, so
-//! editors and scripts can show every error with its file, line and column.
+//! `kulisa check`: compiles a game's stories, language files and Luau without running it, and
+//! reads the tags in the story's texts, so editors and scripts can show every error with its file,
+//! line and column.
 
 use std::path::Path;
 
@@ -34,8 +35,8 @@ pub fn game_sources(game: &Path, extension: &str) -> Result<Vec<(String, String)
 }
 
 /// Compiles every `.kulisa` file in `game` with the language files in `lang/`, as the runtime
-/// does when the story starts, then the story's Luau and every `.luau` file. A broken language
-/// file is reported and left out of the compile.
+/// does when the story starts, then the story's Luau and every `.luau` file, and looks for mistakes
+/// in the `{tags}` of its texts. A broken language file is reported and left out of the compile.
 pub fn check(game: &Path) -> Report {
     let mut errors = Vec::new();
     let mut read = |extension| {
@@ -56,21 +57,28 @@ pub fn check(game: &Path) -> Report {
     // A script is one block of code that starts at its first line.
     let whole =
         |(file, source)| Chunk { id: 0, kind: ChunkKind::Stmt, source, loc: Loc { file, line: 1, col: 1 } };
+    let mut found = Vec::new();
     let mut code: Vec<Chunk> = scripts.into_iter().map(whole).collect();
     if !stories.is_empty() {
         let refs: Vec<(&str, &str)> = stories.iter().map(|(p, s)| (p.as_str(), s.as_str())).collect();
         match compile_translated(&refs, &languages) {
-            Ok(program) => code.extend(program.chunks),
+            Ok(program) => {
+                let scripts: Vec<&str> = code.iter().map(|c| c.source.as_str()).collect();
+                found = program.tag_errors(Some(&scripts));
+                code.extend(program.chunks);
+            }
             Err(e) => errors.extend(e.0),
         }
     }
-    errors.extend(luau_errors(&code).with_lines(|file| Assets::dir(game).read_string(file).ok()).0);
+    found.extend(luau_errors(&code));
+    let read = |file: &str| Assets::dir(game).read_string(file).ok();
+    errors.extend(Diagnostics(found).with_lines(read).0);
     errors.sort_by(|a, b| (&a.loc.file, a.loc.line, a.loc.col).cmp(&(&b.loc.file, b.loc.line, b.loc.col)));
     Report { stories: stories.len(), languages: lang_files.len(), errors }
 }
 
 /// Compiles Luau without running it.
-fn luau_errors(code: &[Chunk]) -> Diagnostics {
+fn luau_errors(code: &[Chunk]) -> Vec<Diagnostic> {
     let lua = mlua::Lua::new();
     let error = |chunk: &Chunk| {
         let e = lua.load(chunk.luau()).set_name(chunk.name()).into_function().err()?;
@@ -79,7 +87,7 @@ fn luau_errors(code: &[Chunk]) -> Diagnostics {
             e => e.to_string(),
         }))
     };
-    Diagnostics(code.iter().filter_map(error).collect())
+    code.iter().filter_map(error).collect()
 }
 
 /// A JSON string literal.
@@ -192,6 +200,28 @@ mod tests {
         assert!(r.errors.iter().all(|e| e.message.starts_with("Luau: ")), "{:?}", r.errors);
         let shown = r.errors[1].to_string();
         assert!(shown.ends_with("\n  |\n2 |     $ gold = 1 +\n  |       ^"), "{shown}");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn finds_broken_tags_in_texts() {
+        let story = "label start:\n    \"Hi {b}you.\"\n    \"{ring=2}Hm.\"\n    $ gold = 1 +\n";
+        let script = "return function(text) return (text:gsub('{ring=(%d)}', '')) end\n";
+        let dir = game(
+            "tags",
+            &[("main.luau", script), ("s.kulisa", story), ("lang/ja.txt", "Hi {b}you.\n= {i}Yo\n")],
+        );
+        let r = check(&dir);
+        let shown: Vec<String> = r.errors.iter().map(|d| d.to_string()).collect();
+        assert_eq!(shown.len(), 3, "{shown:?}");
+        assert_eq!(
+            shown[..2],
+            [
+                "lang/ja.txt:2:1: error: `{i}` is never closed with `{/i}`\n  |\n2 | = {i}Yo\n  | ^",
+                "s.kulisa:2:9: error: `{b}` is never closed with `{/b}`\n  |\n2 |     \"Hi {b}you.\"\n  |         ^",
+            ]
+        );
+        assert!(shown[2].contains("s.kulisa:4"), "{}", shown[2]);
         fs::remove_dir_all(dir).unwrap();
     }
 
