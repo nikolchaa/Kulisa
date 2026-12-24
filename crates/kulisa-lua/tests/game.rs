@@ -1688,6 +1688,29 @@ fn transitions_fade_from_the_frozen_screen() {
 }
 
 #[test]
+fn a_running_transition_keeps_its_frame() {
+    // The game does not know `fdae`, so nothing starts from the frame frozen for it.
+    let mut g = game!("main.luau" => r##"
+        kulisa.display(64, 64, "fit")
+        kulisa.on("stage", function(e)
+            if e.with == "fade" then
+                t = kulisa.screen:transition{ shader = "fade.wgsl", time = 1 }
+            end
+        end)
+        kulisa.on("say", function(line) said = line.text end)
+        kulisa.story.load()
+    "##,
+    "fade.wgsl" => FADE,
+    "s.kulisa" => "label start:\n    show a with fade\n    show b with fdae\n    show c with fade\n    \"Hi.\"\n");
+    g.eval::<()>("t", "kulisa.story.start()").unwrap();
+    assert_eq!(g.eval::<String>("t", "return said").unwrap(), "Hi.");
+    g.eval::<()>("t", "for _ = 1, 3 do kulisa.screen:freeze() end").unwrap();
+    g.frame(0.016);
+    g.render();
+    assert!(!g.eval::<bool>("t", "return t.done").unwrap());
+}
+
+#[test]
 fn thumbnails_persistent_data_and_seen_lines() {
     let id = format!("kulisa_test_{}_thumbs", std::process::id());
     let src = format!(

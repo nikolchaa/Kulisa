@@ -9,6 +9,8 @@ use super::{ImageInfo, State};
 /// A running screen transition: the frozen frame drawn over the live scene.
 pub(crate) struct Transition {
     pub id: u64,
+    /// Which of [`Media::freezes`] it shows.
+    pub frame: usize,
     /// A screen-fixed layer holding the frozen frame's sprite.
     pub layer: NodeId,
     pub sprite: NodeId,
@@ -47,12 +49,11 @@ pub(crate) struct PendingSave {
 
 #[derive(Default)]
 pub(crate) struct Media {
-    /// Two frames for freezes, used in turn: a running transition reads one while the
-    /// next freeze writes the other.
+    /// Two frames for freezes: a running transition reads one while the next freeze writes the
+    /// other.
     pub freezes: [Option<ImageInfo>; 2],
-    pub next_freeze: usize,
-    /// The freeze the next transition starts from.
-    pub frozen: Option<ImageInfo>,
+    /// Which of them the next transition starts from.
+    pub frozen: Option<usize>,
     pub transition: Option<Transition>,
     pub captures: std::collections::HashMap<TextureId, Capture>,
     /// Saves waiting for their thumbnail's pixels (see [`PendingSave`]).
@@ -70,11 +71,12 @@ fn window_rect(st: &State) -> (Vec2, Vec2) {
     (a, b - a)
 }
 
-/// Captures the scene as it is now into the next freeze frame. With `hide_transition`, a
-/// running transition's overlay is left out (the frame after it, not during it).
-pub(crate) fn freeze(st: &mut State, hide_transition: bool) -> Result<ImageInfo, String> {
+/// Captures the scene as it is now into the freeze frame that is not on screen, and returns which
+/// one that is. With `hide_transition`, a running transition's overlay is left out (the frame
+/// after it, not during it).
+pub(crate) fn freeze(st: &mut State, hide_transition: bool) -> Result<usize, String> {
     let size = st.renderer.size();
-    let k = st.media.next_freeze;
+    let k = st.media.transition.as_ref().map_or(0, |t| 1 - t.frame);
     let info = match st.media.freezes[k] {
         Some(f) if f.size == size => f,
         old => {
@@ -95,9 +97,8 @@ pub(crate) fn freeze(st: &mut State, hide_transition: bool) -> Result<ImageInfo,
         l.visible = true;
     }
     result?;
-    st.media.next_freeze = 1 - k;
-    st.media.frozen = Some(info);
-    Ok(info)
+    st.media.frozen = Some(k);
+    Ok(k)
 }
 
 /// Ends the running transition at once.
@@ -109,13 +110,11 @@ pub(crate) fn finish_transition(st: &mut State) {
 
 /// Starts a transition from the last freeze (or from now, when nothing was frozen).
 pub(crate) fn start_transition(st: &mut State, spec: TransitionSpec) -> Result<u64, String> {
-    let frame = match st.media.frozen.take() {
-        Some(f) => f,
-        None => {
-            freeze(st, false)?;
-            st.media.frozen.take().unwrap()
-        }
+    let frame = match st.media.frozen {
+        Some(k) => k,
+        None => freeze(st, false)?,
     };
+    st.media.frozen = None;
     finish_transition(st);
     let id = st.next_id();
     if spec.time <= 0.0 {
@@ -125,13 +124,14 @@ pub(crate) fn start_transition(st: &mut State, spec: TransitionSpec) -> Result<u
     layer.z = i32::MAX;
     let layer = st.scene.add(st.scene.root(), layer);
     let (pos, size) = window_rect(st);
-    let mut sprite = Node::sprite(frame.id, size).at(pos.x, pos.y);
+    let texture = st.media.freezes[frame].expect("a frozen frame").id;
+    let mut sprite = Node::sprite(texture, size).at(pos.x, pos.y);
     let mut params = spec.params;
     params[0] = 0.0;
     sprite.material = Some(Material { shader: spec.shader, params, mask: spec.mask });
     let sprite = st.scene.add(layer, sprite);
     st.media.transition =
-        Some(Transition { id, layer, sprite, time: spec.time, elapsed: 0.0, ease: spec.ease });
+        Some(Transition { id, frame, layer, sprite, time: spec.time, elapsed: 0.0, ease: spec.ease });
     Ok(id)
 }
 
@@ -192,7 +192,7 @@ pub(crate) fn capture(
 /// The pixels of a captured image. `wait` blocks for them where the platform can.
 pub(crate) fn capture_pixels(st: &mut State, id: TextureId, wait: bool) -> Result<Option<Image>, String> {
     let State { media, renderer, .. } = st;
-    let c = media.captures.get_mut(&id).ok_or("`thumbnail` must be an image from kulisa.screen.capture")?;
+    let c = media.captures.get_mut(&id).ok_or("`thumbnail` must be an image from kulisa.screen:capture")?;
     if let Some(rb) = &c.readback
         && let Some(result) = renderer.poll_readback(rb, wait)
     {
