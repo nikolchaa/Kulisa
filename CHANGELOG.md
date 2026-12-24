@@ -23,11 +23,18 @@ use it in an older game, copy the change from [`templates/`](templates).
 - **Check your game** if it uses `kulisa.sensors`: motion is now measured the way the screen is turned. In a
   landscape game on a phone, x and y used to be swapped. If your game swapped them back, take that out.
 - `kulisa build` and `kulisa pack` check the game first, and stop when they find an error.
+- The `kulisa` command refuses names it has no use for. `kulisa new My First Game`, without quotes around the name,
+  used to make a game called *My*.
 - Text without a loaded font is an error that says what to do. It used to end the game.
 
 ### Fixed
 
-- Luau errors in a story name the line of the story.
+- Luau errors in a story name the line of the story, and a mistake in the steps of `kulisa.animate` names the line of
+  your script.
+- A name or an answer with a `{` in it, typed by the player, shows as it was typed. It used to break the line, and
+  classic-vn showed one letter of the name per line.
+- Story: `$ kulisa.story.block_rollback()` works. It used to be an error.
+- `kulisa translate` finds `kulisa.t("...")` in `$` lines and `lua:` blocks, too.
 - A mistake in a story file no longer breaks the running game: it goes on with the old story until you fix it.
 - Files that start with a byte order mark, which some Windows editors write, load as they should.
 - Hidden folders are not part of the game. An editor's old copies of a story in one of them used to count as a second
@@ -43,6 +50,8 @@ use it in an older game, copy the change from [`templates/`](templates).
 
 - text-rpg: the menu is no longer in the pictures of saves, and the layout follows the size of the window.
 - desktop-os: on phones, the clock no longer covers the sign-in buttons.
+- text-rpg and desktop-os: `kulisa translate` lists every button and message, and no longer lists a color.
+- classic-vn: the title of the history changes with the language.
 - The wallpaper and the sky are drawn without hard edges on every graphics card.
 
 ## [0.3.1] (2026-12-10)
