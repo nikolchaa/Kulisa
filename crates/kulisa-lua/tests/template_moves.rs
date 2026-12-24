@@ -88,6 +88,12 @@ label start:
     scene bg dusk
     show mila glow
     "soft"
+
+    scene white
+    scene black with photo
+    "photo"
+    scene white with strips
+    "strips"
 "#;
 
 const BLACK: [u8; 3] = [0, 0, 0];
@@ -200,6 +206,10 @@ fn game(dir: &Path) -> Option<DevGame> {
         config.frames['mila once'] = { { 'mila', 0.3 }, { 'mila happy', 0.3 }, loop = false }
         config.frames['mila glow'] = { { 'mila', 0.5 }, { 'mila happy', 0.5, fade = 0.4 } }
         config.solids['bg dusk'] = '#204060'
+        config.transitions.photo = { shader = 'shaders/fade.wgsl', time = 1, params = { 0, 0, 1, 0.2, 0.3 } }
+        config.transitions.strips = {
+            shader = 'shaders/wipe.wgsl', time = 1, params = { 6, 0.01, 4 }, mask = 'images/ramp.png',
+        }
         -- Nothing may cover the pictures.
         require('game/state').hidden:set(true)
         require('game/actions').start()",
@@ -223,6 +233,7 @@ fn characters_move() {
         ("theo sad", png(200, 600, |_| SAD)),
         ("hill", png(2880, 1080, |x| if x < 1440 { WEST } else { EAST })),
         ("peak", png(3840, 2160, |x| if x < 1440 { WEST } else { EAST })),
+        ("ramp", png(256, 1, |x| [255 - x as u8; 3])),
     ] {
         std::fs::write(dir.join(format!("images/{name}.png")), png).unwrap();
     }
@@ -385,6 +396,26 @@ fn characters_move() {
     gone(&mut g, HAPPY);
     wait(&mut g, 0.25);
     stands(&mut g, HAPPY, 0.5, 1.0);
+
+    // Quickly to a color, which stays for a while, and slowly to the new scene.
+    let all = Some([0.0, 0.0, 1.0, 1.0]);
+    next(&g, "photo");
+    wait(&mut g, 0.1);
+    assert_eq!(find(&mut g, [188, 188, 255]), all);
+    for _ in 0..2 {
+        wait(&mut g, 0.15);
+        assert_eq!(find(&mut g, SAD), all);
+    }
+    wait(&mut g, 0.35);
+    assert_eq!(find(&mut g, [0, 0, 188]), all);
+    wait(&mut g, 0.3);
+    assert_eq!(find(&mut g, BLACK), all);
+    // Along an image, lighter parts first, four times across the screen.
+    next(&g, "strips");
+    wait(&mut g, 0.5);
+    let ends = |b: Option<[f32; 4]>| b.map(|[l, _, r, _]| [l, r].map(|x| (x * 40.0).round() / 40.0));
+    assert_eq!(ends(find(&mut g, WHITE)), Some([0.0, 0.875]));
+    assert_eq!(ends(find(&mut g, BLACK)), Some([0.125, 1.0]));
 
     run(&g, "require('game/actions').load('two')");
     wait(&mut g, 0.1);

@@ -87,14 +87,18 @@ config.menu_background = { "bg", "playroom" }
 config.transitions = {
     -- What changed before it is there at once, and the next transition starts from that.
     none = {},
+    -- To a color (red, green, blue) and back. Two more numbers are the shares of the time for
+    -- fading out and for the color alone: { 1, 1, 1, 0.1, 0.2 } is a white flash.
     fade = { shader = "shaders/fade.wgsl", time = 1.0, params = { 0, 0, 0 } },
     dissolve = { shader = "shaders/dissolve.wgsl", time = 0.5 },
     wiperight = { shader = "shaders/wipe.wgsl", time = 0.8, params = { 0, 0.15 } },
     wipeleft = { shader = "shaders/wipe.wgsl", time = 0.8, params = { 1, 0.15 } },
     wipedown = { shader = "shaders/wipe.wgsl", time = 0.8, params = { 2, 0.15 } },
     wipeup = { shader = "shaders/wipe.wgsl", time = 0.8, params = { 3, 0.15 } },
+    -- A wipe that repeats across the screen (one more number: down).
+    blinds = { shader = "shaders/wipe.wgsl", time = 1, params = { 0, 0.03, 20 } },
     swirl = { shader = "shaders/wipe.wgsl", time = 1.2, params = { 5, 0.12 } },
-    -- Mode 4 dissolves along any grayscale image (darker first), for example:
+    -- Mode 4 dissolves along any grayscale image (darker first; mode 6 is lighter first), for example:
     -- heart = { shader = "shaders/wipe.wgsl", time = 1.0, params = { 4, 0.1 }, mask = "masks/heart.png" },
     -- Shake the picture by this much, sideways and up and down.
     hpunch = { shake = { 15, 0 }, time = 0.275 },
