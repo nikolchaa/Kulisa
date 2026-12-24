@@ -10,13 +10,12 @@ story language.
 
 ## VS Code
 
-Install **Kulisa** from the Extensions view, then open your game's folder. (Until it is on the
-Marketplace, run it from source: see `editors/vscode/PUBLISHING.md` in the
-[repository](https://github.com/nikolchaa/Kulisa/tree/main/editors/vscode).) It gives you:
+Install [**Kulisa**](https://marketplace.visualstudio.com/items?itemName=nikolchaa.kulisa) from
+the Extensions view, then open your game's folder. It gives you:
 
 - **Highlighting** for `.kulisa` files, with the Luau in `$` lines, `lua:` blocks, conditions and
   `[interpolation]` highlighted as Luau, and unknown text tags marked.
-- **Errors as you save.** Saving a story, a language file or `kulisa.toml` runs `kulisa check`
+- **Errors as you save.** Saving a story, a script, a language file or `kulisa.toml` runs `kulisa check`
   and lists every error in the game in Problems, underlined where it is.
 - **Navigation.** Labels, defines, defaults and transforms are in the Outline and in
   **Go to Symbol in Workspace** (Ctrl+T). **Go to Definition** (F12) on a `jump` or `call`
@@ -51,5 +50,6 @@ story/script.kulisa:12:10: error: unknown label `cafe_tak`; did you mean `cafe_t
 1 story files, 0 language files, 1 error.
 ```
 
-It compiles the story and the language files without starting the game. Mistakes in Luau code
-and unknown text tags show up when the game runs, in its error view.
+It compiles the story, the language files and the Luau without starting the game. Mistakes that
+only show when a line runs, like a missing variable or an unknown text tag, appear in the
+game's error view.

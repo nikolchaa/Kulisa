@@ -25,14 +25,15 @@ During development (`kulisa run`) the errors appear over the game. Fix them and 
 reload picks the fix up.
 
 To check without starting the game, run `kulisa check` in the game's folder. It reads every
-story file and language file, prints every error and fails when there are any, so it also fits
-a script or CI. `kulisa check --json` prints them as JSON for editors; the
-[VS Code extension](../../start/editor/) uses it to show errors as you save.
+story, language and Luau file, prints every error and fails when there are any, so it also
+fits a script or CI. `kulisa check --json` prints them as JSON for editors; the
+[VS Code extension](../../start/editor/) uses it to show errors as you save. `kulisa build`
+runs the same check first and builds nothing while there are errors.
 
-## Two passes
+## Errors come in rounds
 
-The check runs in two passes. The first reads the shape of each line. Only when every line
-reads correctly does the second look across all files for names that don't exist:
+The check reads the shape of each line first. Only when every line reads correctly does it
+look across all files for names that don't exist:
 
 ```text
 story/script.kulisa:6:5: error: unknown character `mlia`; did you mean `mila`?
@@ -44,6 +45,15 @@ story/script.kulisa:11:18: error: unknown label `platfrom`; did you mean `platfo
    |
 11 |             jump platfrom
    |                  ^
+```
+
+The Luau in conditions, `$` lines and `lua:` blocks comes last:
+
+```text
+story/script.kulisa:9:7: error: Luau: Expected identifier when parsing expression, got <eof>
+  |
+9 |     $ gold = 1 +
+  |       ^
 ```
 
 So fixing one batch of errors can reveal another. That is normal.
@@ -69,11 +79,12 @@ So fixing one batch of errors can reveal another. That is normal.
 ## Errors while playing
 
 Some problems only show when a line runs: a `$` line that does arithmetic on a variable that
-doesn't exist, or a style tag that is never closed. They name the story file and line too.
+doesn't exist, or a style tag that is never closed. They name the story file and line too. An
+error inside a helper function names both the line that called it and the line in the helper.
 In development they appear over the game; in a released game, the template decides
 (classic-vn shows a "Script error" box the player can close, and the game keeps going).
 
-<Aside type="caution">
-`kulisa build` doesn't check the story yet. Start the game once before you build, so the
-check runs.
+<Aside>
+Files must be UTF-8 text, which every current editor writes by default. If an error says a file
+is not UTF-8, open it and save it again with UTF-8 encoding.
 </Aside>

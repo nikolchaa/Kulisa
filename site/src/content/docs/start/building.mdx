@@ -6,7 +6,8 @@ description: Build your game for Windows, Linux, macOS, the web, Android and iOS
 import { Aside } from '@astrojs/starlight/components';
 
 Run these in your game's folder. Builds go to `dist/<target>/` there, and `--out DIR` puts them
-elsewhere.
+elsewhere. A build [checks the game](../../story/errors/) first and stops if a story or script has
+an error.
 
 | Target | Command | You get |
 |---|---|---|

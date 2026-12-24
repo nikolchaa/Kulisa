@@ -1,10 +1,10 @@
-//! `kulisa check`: compiles a game's stories and language files without running it, so
+//! `kulisa check`: compiles a game's stories, language files and Luau without running it, so
 //! editors and scripts can show every error with its file, line and column.
 
-use std::fs;
 use std::path::Path;
 
-use kulisa_story::{Diagnostic, compile_translated, parse_language};
+use kulisa_platform::Assets;
+use kulisa_story::{Chunk, ChunkKind, Diagnostic, Diagnostics, Loc, compile_translated, parse_language};
 
 /// What a check found.
 pub struct Report {
@@ -16,54 +16,70 @@ pub struct Report {
     pub errors: Vec<Diagnostic>,
 }
 
-/// Game files with `extension`, as (path relative to the game, source), sorted. Skips what the
-/// runtime skips (`dist/`, hidden and backup files; see [`kulisa_platform::is_game_file`]).
-pub fn game_sources(game: &Path, extension: &str) -> Vec<(String, String)> {
+/// Game files with `extension`, as (path relative to the game, source), sorted. Files that are
+/// not UTF-8 text, which the runtime refuses too, are errors.
+pub fn game_sources(game: &Path, extension: &str) -> Result<Vec<(String, String)>, Diagnostics> {
+    let assets = Assets::dir(game);
     let mut out = Vec::new();
-    let mut stack = vec![game.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        for e in fs::read_dir(&dir).into_iter().flatten().flatten() {
-            let p = e.path();
-            let Ok(rel) = p.strip_prefix(game) else { continue };
-            let rel = rel.to_string_lossy().replace('\\', "/");
-            if !kulisa_platform::is_game_file(&rel) {
-                continue;
-            }
-            if p.is_dir() {
-                stack.push(p);
-            } else if p.extension().is_some_and(|x| x == extension)
-                && let Ok(src) = fs::read_to_string(&p)
-            {
-                out.push((rel, src));
+    let mut errors = Vec::new();
+    for file in assets.list("") {
+        if Path::new(&file).extension().is_some_and(|x| x == extension) {
+            match assets.read_string(&file) {
+                Ok(src) => out.push((file, src)),
+                Err(e) => errors.push(Diagnostic::new(Loc { file, line: 1, col: 1 }, e, "")),
             }
         }
     }
-    out.sort();
-    out
+    if errors.is_empty() { Ok(out) } else { Err(Diagnostics(errors)) }
 }
 
 /// Compiles every `.kulisa` file in `game` with the language files in `lang/`, as the runtime
-/// does when the story starts. A broken language file is reported and left out of the compile.
+/// does when the story starts, then the story's Luau and every `.luau` file. A broken language
+/// file is reported and left out of the compile.
 pub fn check(game: &Path) -> Report {
     let mut errors = Vec::new();
+    let mut read = |extension| {
+        game_sources(game, extension).unwrap_or_else(|e| {
+            errors.extend(e.0);
+            Vec::new()
+        })
+    };
+    let (mut lang_files, stories, scripts) = (read("txt"), read("kulisa"), read("luau"));
+    lang_files.retain(|(file, _)| file.starts_with("lang/"));
     let mut languages = Vec::new();
-    let lang_files: Vec<_> =
-        game_sources(game, "txt").into_iter().filter(|(p, _)| p.starts_with("lang/")).collect();
-    for (path, src) in &lang_files {
-        match parse_language(path, src) {
+    for (file, src) in &lang_files {
+        match parse_language(file, src) {
             Ok(l) => languages.push(l),
             Err(e) => errors.extend(e.0),
         }
     }
-    let stories = game_sources(game, "kulisa");
+    // A script is one block of code that starts at its first line.
+    let whole =
+        |(file, source)| Chunk { id: 0, kind: ChunkKind::Stmt, source, loc: Loc { file, line: 1, col: 1 } };
+    let mut code: Vec<Chunk> = scripts.into_iter().map(whole).collect();
     if !stories.is_empty() {
         let refs: Vec<(&str, &str)> = stories.iter().map(|(p, s)| (p.as_str(), s.as_str())).collect();
-        if let Err(e) = compile_translated(&refs, &languages) {
-            errors.extend(e.0);
+        match compile_translated(&refs, &languages) {
+            Ok(program) => code.extend(program.chunks),
+            Err(e) => errors.extend(e.0),
         }
     }
+    errors.extend(luau_errors(&code).with_lines(|file| Assets::dir(game).read_string(file).ok()).0);
     errors.sort_by(|a, b| (&a.loc.file, a.loc.line, a.loc.col).cmp(&(&b.loc.file, b.loc.line, b.loc.col)));
     Report { stories: stories.len(), languages: lang_files.len(), errors }
+}
+
+/// Compiles Luau without running it.
+fn luau_errors(code: &[Chunk]) -> Diagnostics {
+    let lua = mlua::Lua::new();
+    let error = |chunk: &Chunk| {
+        let e = lua.load(chunk.luau()).set_name(chunk.name()).into_function().err()?;
+        Some(chunk.syntax_error(&match e {
+            mlua::Error::SyntaxError { message, .. } => message,
+            e => e.to_string(),
+        }))
+    };
+    Diagnostics(code.iter().filter_map(error).collect())
 }
 
 /// A JSON string literal.
@@ -113,6 +129,8 @@ impl Report {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     fn game(name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
@@ -151,6 +169,40 @@ mod tests {
         assert!(r.errors[1].message.contains("did you mean `cafe_talk`"));
         assert_eq!(found[2], "story/b.kulisa:2:15");
         assert!(found[0].starts_with("lang/ja.txt:2:"), "{found:?}");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn finds_mistakes_in_luau() {
+        let story = "label start:\n    $ gold = 1 +\n    lua:\n        if x then\n            y = = 2\n        end\n    if x >>> 1:\n        \"no\"\n";
+        let main = "local a = 1\n\nif a then\n    b = = 2\nend\n";
+        let dir = game(
+            "luau",
+            &[
+                ("main.luau", main),
+                ("ui/ok.luau", "\u{feff}return 1"),
+                ("dist/x.luau", "= ="),
+                ("s.kulisa", story),
+            ],
+        );
+        let r = check(&dir);
+        let found: Vec<String> =
+            r.errors.iter().map(|d| format!("{}:{}:{}", d.loc.file, d.loc.line, d.loc.col)).collect();
+        assert_eq!(found, ["main.luau:4:5", "s.kulisa:2:7", "s.kulisa:5:13", "s.kulisa:7:8"]);
+        assert!(r.errors.iter().all(|e| e.message.starts_with("Luau: ")), "{:?}", r.errors);
+        let shown = r.errors[1].to_string();
+        assert!(shown.ends_with("\n  |\n2 |     $ gold = 1 +\n  |       ^"), "{shown}");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_file_that_is_not_utf8_is_an_error() {
+        let dir = game("encoding", &[("main.luau", "")]);
+        fs::write(dir.join("s.kulisa"), b"label start:\n    \"Caf\xe9.\"\n").unwrap();
+        let r = check(&dir);
+        assert_eq!(r.errors.len(), 1, "{:?}", r.errors);
+        assert_eq!(r.errors[0].loc.file, "s.kulisa");
+        assert!(r.errors[0].message.contains("not UTF-8 text"), "{:?}", r.errors);
         fs::remove_dir_all(dir).unwrap();
     }
 

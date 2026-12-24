@@ -145,6 +145,7 @@ function isGameDocument(doc) {
 	return (
 		doc.languageId === 'kulisa' ||
 		name === 'kulisa.toml' ||
+		name.endsWith('.luau') ||
 		(name.endsWith('.txt') && path.basename(path.dirname(doc.fileName)) === 'lang')
 	);
 }

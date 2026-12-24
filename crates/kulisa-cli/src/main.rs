@@ -6,10 +6,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use kulisa_cli::check::game_sources;
 use kulisa_cli::{
-    Engine, Game, Options, Profile, Result, android, copy_game, desktop, ios, macos, players, run, serve,
-    strip_verbatim, web,
+    Engine, Game, Options, Profile, Result, android, check, copy_game, desktop, ios, macos, players, run,
+    serve, strip_verbatim, web,
 };
+use kulisa_story::Diagnostics;
 
 const HELP: &str = "kulisa: make and build Kulisa games
 
@@ -27,7 +29,7 @@ const HELP: &str = "kulisa: make and build Kulisa games
                                                 --aab: an App Bundle for Google Play (android)
                                                 --universal: Apple silicon and Intel (macos)
                                                 --notarize: send to Apple's notary service (macos)
-  kulisa check [GAME] [--json]                  find errors in the story and language files
+  kulisa check [GAME] [--json]                  find errors in the story, scripts and translations
   kulisa pack [GAME] [--out FILE]               pack the game into a .kpak
   kulisa translate CODE [GAME]                  write or update lang/CODE.txt with the game's text
   kulisa serve [DIR] [--port N]                 serve a web build
@@ -375,9 +377,9 @@ fn import(a: &Args) -> Result {
         None => "",
     };
 
-    let sources = stories(&dest);
-    let refs: Vec<(&str, &str)> = sources.iter().map(|(p, s)| (p.as_str(), s.as_str())).collect();
-    let compiled = kulisa_story::compile(&refs).map_err(|e| e.to_string()).and_then(|p| luau_syntax(&p));
+    // A converted line that is not valid Luau would otherwise only show when the game starts.
+    let errors = check::check(&dest).errors;
+    let compiled = if errors.is_empty() { Ok(()) } else { Err(Diagnostics(errors).to_string()) };
     let report = import_report(&src, &imported, copied, &missing, &compiled, menu);
     fs::write(dest.join("IMPORT.md"), report).map_err(|e| e.to_string())?;
 
@@ -421,42 +423,6 @@ fn remove_sample_images(game: &Path) -> Result {
         }
     }
     Ok(())
-}
-
-/// Compiles (without running) the story's Luau: conditions, `$` lines, `lua:` blocks, defines
-/// and defaults. A converted line that is not valid Luau would otherwise only show up when the
-/// game starts.
-fn luau_syntax(program: &kulisa_story::Program) -> std::result::Result<(), String> {
-    use kulisa_story::{ChunkKind, Diagnostic, Diagnostics, Loc};
-    let lua = mlua::Lua::new();
-    let mut errors = Vec::new();
-    for chunk in &program.chunks {
-        let src = match chunk.kind {
-            ChunkKind::Expr => format!("return ({})", chunk.source),
-            ChunkKind::Stmt => chunk.source.clone(),
-        };
-        let Err(e) = lua.load(&src).set_name("=chunk").into_function() else { continue };
-        let text = match &e {
-            mlua::Error::SyntaxError { message, .. } => message.clone(),
-            e => e.to_string(),
-        };
-        // "chunk:3: message": line 3 of the chunk.
-        let first = text.lines().next().unwrap_or(&text);
-        let (n, msg) = first
-            .strip_prefix("chunk:")
-            .and_then(|r| r.split_once(':'))
-            .and_then(|(n, m)| Some((n.parse::<usize>().ok()?, m.trim())))
-            .unwrap_or((1, first.trim()));
-        let line = chunk.loc.line + n.saturating_sub(1);
-        let col = if n <= 1 { chunk.loc.col } else { 1 };
-        let line_text = chunk.source.lines().nth(n.saturating_sub(1)).unwrap_or(&chunk.source);
-        errors.push(Diagnostic::new(
-            Loc { line, col, ..chunk.loc.clone() },
-            format!("Luau: {msg}"),
-            line_text,
-        ));
-    }
-    if errors.is_empty() { Ok(()) } else { Err(Diagnostics(errors).to_string()) }
 }
 
 fn import_report(
@@ -562,7 +528,7 @@ fn play(a: &Args) -> Result {
 
 fn build(a: &Args) -> Result {
     let target = a.positional.first().ok_or("kulisa build TARGET [GAME]; see `kulisa help`")?.as_str();
-    let game = a.game(1)?;
+    let game = checked(a.game(1)?)?;
     let opts = a.options()?;
     let out = a.get("--out").map_or_else(|| game.dir.join("dist").join(target), PathBuf::from);
     match target {
@@ -589,25 +555,39 @@ fn build(a: &Args) -> Result {
     }
 }
 
-/// Prints every error in the game's stories and language files; fails when there are any.
+/// Prints every error in the game's stories, language files and Luau; fails when there are any.
 fn check(a: &Args) -> Result {
     let game = a.game(0)?;
-    let report = kulisa_cli::check::check(&game.dir);
+    let report = check::check(&game.dir);
     let n = report.errors.len();
-    let count = match n {
-        0 => "no errors".to_string(),
-        1 => "1 error".to_string(),
-        n => format!("{n} errors"),
-    };
+    let count = error_count(n);
     if a.has("--json") {
         println!("{}", report.to_json());
     } else {
         if n > 0 {
-            println!("{}\n", kulisa_story::Diagnostics(report.errors));
+            println!("{}\n", Diagnostics(report.errors));
         }
         println!("{} story files, {} language files, {count}.", report.stories, report.languages);
     }
     if n > 0 { Err(format!("{count} in {}", game.dir.display())) } else { Ok(()) }
+}
+
+fn error_count(n: usize) -> String {
+    match n {
+        0 => "no errors".to_string(),
+        1 => "1 error".to_string(),
+        n => format!("{n} errors"),
+    }
+}
+
+/// The game to build or pack, which must have no errors: it would start with its error view.
+fn checked(game: Game) -> Result<Game> {
+    let errors = check::check(&game.dir).errors;
+    if errors.is_empty() {
+        return Ok(game);
+    }
+    let n = error_count(errors.len());
+    Err(format!("{n} in {}, so nothing was built\n\n{}", game.dir.display(), Diagnostics(errors)))
 }
 
 fn translate(a: &Args) -> Result {
@@ -622,18 +602,23 @@ fn translate(a: &Args) -> Result {
         place: kulisa_platform::CONFIG_FILE.to_string(),
     };
     let mut sources = vec![title];
-    for (path, src) in kulisa_cli::check::game_sources(&game.dir, "kulisa") {
-        let file = kulisa_story::parse(&path, &src).map_err(|e| kulisa_story::Diagnostics(e).to_string())?;
+    for (path, src) in game_sources(&game.dir, "kulisa").map_err(|e| e.to_string())? {
+        let file = kulisa_story::parse(&path, &src).map_err(|e| Diagnostics(e).to_string())?;
         sources.extend(kulisa_story::story_strings(&file));
     }
-    for (path, src) in kulisa_cli::check::game_sources(&game.dir, "luau") {
+    for (path, src) in game_sources(&game.dir, "luau").map_err(|e| e.to_string())? {
         sources.extend(kulisa_story::script_strings(&path, &src));
     }
     let path = game.dir.join("lang").join(format!("{code}.txt"));
     let name = format!("lang/{code}.txt");
-    let old = match fs::read_to_string(&path) {
-        Ok(src) => Some(kulisa_story::parse_language(&name, &src).map_err(|e| e.to_string())?),
-        Err(_) => None,
+    // A file that cannot be read is an error, never a missing one: it is written over below.
+    let assets = kulisa_platform::Assets::dir(&game.dir);
+    let old = match assets.exists(&name) {
+        true => {
+            let src = assets.read_string(&name)?;
+            Some(kulisa_story::parse_language(&name, &src).map_err(|e| e.to_string())?)
+        }
+        false => None,
     };
     let (text, report) = kulisa_story::update_language(code, old.as_ref(), &sources);
     fs::create_dir_all(game.dir.join("lang")).map_err(|e| e.to_string())?;
@@ -646,7 +631,7 @@ fn translate(a: &Args) -> Result {
 }
 
 fn pack(a: &Args) -> Result {
-    let game = a.game(0)?;
+    let game = checked(a.game(0)?)?;
     let out = a
         .get("--out")
         .map_or_else(|| game.dir.join("dist").join(format!("{}.kpak", game.config.id)), PathBuf::from);
@@ -664,20 +649,6 @@ fn pack(a: &Args) -> Result {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn luau_syntax_errors_point_at_the_story() {
-        let ok = kulisa_story::compile(&[(
-            "a.kulisa",
-            "label start:\n    $ x = 1\n    if x > 0:\n        \"hi\"\n",
-        )]);
-        assert_eq!(luau_syntax(&ok.unwrap()), Ok(()));
-        let src = "label start:\n    \"hi\"\n    lua:\n        x = 1\n        y = = 2\n    if x >>> 1:\n        \"no\"\n";
-        let err = luau_syntax(&kulisa_story::compile(&[("a.kulisa", src)]).unwrap()).unwrap_err();
-        assert!(err.contains("a.kulisa:5"), "{err}");
-        assert!(err.contains("y = = 2"), "{err}");
-        assert!(err.contains("a.kulisa:6"), "{err}");
-    }
 
     #[test]
     fn ids_from_names() {
@@ -714,6 +685,40 @@ mod tests {
         );
         let out = set_values("[game]\nid = \"a\"\n", "display", &[("width", "1280".into())]);
         assert_eq!(out, "[game]\nid = \"a\"\n\n[display]\nwidth = 1280\n");
+    }
+
+    /// A game folder with `story`, and arguments that name it after `first`.
+    fn game(name: &str, story: &str, first: &str) -> (PathBuf, Args) {
+        let dir = env::temp_dir().join(format!("kulisa-main-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("lang")).unwrap();
+        fs::write(dir.join("main.luau"), "").unwrap();
+        fs::write(dir.join("s.kulisa"), story).unwrap();
+        let args = [first.to_string(), dir.to_string_lossy().into()];
+        (dir, Args::parse(&args).unwrap())
+    }
+
+    #[test]
+    fn a_game_with_errors_is_not_built() {
+        let (dir, args) = game("build", "label start:\n    $ gold = 1 +\n", "windows");
+        let err = build(&args).unwrap_err();
+        assert!(err.starts_with("1 error in ") && err.contains("s.kulisa:2:7: error: Luau:"), "{err}");
+        assert!(!dir.join("dist").exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn translating_never_writes_over_a_file_it_cannot_read() {
+        let (dir, args) = game("lang", "label start:\n    \"Hello.\"\n", "fr");
+        let file = dir.join("lang/fr.txt");
+        let latin1 = b"Hello.\n= Caf\xe9\n";
+        fs::write(&file, latin1).unwrap();
+        assert!(translate(&args).unwrap_err().contains("not UTF-8 text"));
+        assert_eq!(fs::read(&file).unwrap(), latin1);
+        fs::write(&file, "Hello.\n= Café\n").unwrap();
+        translate(&args).unwrap();
+        assert!(fs::read_to_string(&file).unwrap().contains("= Café"));
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

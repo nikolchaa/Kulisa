@@ -14,7 +14,7 @@ use Luau.
   folding by indentation, and spaces instead of tabs (tabs are an error in story files).
 - **Snippets**: `label`, `character`, `say`, `menu`, `choice`, `if`, `ifelse`, `scene`, `show`,
   `music`, `sound`, `jump`, `call`, `transform`, `lua` and more.
-- **Errors as you save**: every save of a story, language file or `kulisa.toml` runs
+- **Errors as you save**: every save of a story, script, language file or `kulisa.toml` runs
   `kulisa check`, and every error in the game shows in Problems with its line and column.
 - **Navigation**: labels, defines, defaults and transforms in the Outline and in
   **Go to Symbol in Workspace** (Ctrl+T); **Go to Definition** (F12) on `jump` and `call`
@@ -46,8 +46,9 @@ need a `kulisa` that has the `check` command (0.2.0 or newer).
 
 ## What is not checked
 
-`kulisa check` compiles the story and the language files. Luau syntax errors and unknown text
-tags are found when the game runs, and show in its error view.
+`kulisa check` compiles the story, the scripts and the language files (Luau mistakes since Kulisa
+0.3.2). What only running the code shows, like a misspelled function, and unknown text tags appear
+in the game's error view.
 
 ## License
 
