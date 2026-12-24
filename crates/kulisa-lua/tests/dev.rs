@@ -82,6 +82,7 @@ fn reads_the_game_config() {
     g.eval::<()>("t", "kulisa.save.write('one')").unwrap();
     let saves = kulisa_platform::data_dir(&id).unwrap();
     assert!(saves.join("saves").exists(), "{}", saves.display());
+    drop(g);
     let _ = std::fs::remove_dir_all(saves);
 
     // A broken config is an error at startup, and the game still runs with the defaults.
@@ -247,6 +248,7 @@ fn restarts_keep_the_story_line() {
     assert_eq!((slot.as_str(), n, slots), ("_reload", 2, 0), "the reload slot is hidden from the list");
     let said: Vec<String> = g.eval("t", "return said").unwrap();
     assert_eq!(said, ["One.", "restore", "Two."]);
+    drop(g);
     let _ = std::fs::remove_dir_all(kulisa_platform::data_dir(&id).unwrap());
 }
 

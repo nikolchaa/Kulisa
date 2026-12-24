@@ -350,6 +350,7 @@ fn saves_and_loads() {
     assert!(!g.eval::<bool>("t", "return kulisa.save.exists('one')").unwrap());
     let err = g.eval::<()>("t", "kulisa.save.load('one')").unwrap_err();
     assert!(err.contains("no save in slot `one`"), "{err}");
+    drop(g);
     let _ = std::fs::remove_dir_all(kulisa_platform::data_dir(&id).unwrap());
 }
 
@@ -1245,9 +1246,8 @@ fn stories_and_screens_switch_language_at_once() {
     let g2 = game!("main.luau" => again, "story/s.kulisa" => LANG_STORY, "lang/sr.txt" => LANG_FILE,
         "kulisa.toml" => toml.as_str());
     assert_eq!(g2.eval::<String>("t", "return kulisa.lang.current()").unwrap(), "sr");
-    if let Ok(dir) = kulisa_platform::data_dir(&id) {
-        let _ = std::fs::remove_dir_all(dir);
-    }
+    drop((g, g2));
+    let _ = std::fs::remove_dir_all(kulisa_platform::data_dir(&id).unwrap());
 }
 
 #[test]
@@ -1352,9 +1352,8 @@ fn a_language_switch_marks_the_line_it_shows_again() {
     let first = lines[0].clone();
     assert!(first == "Hi.:false" || first == "Zdravo.:false", "{first}");
     assert_eq!(&lines[1..], ["Zdravo.:true", "Next.:false"]);
-    if let Ok(dir) = kulisa_platform::data_dir(&id) {
-        let _ = std::fs::remove_dir_all(dir);
-    }
+    drop(g);
+    let _ = std::fs::remove_dir_all(kulisa_platform::data_dir(&id).unwrap());
 }
 
 #[test]
