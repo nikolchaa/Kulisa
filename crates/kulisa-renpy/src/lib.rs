@@ -179,6 +179,20 @@ fn first_word(s: &str) -> (&str, &str) {
     (&s[..end], s[end..].trim_start())
 }
 
+/// `name = value` or `name += value` in any statement (`default`, `define`, `$` or Python): the
+/// name, and the value, which is empty when it only changes what was there.
+fn assignment(t: &str) -> Option<(&str, &str)> {
+    let t = ["default ", "define ", "$"].iter().find_map(|k| t.strip_prefix(k)).unwrap_or(t);
+    // `define -2 x = 1` has a priority first.
+    let t = t.trim_start_matches(|c: char| c == '-' || c.is_ascii_digit() || c == ' ');
+    let (name, rest) = t.split_at(t.find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.'))?);
+    let rest = rest.trim_start();
+    let value = rest.trim_start_matches(['+', '-', '*', '/', '%', '|', '&', '^']).strip_prefix('=')?;
+    let changes = !rest.starts_with('=');
+    (!name.is_empty() && !value.starts_with('='))
+        .then(|| (name.strip_prefix("store.").unwrap_or(name), if changes { "" } else { value }))
+}
+
 fn is_ident(s: &str) -> bool {
     s.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
         && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
@@ -389,6 +403,8 @@ pub struct Converter {
     string_lists: BTreeMap<String, Vec<String>>,
     /// `define`/`default` names bound to a string or None.
     values: BTreeMap<String, Option<String>>,
+    /// Which names only ever hold True, False or None (from the prescan).
+    flags: expr::Flags,
     /// Speakers the say lines use: name -> (file, line) of the first use.
     used_speakers: BTreeMap<String, (String, usize)>,
     /// Notes that repeat in one file, given once with a count: message -> (first line, count).
@@ -448,10 +464,13 @@ impl Converter {
     }
 
     /// Reads what any file can define for the others: `define audio.x`, characters' image
-    /// tags, `config.name`, `config.version` and `gui.init`.
+    /// tags, `config.name`, `config.version`, `gui.init` and what each name is ever given.
     pub fn prescan(&mut self, src: &str) {
         for line in logical_lines(src) {
             let t = line.text.as_str();
+            if let Some((name, value)) = assignment(t) {
+                self.flags.assign(name, value);
+            }
             if let Some(rest) = t.strip_prefix("define ").or_else(|| t.strip_prefix("default ")) {
                 let rest = rest.trim_start_matches(|c: char| c == '-' || c.is_ascii_digit()).trim();
                 if let Some((name, value)) = rest.split_once('=') {
@@ -782,7 +801,7 @@ impl Converter {
         let (name, value) = (name.trim(), value.trim());
         // Data kept across playthroughs: the story's own `persistent` table.
         if kw == "default" && name.strip_prefix("persistent.").is_some_and(is_ident) {
-            return match expr::expr(value) {
+            return match expr::expr(value, &self.flags) {
                 Ok(v) => Some(format!("default {name} = {v}")),
                 Err(e) => {
                     self.note(line.no, format!("`default {name}`: {e}; it is left as a comment"));
@@ -834,7 +853,7 @@ impl Converter {
             }
             _ => value.to_string(),
         };
-        match expr::expr(&value) {
+        match expr::expr(&value, &self.flags) {
             Ok(v) => {
                 if kw == "define" {
                     self.defined.insert(name.to_string());
@@ -973,7 +992,7 @@ impl Converter {
     /// `NAME = value` in an `init python:` block as a `define`, if it converts and nothing
     /// else binds the name.
     fn python_constant(&mut self, line: &str) -> Option<String> {
-        let luau = expr::statement(line).ok()?;
+        let luau = expr::statement(line, &self.flags).ok()?;
         let (name, value) = luau.split_once(" = ")?;
         if !is_ident(name)
             || KULISA_KEYWORDS.contains(&name)
@@ -1053,7 +1072,7 @@ impl Converter {
                 "menu" => return self.menu(lines, i, next, indent),
                 "if" | "elif" => {
                     let cond = rest.trim_end_matches(':').trim();
-                    match expr::expr(cond) {
+                    match expr::condition(cond, &self.flags) {
                         Ok(c) => self.push(indent, format!("{kw} {c}:")),
                         Err(e) => {
                             self.note(
@@ -1259,7 +1278,7 @@ impl Converter {
             self.note(line.no, n);
         }
         let guard = match rest.strip_prefix("if ") {
-            Some(cond) => match expr::expr(cond) {
+            Some(cond) => match expr::condition(cond, &self.flags) {
                 Ok(c) => format!(" if {c}"),
                 Err(e) => {
                     self.note(line.no, format!("choice condition `{cond}`: {e}; the choice always shows"));
@@ -1476,7 +1495,7 @@ impl Converter {
         for part in &parts[1..] {
             match part {
                 [Tok::Ident(k), Tok::Op(eq), rest @ ..] if eq == "=" && k == "default" => {
-                    default = Some(expr::expr_toks(rest).ok()?);
+                    default = Some(expr::expr_toks(rest, &self.flags).ok()?);
                 }
                 [Tok::Ident(k), Tok::Op(eq), ..] if eq == "=" => dropped.push(format!("`{k}=`")),
                 _ => return None,
@@ -1529,7 +1548,7 @@ impl Converter {
                 return true;
             }
         }
-        match expr::statement(code) {
+        match expr::statement(code, &self.flags) {
             Ok(s) if s.is_empty() => false,
             Ok(s) => {
                 self.push(indent, format!("$ {s}"));
@@ -1554,7 +1573,7 @@ impl Converter {
                 converted.clear();
                 break;
             }
-            match expr::statement(&l.text) {
+            match expr::statement(&l.text, &self.flags) {
                 Ok(s) if s.is_empty() => {}
                 Ok(s) => converted.push(s),
                 Err(_) => {
@@ -1721,6 +1740,7 @@ const LUAU_GLOBALS: &[&str] = &[
     // The story's data kept across playthroughs: always there, unset fields are nil.
     "persistent",
     expr::IN_HELPER,
+    expr::TRUE_HELPER,
 ];
 
 /// The names `value` (Luau) reads a field of, indexes or calls: those fail at startup when
@@ -1968,9 +1988,11 @@ fn walk(dir: &Path, base: &Path, out: &mut Vec<String>) {
     }
 }
 
-/// Python's `x in c`: an item of a list, a key of a dict, or part of a string.
-const IN_HELPER_FILE: &str = r#"# Python's `x in c`, as the Ren'Py import converts it.
-lua:
+/// Luau functions for what Python does differently, by the name converted code calls them.
+const HELPERS: &[(&str, &str)] = &[
+    (
+        expr::IN_HELPER,
+        r#"    -- Python's `x in c`: an item of a list, a key of a dict, or part of a string.
     function renpy_in(x, c)
         if type(c) == "string" then
             return type(x) == "string" and string.find(c, x, 1, true) ~= nil
@@ -1983,7 +2005,32 @@ lua:
         end
         return c[x] ~= nil
     end
-"#;
+"#,
+    ),
+    (
+        expr::TRUE_HELPER,
+        r#"    -- Python's truth: 0, "" and empty lists are false too. Gives `x` back when it is true.
+    function renpy_true(x)
+        if x == 0 or x == "" or (type(x) == "table" and next(x) == nil) then
+            return false
+        end
+        return x
+    end
+"#,
+    ),
+];
+
+/// The helpers the stories call, as a story file of their own.
+fn helpers_file(stories: &[(String, String)]) -> Option<String> {
+    let used = |name: &str| stories.iter().any(|(_, s)| s.contains(&format!("{name}(")));
+    let code: Vec<&str> = HELPERS.iter().filter(|(name, _)| used(name)).map(|(_, code)| *code).collect();
+    (!code.is_empty()).then(|| {
+        format!(
+            "# What Python does differently, as the Ren'Py import converts it.\nlua:\n{}",
+            code.join("\n")
+        )
+    })
+}
 
 const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp"];
 
@@ -2224,10 +2271,8 @@ pub fn import(project: &Path) -> Result<Import, String> {
     if let Some(s) = conv.speakers_file() {
         out.stories.push(("story/speakers.kulisa".into(), s));
     }
-    // Python's `x in c` became a call to a helper the game now needs.
-    let call = format!("{}(", expr::IN_HELPER);
-    if out.stories.iter().any(|(_, s)| s.contains(&call)) {
-        out.stories.push(("story/renpy.kulisa".into(), IN_HELPER_FILE.into()));
+    if let Some(s) = helpers_file(&out.stories) {
+        out.stories.push(("story/renpy.kulisa".into(), s));
     }
     drop_unresolved(&mut out.stories, &mut conv.notes);
     drop_dead_jumps(&mut out.stories, &mut conv.notes);

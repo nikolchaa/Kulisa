@@ -76,6 +76,8 @@ counts before and after):
 | `Character(kind=nvl, ...)` (a narrator for NVL mode) was left out, so its lines did not compile | Katawa Shoujo | becomes a nameless character; NVL mode shows as the text box |
 | A `"""` string spanning lines leaked into the story when its statement was left as a comment | Katawa Shoujo | every line of the comment keeps its `#` |
 | Per-layer transitions (`default persistent.charachange = { 'master': dissolve }`, 8,500 uses) were dropped | Katawa Shoujo | the layer's transition is used |
+| `if not player_name:` and other conditions on text, numbers and lists took the wrong branch when they were empty or zero, which count as true in Luau | Learn to Code RPG (8 conditions), Tutorial (3) | ask `renpy_true(x)`, a helper written next to `renpy_in`; names only ever set to `True`, `False`, `None` or a comparison stay as they are |
+| `1 <= x <= 5` stopped the game, `x == []` was never true, `show annika -blush` kept the blush | (none of the seven; found by trying) | two comparisons; the list's length; **engine**: `show` takes `-look`, as say lines do |
 | One note per use of the same dropped transition, position or missing sound (15,000 notes) | Katawa Shoujo | repeats are counted per file in one note (4,075 notes) |
 
 A third change brought over the screen players see first. `screen main_menu()` and the
@@ -190,13 +192,6 @@ What a port needs most, judging by these games:
 6. **A handful of Ren'Py calls used everywhere**: Katawa Shoujo's 744 Ren'Py-API `$` lines are
    721 `renpy.music.set_volume` and a few others. Converting that one call (to the template's
    music volume) would clear almost all of them.
-
-Smaller differences found on the way:
-
-- Ren'Py's `show annika -blush` takes an attribute off. On a say line (`annika -blush "..."`)
-  Kulisa does the same; on a `show` line the import still drops the `-blush`.
-- An empty answer to `input` is `""`, which Luau counts as true (Python as false), so
-  `if not player_name:` never fires; the import does not rewrite it.
 
 ## Benchmarks against Ren'Py
 

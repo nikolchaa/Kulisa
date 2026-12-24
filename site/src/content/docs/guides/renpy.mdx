@@ -51,8 +51,8 @@ line.
 | say lines, `extend`, `"Name" "text"` | the same; string speakers get a generated character, `extend` a new line |
 | `define e = Character("Eileen", color="#c8ffc8")` | `define e = Character("Eileen", { color = "#c8ffc8" })`; `kind=` gives the name (`kind=nvl` alone, a nameless character); names like `"[player_name]"` fill in as they show |
 | `menu:` with captions and `if` guards | the same |
-| `if`/`elif`/`else` | the same, with Python expressions in Luau |
-| `scene`, `show`, `hide`, `with` | the same; `at left`/`right`/`center` map to the template's positions, other positions are dropped |
+| `if`/`elif`/`else` | the same, with Python expressions in Luau. Conditions on text, numbers and lists ask `renpy_true(x)`, a helper in `story/renpy.kulisa`, since empty text, zero and empty lists are false in Python only |
+| `scene`, `show`, `hide`, `with` | the same, `show mila -hat` included; `at left`/`right`/`center` map to the template's positions, other positions are dropped |
 | transitions | `fade`, `dissolve` and the wipes stay; moves, slides, zooms and the game's own `Dissolve`/`ImageDissolve` become `dissolve`; `Fade` becomes `fade`; a per-layer dict (`{ 'master': dissolve }`) becomes its transition, played on the whole screen; shakes are dropped |
 | `play`, `queue`, `stop`, `voice` | `play`/`stop`; audio names (`define audio.x`, files in `audio/`) resolve to files |
 | `pause`, `renpy.pause` | `pause` |
@@ -73,9 +73,10 @@ line.
 | `.opus` music and sounds | play as they are |
 
 Python expressions become Luau: `True`/`False`/`None`, `and`/`or`/`not`, `!=` as `~=`, `**`,
-string `+` with a literal as `..`, `is None` and `is not None` as `== nil` and `~= nil`, lists
-and dicts as tables, `len(x)` as `#x`, `_()` as the text itself, and a few builtins (`str`,
-`int`, `abs`, `min`, `max`, `renpy.random.randint`).
+string `+` with a literal as `..`, `is None` and `is not None` as `== nil` and `~= nil`,
+`5 <= x < 10` as `5 <= x and x < 10`, lists and dicts as tables, `len(x)` as `#x`, `x == []`
+as `#x == 0`, `_()` as the text itself, and a few builtins (`str`, `int`, `abs`, `min`, `max`,
+`renpy.random.randint`).
 
 ## What doesn't
 
@@ -129,9 +130,10 @@ label start:
 
 ### Empty text and zero are true
 
-In Python, `""`, `0`, `[]` and `None` are false. In Luau only `nil` and `false` are, so
-`if not player_name:` never runs for an empty name (an empty answer to `input` is `""`). The
-import keeps the condition as written, so check conditions on text, numbers and lists:
+In Python, `""`, `0`, `[]` and `None` are false. In Luau only `nil` and `false` are. Imported
+conditions ask `renpy_true` where it matters, so they branch as before. In conditions you write
+yourself, compare: `if not player_name:` never runs for an empty name (an empty answer to
+`input` is `""`).
 
 ```kulisa
 default player_name = ""
@@ -142,8 +144,8 @@ label start:
     "Hello, [player_name]."
 ```
 
-The same goes for joining text: `a + b` on two text variables needs `..` in Luau
-(`a .. b`). The import only changes `+` next to a quoted string.
+Joining text differs too: `a + b` on two text variables needs `..` in Luau (`a .. b`). The
+import only changes `+` next to a quoted string.
 
 ### Loops
 

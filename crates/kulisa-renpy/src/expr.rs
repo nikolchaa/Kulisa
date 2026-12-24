@@ -3,6 +3,8 @@
 //! dicts and a few builtins. Anything else (indexing, comprehensions, methods, string
 //! formatting) is reported as unsupported, so the line can be left for a person to port.
 
+use std::collections::BTreeSet;
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Tok {
     /// A decoded string literal.
@@ -180,7 +182,6 @@ fn builtin(name: &str) -> Option<&'static str> {
         "round" => "math.round",
         "renpy.random.randint" | "renpy.random.random" => "math.random",
         "Character" | "DynamicCharacter" => "Character",
-        IN_HELPER => IN_HELPER,
         _ => return None,
     })
 }
@@ -195,202 +196,227 @@ fn is_ident(s: &str) -> bool {
 const LUAU_KEYWORDS: &[&str] =
     &["break", "do", "elseif", "end", "false", "function", "local", "nil", "repeat", "then", "true", "until"];
 
-const UNARY_MINUS_TOKEN: &str = "-\u{1}";
-const UNARY_MINUS: &str = "-\u{1} ";
+/// Python's constants, which mean the same as conditions in Luau.
+const CONSTANTS: &[&str] = &["True", "False", "None"];
 
-/// Whether the token before `i` ends an operand (so a `-` there subtracts).
-fn after_operand(toks: &[Tok], i: usize) -> bool {
-    match i.checked_sub(1).map(|p| &toks[p]) {
-        Some(Tok::Ident(k)) => !["and", "or", "not"].contains(&k.as_str()),
-        Some(Tok::Num(_) | Tok::Str(_) | Tok::Close(_)) => true,
-        _ => false,
+/// What the game's names hold, as far as conditions care. Python counts 0, `""` and empty lists
+/// as false and Luau as true, so a name only reads the same in both when it is only ever given
+/// `True`, `False`, `None` or a comparison.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Flags {
+    flags: BTreeSet<String>,
+    others: BTreeSet<String>,
+}
+
+impl Flags {
+    /// Takes note of an assignment anywhere in the game (`value` is empty for `+=` and the like).
+    pub(crate) fn assign(&mut self, name: &str, value: &str) {
+        let set = if tokenize(value).is_ok_and(|t| boolean(&t)) { &mut self.flags } else { &mut self.others };
+        set.insert(name.to_string());
+    }
+
+    fn has(&self, name: &str) -> bool {
+        self.flags.contains(name) && !self.others.contains(name)
     }
 }
 
-/// Converts a Python expression to Luau.
-pub(crate) fn expr(src: &str) -> Result<String> {
-    expr_toks(&tokenize(src)?)
+/// Whether an expression can only give `True`, `False` or `None`.
+fn boolean(toks: &[Tok]) -> bool {
+    match toks {
+        [] => false,
+        [Tok::Ident(c)] => CONSTANTS.contains(&c.as_str()),
+        [first, ..] => {
+            !toks.iter().any(|t| ["and", "or", "if", "lambda"].iter().any(|w| word(t, w)))
+                && (word(first, "not") || !comparisons(toks).1.is_empty())
+        }
+    }
+}
+
+fn word(t: &Tok, w: &str) -> bool {
+    matches!(t, Tok::Ident(n) if n == w)
 }
 
 /// The helper `x in c` becomes (Python's membership: an item of a list, a key of a dict, or
 /// part of a string). The import writes it into the game when a story uses it.
 pub(crate) const IN_HELPER: &str = "renpy_in";
+/// The helper that gives a value back when Python counts it as true, and `false` otherwise.
+pub(crate) const TRUE_HELPER: &str = "renpy_true";
 
-/// Rewrites the first top-level `a in b` / `a not in b` as `renpy_in(a, b)` /
-/// `not renpy_in(a, b)`, or returns None when there is none (or it is a `for ... in`).
-fn membership(toks: &[Tok]) -> Option<Vec<Tok>> {
-    let ident = |t: &Tok, w: &str| matches!(t, Tok::Ident(n) if n == w);
-    let mut depth = 0;
-    let mut at = None;
-    for (i, t) in toks.iter().enumerate() {
-        match t {
-            Tok::Open(_) => depth += 1,
-            Tok::Close(_) => depth -= 1,
-            Tok::Ident(n) if depth == 0 && n == "for" => return None,
-            Tok::Ident(n) if depth == 0 && n == "in" && at.is_none() => at = Some(i),
-            _ => {}
-        }
-    }
-    let at = at?;
-    let negated = at > 0 && ident(&toks[at - 1], "not");
-    let left_end = if negated { at - 1 } else { at };
-    // Operands stop at what binds more loosely: `and`, `or`, `not`, `if`, `else`, `,`, `:`.
-    let stop = |t: &Tok| {
-        matches!(t, Tok::Comma | Tok::Colon)
-            || ["and", "or", "not", "if", "else", "lambda"].iter().any(|w| ident(t, w))
-    };
-    let mut start = left_end;
-    let mut d = 0;
-    while start > 0 {
-        match &toks[start - 1] {
-            Tok::Close(_) => d += 1,
-            Tok::Open(_) => d -= 1,
-            t if d == 0 && stop(t) => break,
-            _ => {}
-        }
-        start -= 1;
-    }
-    let mut end = at + 1;
-    let mut d = 0;
-    while end < toks.len() {
-        match &toks[end] {
-            Tok::Open(_) => d += 1,
-            Tok::Close(_) => d -= 1,
-            t if d == 0 && stop(t) => break,
-            _ => {}
-        }
-        end += 1;
-    }
-    let (left, right) = (&toks[start..left_end], &toks[at + 1..end]);
-    if left.is_empty() || right.is_empty() {
-        return None;
-    }
-    let mut out = toks[..start].to_vec();
-    if negated {
-        out.push(Tok::Ident("not".into()));
-    }
-    out.push(Tok::Ident(IN_HELPER.into()));
-    out.push(Tok::Open('('));
-    out.extend_from_slice(left);
-    out.push(Tok::Comma);
-    out.extend_from_slice(right);
-    out.push(Tok::Close(')'));
-    out.extend_from_slice(&toks[end..]);
-    Some(out)
+/// Converts a Python expression to Luau.
+pub(crate) fn expr(src: &str, flags: &Flags) -> Result<String> {
+    expr_toks(&tokenize(src)?, flags)
 }
 
-/// Python's `not` binds more loosely than comparisons (`not a == b` is `not (a == b)`), Luau's
-/// more tightly: brackets the first top-level `not` whose operand compares. None when there is
-/// none to bracket.
-fn negated_comparison(toks: &[Tok]) -> Option<Vec<Tok>> {
-    let word = |t: &Tok, w: &[&str]| matches!(t, Tok::Ident(n) if w.contains(&n.as_str()));
-    let mut depth = 0;
-    for (k, t) in toks.iter().enumerate() {
-        match t {
-            Tok::Open(_) => depth += 1,
-            Tok::Close(_) => depth -= 1,
-            _ if depth == 0 && word(t, &["not"]) => {
-                let mut d = 0;
-                let mut end = k + 1;
-                let mut compares = false;
-                while end < toks.len() {
-                    match &toks[end] {
-                        Tok::Open(_) => d += 1,
-                        Tok::Close(_) => d -= 1,
-                        t if d == 0
-                            && (matches!(t, Tok::Comma | Tok::Colon)
-                                || word(t, &["and", "or", "not", "if", "else", "lambda"])) =>
-                        {
-                            break;
-                        }
-                        Tok::Op(op)
-                            if d == 0 && ["==", "!=", "<", ">", "<=", ">="].contains(&op.as_str()) =>
-                        {
-                            compares = true
-                        }
-                        t if d == 0 && word(t, &["is"]) => compares = true,
-                        _ => {}
-                    }
-                    end += 1;
+/// The same for the condition of an `if` or a choice, where only its truth matters.
+pub(crate) fn condition(src: &str, flags: &Flags) -> Result<String> {
+    logic(&tokenize(src)?, flags, true)
+}
+
+pub(crate) fn expr_toks(toks: &[Tok], flags: &Flags) -> Result<String> {
+    logic(toks, flags, false)
+}
+
+/// Converts the operators from the loosest in: `or`, `and`, `not`, comparisons, then what they
+/// work on. With `cond`, only whether the result is true matters.
+fn logic(toks: &[Tok], flags: &Flags, cond: bool) -> Result<String> {
+    for op in ["or", "and"] {
+        let mut depth = 0;
+        let parts: Vec<&[Tok]> = toks
+            .split(|t| {
+                match t {
+                    Tok::Open(_) => depth += 1,
+                    Tok::Close(_) => depth -= 1,
+                    _ => {}
                 }
-                if compares {
-                    let mut out = toks[..=k].to_vec();
-                    out.push(Tok::Open('('));
-                    out.extend_from_slice(&toks[k + 1..end]);
-                    out.push(Tok::Close(')'));
-                    out.extend_from_slice(&toks[end..]);
-                    return Some(out);
-                }
+                depth == 0 && word(t, op)
+            })
+            .collect();
+        if parts.len() > 1 {
+            // Every operand but the last only decides which one is the result.
+            let last = parts.len() - 1;
+            let parts: Result<Vec<String>> =
+                parts.iter().enumerate().map(|(k, p)| logic(p, flags, cond || k < last)).collect();
+            return Ok(parts?.join(&format!(" {op} ")));
+        }
+    }
+    let [first, rest @ ..] = toks else { return Err("empty expression".into()) };
+    if !word(first, "not") {
+        return comparison(toks, flags, cond);
+    }
+    let inner = logic(rest, flags, true)?;
+    // Python's `not` takes a whole comparison (`not a == b`), Luau's only the value after it.
+    Ok(match comparisons(rest).1.as_slice() {
+        [] | ["in" | "not in"] => format!("not {inner}"),
+        _ => format!("not ({inner})"),
+    })
+}
+
+/// Splits `a < b <= c` at its comparisons: the operands, and the operators between them.
+fn comparisons(toks: &[Tok]) -> (Vec<&[Tok]>, Vec<&'static str>) {
+    let (mut operands, mut ops) = (Vec::new(), Vec::new());
+    let (mut depth, mut start, mut i) = (0, 0, 0);
+    while i < toks.len() {
+        let then = |w: &str| toks.get(i + 1).is_some_and(|t| word(t, w));
+        let found = match &toks[i] {
+            Tok::Open(_) => {
+                depth += 1;
+                None
             }
-            _ => {}
+            Tok::Close(_) => {
+                depth -= 1;
+                None
+            }
+            _ if depth != 0 => None,
+            Tok::Op(op) => ["==", "!=", "<", ">", "<=", ">="].into_iter().find(|c| c == op).map(|c| (c, 1)),
+            Tok::Ident(w) => match w.as_str() {
+                "is" if then("not") => Some(("is not", 2)),
+                "is" => Some(("is", 1)),
+                "not" if then("in") => Some(("not in", 2)),
+                "in" => Some(("in", 1)),
+                _ => None,
+            },
+            _ => None,
+        };
+        match found {
+            Some((op, len)) => {
+                operands.push(&toks[start..i]);
+                ops.push(op);
+                i += len;
+                start = i;
+            }
+            None => i += 1,
         }
     }
-    None
+    operands.push(&toks[start..]);
+    (operands, ops)
 }
 
-pub(crate) fn expr_toks(toks: &[Tok]) -> Result<String> {
+fn comparison(toks: &[Tok], flags: &Flags, cond: bool) -> Result<String> {
+    let (operands, ops) = comparisons(toks);
+    if ops.is_empty() {
+        return value(toks, flags, cond);
+    }
+    // A chain (`1 < x < 5`) holds when each of its comparisons does.
+    let mut parts = Vec::new();
+    for (pair, op) in operands.windows(2).zip(ops) {
+        let (a, b) = (value(pair[0], flags, false)?, value(pair[1], flags, false)?);
+        parts.push(match op {
+            "in" => format!("{IN_HELPER}({a}, {b})"),
+            "not in" => format!("not {IN_HELPER}({a}, {b})"),
+            // There is one of each constant, so identity is equality.
+            "is" | "is not" => match pair[1] {
+                [Tok::Ident(c)] if CONSTANTS.contains(&c.as_str()) => {
+                    format!("{a} {} {b}", if op == "is" { "==" } else { "~=" })
+                }
+                _ => {
+                    return Err(
+                        "`is` expressions are not converted (only `is None`, `is True`, `is False`)".into()
+                    );
+                }
+            },
+            // Luau compares tables by which one they are, not by what is in them.
+            "==" | "!=" if a.starts_with('{') || b.starts_with('{') => match pair {
+                [[Tok::Ident(_)], [Tok::Open('['), Tok::Close(']')]] => {
+                    format!("#{a} {} 0", if op == "==" { "==" } else { "~=" })
+                }
+                _ => return Err("comparing with a list or dict is not converted".into()),
+            },
+            "!=" => format!("{a} ~= {b}"),
+            op => format!("{a} {op} {b}"),
+        });
+    }
+    Ok(parts.join(" and "))
+}
+
+/// What `and`, `or`, `not` and comparisons work on.
+fn value(toks: &[Tok], flags: &Flags, cond: bool) -> Result<String> {
+    // Brackets around a whole expression (a tuple has commas).
+    if let [Tok::Open('('), inner @ .., Tok::Close(')')] = toks
+        && matching(toks, 0)? == toks.len() - 1
+        && split_commas(inner).len() == 1
+        && inner.last() != Some(&Tok::Comma)
+    {
+        return Ok(format!("({})", logic(inner, flags, cond)?));
+    }
+    let out = arithmetic(toks, flags)?;
+    let same = matches!(toks, [Tok::Ident(c)] if CONSTANTS.contains(&c.as_str())) || flags.has(&out);
+    Ok(if cond && !same { format!("{TRUE_HELPER}({out})") } else { out })
+}
+
+/// Names, numbers, text, calls, lists and the arithmetic between them.
+fn arithmetic(toks: &[Tok], flags: &Flags) -> Result<String> {
     if toks.is_empty() {
         return Err("empty expression".into());
     }
-    if let Some(rewritten) = membership(toks) {
-        return expr_toks(&rewritten);
-    }
-    if let Some(rewritten) = negated_comparison(toks) {
-        return expr_toks(&rewritten);
-    }
-    let mut out: Vec<String> = Vec::new();
+    let mut out = String::new();
+    let mut unary = false;
     let mut i = 0;
     while i < toks.len() {
-        let t = &toks[i];
-        // What came before decides whether `(` calls and `[` indexes.
-        let after_value = match i.checked_sub(1).map(|p| &toks[p]) {
-            Some(Tok::Ident(w)) => !["not", "and", "or", "in", "is", "if", "else"].contains(&w.as_str()),
-            prev => matches!(prev, Some(Tok::Str(_) | Tok::Close(_))),
-        };
-        match t {
-            Tok::Str(s) => out.push(quote(s)),
-            Tok::Num(n) => {
-                if n.contains(|c: char| c.is_ascii_alphabetic() && !"eExX".contains(c)) {
-                    return Err(format!("number `{n}` is not converted"));
-                }
-                out.push(n.clone());
+        // What came before decides whether `(` calls, `[` indexes and `-` subtracts.
+        let before = i.checked_sub(1).map(|p| &toks[p]);
+        let after_value = matches!(before, Some(Tok::Ident(_) | Tok::Str(_) | Tok::Close(_)));
+        let mut next = i + 1;
+        let piece = match &toks[i] {
+            Tok::Str(s) => quote(s),
+            Tok::Num(n) if n.contains(|c: char| c.is_ascii_alphabetic() && !"eExX".contains(c)) => {
+                return Err(format!("number `{n}` is not converted"));
             }
+            Tok::Num(n) => n.clone(),
             Tok::Ident(name) => match name.as_str() {
-                "True" => out.push("true".into()),
-                "False" => out.push("false".into()),
-                "None" => out.push("nil".into()),
-                "and" | "or" => out.push(name.clone()),
-                "not" if matches!(toks.get(i + 1), Some(Tok::Ident(n)) if n == "in") => {
-                    return Err("`not in` is not converted".into());
-                }
-                "not" => out.push("not".into()),
-                // `x is None` / `x is not None` (and True, False): there is one of each, so
-                // identity is equality.
-                "is" => {
-                    let negated = matches!(toks.get(i + 1), Some(Tok::Ident(n)) if n == "not");
-                    let constant = toks.get(i + 1 + negated as usize);
-                    if !matches!(constant, Some(Tok::Ident(c)) if ["None", "True", "False"].contains(&c.as_str()))
-                    {
-                        return Err(
-                            "`is` expressions are not converted (only `is None`, `is True`, `is False`)"
-                                .into(),
-                        );
-                    }
-                    out.push(if negated { "~=" } else { "==" }.into());
-                    i += 1 + negated as usize;
-                    continue;
-                }
-                "in" | "lambda" | "for" | "if" | "else" | "yield" | "await" => {
+                "True" => "true".into(),
+                "False" => "false".into(),
+                "None" => "nil".into(),
+                "not" | "lambda" | "for" | "if" | "else" | "yield" | "await" => {
                     return Err(format!("`{name}` expressions are not converted"));
                 }
+                _ if LUAU_KEYWORDS.contains(&name.as_str()) => {
+                    return Err(format!("`{name}` is a Luau keyword and cannot name a variable"));
+                }
                 _ => {
-                    if LUAU_KEYWORDS.contains(&name.as_str()) {
-                        return Err(format!("`{name}` is a Luau keyword and cannot name a variable"));
-                    }
                     // A dotted name: a.b.c (a field named like a Luau keyword is a["end"]).
                     let mut path = name.clone();
-                    let mut j = i + 1;
-                    while let (Some(Tok::Op(dot)), Some(Tok::Ident(part))) = (toks.get(j), toks.get(j + 1))
+                    while let (Some(Tok::Op(dot)), Some(Tok::Ident(part))) =
+                        (toks.get(next), toks.get(next + 1))
                         && dot == "."
                     {
                         path = if LUAU_KEYWORDS.contains(&part.as_str()) {
@@ -398,112 +424,108 @@ pub(crate) fn expr_toks(toks: &[Tok]) -> Result<String> {
                         } else {
                             format!("{path}.{part}")
                         };
-                        j += 2;
+                        next += 2;
                     }
                     let path = path.strip_prefix("store.").map(str::to_string).unwrap_or(path);
-                    let call = matches!(toks.get(j), Some(Tok::Open('(')));
-                    if call {
-                        let close = matching(toks, j)?;
-                        out.push(call_expr(&path, &toks[j + 1..close])?);
-                        i = close + 1;
-                        continue;
-                    }
-                    // `persistent.x` reads the story's `persistent` table as it is (unset fields are
-                    // nil there, as they are `None` in Ren'Py).
-                    if path.starts_with("renpy.") || path.starts_with("config.") {
+                    if matches!(toks.get(next), Some(Tok::Open('('))) {
+                        let close = matching(toks, next)?;
+                        let call = call_expr(&path, &toks[next + 1..close], flags)?;
+                        next = close + 1;
+                        call
+                    } else if path.starts_with("renpy.") || path.starts_with("config.") {
                         return Err(format!("`{path}` is Ren'Py's own and is not converted"));
-                    }
-                    // Ren'Py reserves names starting with `_` (`_return`, `_preferences`).
-                    if path.starts_with('_') {
+                    } else if path.starts_with('_') {
+                        // Ren'Py reserves names starting with `_` (`_return`, `_preferences`).
                         return Err(format!(
                             "`{path}` is Ren'Py's own (it reserves names starting with `_`) and is not converted"
                         ));
+                    } else {
+                        // `persistent.x` reads the story's `persistent` table as it is (unset
+                        // fields are nil there, as they are `None` in Ren'Py).
+                        path
                     }
-                    out.push(path);
-                    i = j;
-                    continue;
                 }
             },
-            Tok::Op(op) => out.push(match op.as_str() {
-                "!=" => "~=".into(),
-                // A unary minus sticks to what follows (marked here, joined at the end).
-                "-" if !after_operand(toks, i) => UNARY_MINUS_TOKEN.into(),
+            Tok::Op(op) => match op.as_str() {
                 "**" => "^".into(),
                 "=" => return Err("assignment inside an expression".into()),
                 "." => return Err("method calls are not converted".into()),
                 // Joining strings: Luau uses `..`.
-                "+" if matches!(toks.get(i + 1), Some(Tok::Str(_)))
-                    || matches!(i.checked_sub(1).map(|p| &toks[p]), Some(Tok::Str(_))) =>
-                {
+                "+" if matches!(before, Some(Tok::Str(_))) || matches!(toks.get(next), Some(Tok::Str(_))) => {
                     "..".into()
                 }
-                "%" if matches!(i.checked_sub(1).map(|p| &toks[p]), Some(Tok::Str(_))) => {
+                "%" if matches!(before, Some(Tok::Str(_))) => {
                     return Err("`%` string formatting is not converted".into());
                 }
                 other => other.to_string(),
-            }),
+            },
             Tok::Open(b) => {
                 let close = matching(toks, i)?;
                 let inner = &toks[i + 1..close];
+                next = close + 1;
                 match b {
                     '(' if after_value => return Err("calling a computed value is not converted".into()),
-                    '(' => {
-                        let parts = split_commas(inner);
-                        if parts.len() > 1 || matches!(inner.last(), Some(Tok::Comma)) {
-                            out.push(table(&parts)?);
-                        } else {
-                            out.push(format!("({})", expr_toks(inner)?));
-                        }
-                    }
                     '[' if after_value => {
                         return Err("indexing is not converted (Python counts from 0, Luau from 1)".into());
                     }
-                    '[' => out.push(table(&split_commas(inner))?),
-                    _ => out.push(dict(inner)?),
+                    '(' if split_commas(inner).len() == 1 && inner.last() != Some(&Tok::Comma) => {
+                        format!("({})", expr_toks(inner, flags)?)
+                    }
+                    '(' | '[' => table(&split_commas(inner), flags)?,
+                    _ => dict(inner, flags)?,
                 }
-                i = close + 1;
-                continue;
             }
             Tok::Close(_) => return Err("unbalanced brackets".into()),
             Tok::Comma => return Err("a tuple is not converted here".into()),
             Tok::Colon => return Err("`:` is not converted here".into()),
+        };
+        // A unary minus sticks to what follows it (two of them would start a Luau comment).
+        if !out.is_empty() && (!unary || piece.starts_with('-')) {
+            out.push(' ');
         }
-        i += 1;
+        out.push_str(&piece);
+        unary = piece == "-" && !after_value && !matches!(before, Some(Tok::Num(_)));
+        i = next;
     }
-    Ok(out.join(" ").replace("( ", "(").replace(" )", ")").replace(UNARY_MINUS, "-"))
+    Ok(out)
 }
 
 /// A list or tuple as a Luau array.
-fn table(parts: &[&[Tok]]) -> Result<String> {
-    let items: Result<Vec<String>> = parts.iter().filter(|p| !p.is_empty()).map(|p| expr_toks(p)).collect();
-    Ok(format!("{{ {} }}", items?.join(", ")).replace("{  }", "{}"))
+fn table(parts: &[&[Tok]], flags: &Flags) -> Result<String> {
+    let items: Result<Vec<String>> =
+        parts.iter().filter(|p| !p.is_empty()).map(|p| expr_toks(p, flags)).collect();
+    Ok(braces(&items?))
 }
 
-fn dict(inner: &[Tok]) -> Result<String> {
+fn braces(items: &[String]) -> String {
+    if items.is_empty() { "{}".into() } else { format!("{{ {} }}", items.join(", ")) }
+}
+
+fn dict(inner: &[Tok], flags: &Flags) -> Result<String> {
     let mut items = Vec::new();
     for part in split_commas(inner).into_iter().filter(|p| !p.is_empty()) {
         let colon = part.iter().position(|t| *t == Tok::Colon).ok_or("sets are not converted")?;
-        let value = expr_toks(&part[colon + 1..])?;
+        let value = expr_toks(&part[colon + 1..], flags)?;
         match &part[..colon] {
             [Tok::Str(k)] if is_ident(k) => items.push(format!("{k} = {value}")),
-            key => items.push(format!("[{}] = {value}", expr_toks(key)?)),
+            key => items.push(format!("[{}] = {value}", expr_toks(key, flags)?)),
         }
     }
-    Ok(format!("{{ {} }}", items.join(", ")).replace("{  }", "{}"))
+    Ok(braces(&items))
 }
 
 /// A call: keyword arguments go into a trailing table.
-fn call_expr(name: &str, args: &[Tok]) -> Result<String> {
+fn call_expr(name: &str, args: &[Tok], flags: &Flags) -> Result<String> {
     let (mut positional, mut keywords) = (Vec::new(), Vec::new());
     for part in split_commas(args).into_iter().filter(|p| !p.is_empty()) {
         match part {
             [Tok::Ident(k), Tok::Op(eq), rest @ ..] if eq == "=" => {
-                keywords.push(format!("{k} = {}", expr_toks(rest)?));
+                keywords.push(format!("{k} = {}", expr_toks(rest, flags)?));
             }
             [Tok::Op(star), ..] if star == "*" || star == "**" => {
                 return Err("`*args` calls are not converted".into());
             }
-            _ => positional.push(expr_toks(part)?),
+            _ => positional.push(expr_toks(part, flags)?),
         }
     }
     match name {
@@ -546,7 +568,7 @@ fn call_expr(name: &str, args: &[Tok]) -> Result<String> {
 }
 
 /// Converts a Python statement (a `$` line or a line of a `python:` block) to Luau.
-pub(crate) fn statement(src: &str) -> Result<String> {
+pub(crate) fn statement(src: &str, flags: &Flags) -> Result<String> {
     let toks = tokenize(src)?;
     if let [Tok::Ident(kw), ..] = toks.as_slice()
         && [
@@ -582,7 +604,7 @@ pub(crate) fn statement(src: &str) -> Result<String> {
         if !simple {
             return Err("only assignments to plain names are converted".into());
         }
-        let name = expr_toks(target)?;
+        let name = expr_toks(target, flags)?;
         // `obj.field = x`: only Python objects (the game's classes, Ren'Py's modules) have
         // attributes, and none of them exist in the converted story. `persistent.x` is the
         // story's own `persistent` table.
@@ -591,16 +613,37 @@ pub(crate) fn statement(src: &str) -> Result<String> {
             return Err(format!("assigning to `{name}` (an attribute of a Python object) is not converted"));
         }
         let Tok::Op(op) = &toks[at] else { unreachable!() };
-        let value = expr_toks(&toks[at + 1..])?;
+        let value = expr_toks(&toks[at + 1..], flags)?;
         let op = if op == "+=" && value.starts_with('"') { "..=" } else { op.as_str() };
         return Ok(format!("{name} {op} {value}"));
     }
-    expr_toks(&toks)
+    expr_toks(&toks, flags)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A game where these names only ever hold True or False.
+    fn flags() -> Flags {
+        let mut flags = Flags::default();
+        for name in ["flag", "met", "a", "b", "c", "persistent.visited_site"] {
+            flags.assign(name, "True");
+        }
+        flags
+    }
+
+    fn expr(src: &str) -> Result<String> {
+        super::expr(src, &flags())
+    }
+
+    fn condition(src: &str) -> Result<String> {
+        super::condition(src, &flags())
+    }
+
+    fn statement(src: &str) -> Result<String> {
+        super::statement(src, &flags())
+    }
 
     #[test]
     fn expressions() {
@@ -620,7 +663,9 @@ mod tests {
         assert_eq!(expr("Character(None, kind=nvl)").unwrap(), "Character(\"\", { kind = nvl })");
         assert_eq!(expr("-1").unwrap(), "-1");
         assert_eq!(expr("(a + b) * 2").unwrap(), "(a + b) * 2");
-        assert_eq!(expr("quiz.end and quiz.true").unwrap(), "quiz[\"end\"] and quiz[\"true\"]");
+        assert_eq!(expr("quiz.end + quiz.true").unwrap(), "quiz[\"end\"] + quiz[\"true\"]");
+        assert_eq!(expr("a - -1 * -(b + 2)").unwrap(), "a - -1 * -(b + 2)");
+        assert_eq!(expr("'a ( b )' + name").unwrap(), "\"a ( b )\" .. name");
         assert_eq!(expr("set()").unwrap(), "{}");
         assert_eq!(expr("_p(\"Para\")").unwrap(), "\"Para\"");
         assert_eq!(expr("Character(what_italic=True)").unwrap(), "Character(\"\", { what_italic = true })");
@@ -636,16 +681,67 @@ mod tests {
         );
         assert_eq!(expr("persistent.reminder is None").unwrap(), "persistent.reminder == nil");
         assert_eq!(expr("x is not None and y").unwrap(), "x ~= nil and y");
+        assert_eq!(expr("not x is not None").unwrap(), "not (x ~= nil)");
         assert_eq!(expr("done is True").unwrap(), "done == true");
         assert!(expr("a is b").unwrap_err().contains("only `is None`"));
         assert_eq!(expr("not x is None").unwrap(), "not (x == nil)");
         assert_eq!(expr("not a == b and not c").unwrap(), "not (a == b) and not c");
         assert_eq!(expr("not (a < b) or x").unwrap(), "not (a < b) or x");
-        assert_eq!(expr("a and (b or c)").unwrap(), "a and (b or c)");
         assert_eq!(statement("persistent.seen_ending = True").unwrap(), "persistent.seen_ending = true");
         assert_eq!(statement("persistent.runs += 1").unwrap(), "persistent.runs += 1");
         assert!(statement("persistent.scores.best = 1").is_err());
         assert!(expr("config.name").is_err());
+    }
+
+    #[test]
+    fn python_truth() {
+        // Names that may hold 0, "" or a list need Python's idea of true; flags do not.
+        for (python, luau) in [
+            ("points", "renpy_true(points)"),
+            ("met", "met"),
+            ("not points", "not renpy_true(points)"),
+            ("not met and points", "not met and renpy_true(points)"),
+            ("a and (b or c)", "a and (b or c)"),
+            (
+                "(met or name) and not (points or c)",
+                "(met or renpy_true(name)) and not (renpy_true(points) or c)",
+            ),
+            ("points > 3 and len(bag)", "points > 3 and renpy_true(#bag)"),
+            ("points % 2", "renpy_true(points % 2)"),
+            ("renpy.random.randint(0, 1)", "renpy_true(math.random(0, 1))"),
+            ("True or None", "true or nil"),
+        ] {
+            assert_eq!(condition(python).unwrap(), luau, "{python}");
+        }
+        // As a value, the last operand is what it is.
+        assert_eq!(expr("name or 'Sam'").unwrap(), "renpy_true(name) or \"Sam\"");
+        assert_eq!(expr("points").unwrap(), "points");
+        assert_eq!(statement("ready = not bag").unwrap(), "ready = not renpy_true(bag)");
+
+        let mut flags = Flags::default();
+        for (name, value) in [
+            ("won", "False"),
+            ("won", "points > 3"),
+            ("won", "not lost"),
+            ("score", "None"),
+            ("score", "10"),
+            ("bag", ""),
+        ] {
+            flags.assign(name, value);
+        }
+        assert_eq!(super::condition("won or score", &flags).unwrap(), "won or renpy_true(score)");
+        assert_eq!(super::condition("bag", &flags).unwrap(), "renpy_true(bag)");
+    }
+
+    #[test]
+    fn comparisons_chain_and_lists_compare_by_length() {
+        assert_eq!(condition("5 <= points < 10").unwrap(), "5 <= points and points < 10");
+        assert_eq!(condition("not 0 < points < 5").unwrap(), "not (0 < points and points < 5)");
+        assert_eq!(condition("a == b != c").unwrap(), "a == b and b ~= c");
+        assert_eq!(condition("bag == [] or bag != []").unwrap(), "#bag == 0 or #bag ~= 0");
+        for src in ["bag == ['rope']", "place == (1, 2)", "bag == {}"] {
+            assert_eq!(condition(src).unwrap_err(), "comparing with a list or dict is not converted");
+        }
     }
 
     #[test]

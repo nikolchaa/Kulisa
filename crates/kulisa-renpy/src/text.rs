@@ -27,7 +27,7 @@ pub(crate) fn say_text(s: &str) -> (String, Vec<String>) {
             let inner: String = chars[i + 1..end].iter().collect();
             // `[name!t]`, `[name!u]`, `[value:.2f]`: the expression only, as Luau.
             let expr = inner.split(['!', ':']).next().unwrap_or("").trim();
-            match crate::expr::expr(expr) {
+            match crate::expr::expr(expr, &Default::default()) {
                 Ok(e) => {
                     out.push('[');
                     out.push_str(&e);

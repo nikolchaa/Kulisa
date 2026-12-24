@@ -330,7 +330,11 @@ mod tests {
     use kulisa_story::{Event, Vm, compile};
 
     fn setup(src: &str) -> (Vm, StoryHost) {
-        let program = compile(&[("t.kulisa", src)]).unwrap_or_else(|e| panic!("{e}"));
+        setup_files(&[("t.kulisa", src)])
+    }
+
+    fn setup_files(files: &[(&str, &str)]) -> (Vm, StoryHost) {
+        let program = compile(files).unwrap_or_else(|e| panic!("{e}"));
         let lua = Lua::new();
         let mut host = StoryHost::new(&lua).unwrap();
         host.prepare(&program).unwrap_or_else(|e| panic!("{e}"));
@@ -379,6 +383,45 @@ label start:
         let src = "define HELLO = greet(\"Mila\")\ndefault last = greet(\"Sam\")\n\nlua:\n    function greet(n) return \"hi \" .. n end\n\nlabel start:\n    \"[HELLO], [last]\"\n";
         let (mut vm, mut h) = setup(src);
         assert_eq!(say(&mut vm, &mut h), "hi Mila, hi Sam");
+    }
+
+    /// What `kulisa import` writes for Python's conditions must branch as Ren'Py does.
+    #[test]
+    fn imported_conditions_branch_as_in_python() {
+        const SCRIPT: &str = r#"
+default points = 0
+default name = ""
+default bag = []
+default met = False
+
+label start:
+    if points or name or bag or met or points % 2:
+        "wrong"
+    elif not points and not name and not bag and bag == []:
+        "all empty"
+    $ name = name or "Sam"
+    $ points = 7
+    if 5 <= points < 10 and points and name:
+        "[name] has [points]"
+    if 1 < points < 5 or not name:
+        "wrong"
+    $ met = True
+    if met and not bag and "a" in name:
+        "met"
+    return
+"#;
+        let dir = std::env::temp_dir().join(format!("kulisa-renpy-truth-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("game")).unwrap();
+        std::fs::write(dir.join("game/script.rpy"), SCRIPT).unwrap();
+        let game = kulisa_renpy::import(&dir);
+        std::fs::remove_dir_all(&dir).unwrap();
+        let game = game.unwrap();
+        let files: Vec<(&str, &str)> = game.stories.iter().map(|(p, s)| (p.as_str(), s.as_str())).collect();
+        let (mut vm, mut h) = setup_files(&files);
+        assert_eq!(say(&mut vm, &mut h), "all empty");
+        assert_eq!(say(&mut vm, &mut h), "Sam has 7");
+        assert_eq!(say(&mut vm, &mut h), "met");
+        assert_eq!(say(&mut vm, &mut h), "end");
     }
 
     #[test]
