@@ -12,7 +12,7 @@ pub use compile::{
     ChoiceOp, Chunk, ChunkId, ChunkKind, LabelCode, Op, Program, SayOp, StmtInfo, TextPart, compile,
     compile_translated,
 };
-pub use diag::{Diagnostic, Diagnostics, Loc};
+pub use diag::{Diagnostic, Diagnostics, Loc, suggest};
 pub use lang::{
     LangEntry, LangReport, LangSource, Language, lang_key, parse_language, script_strings, story_strings,
     update_language, valid_lang_code,

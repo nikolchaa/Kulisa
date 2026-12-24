@@ -72,26 +72,35 @@ impl fmt::Display for Diagnostics {
 
 impl std::error::Error for Diagnostics {}
 
-/// Edit distance, for "did you mean" suggestions.
-pub(crate) fn levenshtein(a: &str, b: &str) -> usize {
-    let b: Vec<char> = b.chars().collect();
-    let mut prev: Vec<usize> = (0..=b.len()).collect();
-    for (i, ca) in a.chars().enumerate() {
-        let mut cur = vec![i + 1];
-        for (j, cb) in b.iter().enumerate() {
-            cur.push((prev[j] + (ca != *cb) as usize).min(prev[j + 1] + 1).min(cur[j] + 1));
+/// How many edits turn `a` into `b`: a letter added, removed, changed or swapped with the next.
+fn distance(a: &str, b: &str) -> usize {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let mut d = vec![vec![0; b.len() + 1]; a.len() + 1];
+    for i in 0..=a.len() {
+        for j in 0..=b.len() {
+            if i == 0 || j == 0 {
+                d[i][j] = i + j;
+                continue;
+            }
+            let changed = d[i - 1][j - 1] + (a[i - 1] != b[j - 1]) as usize;
+            d[i][j] = changed.min(d[i - 1][j] + 1).min(d[i][j - 1] + 1);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                d[i][j] = d[i][j].min(d[i - 2][j - 2] + 1);
+            }
         }
-        prev = cur;
     }
-    prev[b.len()]
+    d[a.len()][b.len()]
 }
 
-/// The closest candidate within a small edit distance.
-pub(crate) fn suggest<'a>(name: &str, candidates: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+/// The candidate that `name` most likely misspells, for "did you mean". Short names must be
+/// closer to it: `text` is not a mistake for `tint`.
+pub fn suggest<'a>(name: &str, candidates: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    let len = name.chars().count();
+    let most = if len < 5 { 1 } else { 2.max(len / 4) };
     candidates
-        .map(|c| (levenshtein(name, c), c))
-        .filter(|(d, c)| *d <= 2.max(c.len() / 4) && *d > 0)
-        .min_by_key(|(d, _)| *d)
+        .map(|c| (distance(name, c), c))
+        .filter(|(d, _)| *d > 0 && *d <= most && *d < len)
+        .min()
         .map(|(_, c)| c)
 }
 
@@ -134,5 +143,12 @@ mod tests {
         assert_eq!(suggest("cafe_tak", names.iter().copied()), Some("cafe_talk"));
         assert_eq!(suggest("strat", names.iter().copied()), Some("start"));
         assert_eq!(suggest("zzz", names.iter().copied()), None);
+
+        let names = ["color", "tint", "on_click", "x", "id"];
+        let of = |name| suggest(name, names.iter().copied());
+        assert_eq!(of("colour"), Some("color"));
+        assert_eq!(of("tnit"), Some("tint"), "swapped letters are one mistake");
+        assert_eq!(of("onClick"), Some("on_click"));
+        assert_eq!((of("text"), of("w"), of("kind")), (None, None, None), "short names must be close");
     }
 }
