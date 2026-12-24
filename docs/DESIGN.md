@@ -70,9 +70,9 @@ kulisa-story  kulisa-ui  kulisa-audio  kulisa-text --> kulisa-render
 | Crate | Owns | Depends on |
 |---|---|---|
 | `kulisa-platform` | Asset/file access, save paths, haptics, gyro, logging, safe areas | std, per-OS crates |
-| `kulisa-core` | Scene graph, nodes, transforms, camera, viewport, frame extraction; later tweens/timelines, `Value` type, game state, rollback log | `glam`, `bytemuck` |
+| `kulisa-core` | Scene graph, nodes, transforms, camera, viewport, frame extraction, the parser of text tags; later tweens/timelines, `Value` type, game state, rollback log | `glam`, `bytemuck` |
 | `kulisa-render` | wgpu device, batcher, textures/atlases, meshes, shaders, render targets, post-fx | `wgpu`, `image`, `kulisa-core` |
-| `kulisa-text` | Markup, cosmic-text shaping, glyph cache in the sprite atlas, typewriter, effects, ruby | `cosmic-text`, `kulisa-core`, `kulisa-render` |
+| `kulisa-text` | cosmic-text shaping, glyph cache in the sprite atlas, typewriter, effects, ruby | `cosmic-text`, `kulisa-core`, `kulisa-render` |
 | `kulisa-audio` | Channels (music/sound/voice/custom), crossfades, per-channel volume, placeholder synthesis | `kira` |
 | `kulisa-story` | `.kulisa` lexer, parser, compiler, bytecode, VM with rollback and update-safe saves | `kulisa-core` |
 | `kulisa-lua` | Luau VM, sandbox, the `kulisa.*` API ([reference](https://nikolchaa.github.io/Kulisa/api/)), the scripted `Game` (scene, assets, story, saves, audio) | `mlua`, engine crates |
@@ -290,7 +290,7 @@ Implemented in M1. `kulisa-core` turns the scene into a renderer-agnostic `Frame
 
 Implemented in M2 (`kulisa-text`).
 
-- **Markup** (`markup.rs`): `{b}`, `{i}`, `{color=#e8a0bf}`, `{size=1.5}` or
+- **Markup** (`kulisa-core/src/markup.rs`, so the story language reads it too): `{b}`, `{i}`, `{color=#e8a0bf}`, `{size=1.5}` or
   `{size=32px}`, `{font=Name}`, `{wave[=amp]}`, `{shake[=amp]}`,
   `{ruby=reading}base{/ruby}`, `{speed=k}` and `{w=secs}` pauses; `{{` is a
   literal brace. Errors are strict (unknown tag, bad value, mismatched or unclosed
@@ -893,6 +893,16 @@ never touch it. The font is a 5x7 ASCII bitmap in the source, scaled by whole pi
 view works with no game assets. It shows startup failures and errors no `error` handler takes;
 development runs show every error.
 
+**Mistakes that stop nothing** (`game/hints.rs`). Development runs also tell, there and in the log, about
+names that nothing reads: options of API functions, widget properties, `Character` options and settings in
+`kulisa.toml`. Each function that reads an option table names the options it takes (`hints::options`);
+widgets have their lists in `ui.rs`, checked where the prelude makes them, so the message has the script's
+line, and that of the caller when a helper passed the table on. A `Character` option or a setting may be the
+game's own, so those count only when they are close to a name that is read. Each message shows once until
+the next reload, and never goes to `error` handlers. Names starting with `_` are the game's. Broken tags in
+story texts show when the story loads (see Editor support). Those that only a value makes, and those in
+other texts, show when the text does, with the story's line if the text comes from there.
+
 **App icons** (added with M10). `[game] icon` (default `icon.png`) is decoded by the runtime for
 desktop windows; `kulisa build` turns it into a Windows `.ico` (PNG entries 16 to 256 px)
 that the player's build script compiles into a resource with `llvm-rc` or the SDK's `rc`
@@ -959,9 +969,15 @@ authored); classic-vn scales its interface with the design height so it looks th
 `lang/*.txt` the way the runtime does when the story starts, prints every error and exits 1
 when there are any. `--json` prints one line, `{"stories","languages","errors":[{"file",
 "line","col","message"}]}`, with paths relative to the game and 1-based columns counted in
-characters. The story's Luau and every `.luau` file are compiled too but not run, so unknown
-text tags and mistakes only running shows are still found by the game. `kulisa build` and
-`pack` check first and stop at errors.
+characters. The story's Luau and every `.luau` file are compiled too but not run, so mistakes only
+running shows are left to the game's development runs. `kulisa build` and `pack` check first and stop at
+errors.
+
+Tags in the story's texts and translations are read without running it (`kulisa-story/src/tags.rs`). The
+compiler notes every text with its place; `Program::tag_errors` puts a value that fits in place of each
+`[expression]` and parses the result. It leaves out what the game's Luau may put right: a missing half of a
+tag that a string in the code has (`name = "Mia{/b}"`), and a tag the engine does not know when the code has
+its name or a pattern for any tag.
 
 `editors/vscode` is the VS Code extension, plain JavaScript with no runtime dependencies and
 no build step. The TextMate grammar is shared with the website. It embeds `source.luau`, then
@@ -1195,4 +1211,6 @@ Screenshots come from the headless tests (`KULISA_SHOTS`) into `docs/media/`.
 | 2026-12-24 | The examples on the API pages are whole games, and a test plays them. The old reference had fragments that nobody ran, and a beginner cannot start a fragment. |
 | 2026-12-24 | A value filled into a line or a name keeps its tags, since Ren'Py games and stories put tags into variables. A value whose own tags are incomplete, in a line that does not parse with it, shows as written: its braces are doubled (`kulisa_text::fill`, called through `Host::fill`, as the VM knows no tags). Escaping every value was the alternative and would have taken the styling away from those games. |
 | 2026-12-24 | `kulisa.animate` checks all steps before it plays the first, through the same function that reads a tween, so a mistake names the line that called it. The steps play in a task, where the caller's line is gone. |
+| 2026-12-24 | Names that do nothing (options, widget properties, `Character` options, settings) are told in development runs only, and are no errors. As errors they would break games that keep values of their own in such tables, and a typing mistake in a released game would stop its player. The tests play every template, demo and guide example in a development run and fail when it tells anything, so an option that is missing in its list is found by the first test that uses it. |
+| 2026-12-24 | Tags in story texts are checked by `kulisa check`, `build`, `pack` and when a development run loads the story; they used to be read only when their line showed. When it is not certain that a tag is wrong (a value or a script may complete it), the check says nothing: a missed mistake still shows with its line, a false one would stop a build. The tag parser moved from `kulisa-text` to `kulisa-core`, as `kulisa-story` and the command have no text system. |
 | 2026-12-24 | `CHANGELOG.md` is written by hand for people who make games, one section per release, with what may break a game marked. The release pages keep GitHub's own list of pull requests. |

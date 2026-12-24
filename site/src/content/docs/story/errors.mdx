@@ -56,6 +56,15 @@ story/script.kulisa:9:7: error: Luau: Expected identifier when parsing expressio
   |       ^
 ```
 
+Mistakes in [style tags](../dialogue/#styling-text) show from the second round on:
+
+```text
+story/script.kulisa:7:17: error: `{i}` is never closed with `{/i}`
+  |
+7 |     mila "I was {i}sure you would."
+  |                 ^
+```
+
 So fixing one batch of errors can reveal another. That is normal.
 
 ## Common errors
@@ -74,13 +83,22 @@ So fixing one batch of errors can reveal another. That is normal.
 | `string is never closed with "` | a missing closing quote |
 | ``unknown escape `\x` `` | a backslash in a line; write `\\` for a backslash |
 | `` `[` starts an interpolation that is never closed `` | write `[[` for a literal bracket |
+| `` `{b}` is never closed with `{/b}` `` | a style tag without its end |
+| ``unknown tag `{x}` `` | a typo in a style tag; write `{{` for a literal brace |
 | ``Luau: …`` | a mistake in a condition, `$` line or `lua:` block |
+
+<Aside title="Tags of your own">
+A script can bring tags the engine does not know, by taking them out of a line before it shows. The
+check leaves a tag alone when a script has its name, as `text:gsub("{sound=(%w+)}", play)` has the
+name of `{sound=door}`.
+</Aside>
 
 ## Errors while playing
 
 Some problems only show when a line runs: a `$` line that does arithmetic on a variable that
-doesn't exist, or a style tag that is never closed. They name the story file and line too. An
-error inside a helper function names both the line that called it and the line in the helper.
+doesn't exist, or a value that does not fit its tag, as in `{color=[mood]}`. They name the story
+file and line too. An error inside a helper function names both the line that called it and the line
+in the helper.
 In development they appear over the game; in a released game, the template decides
 (classic-vn shows a "Script error" box the player can close, and the game keeps going).
 

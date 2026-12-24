@@ -46,9 +46,9 @@ need a `kulisa` that has the `check` command (0.2.0 or newer).
 
 ## What is not checked
 
-`kulisa check` compiles the story, the scripts and the language files (Luau mistakes since Kulisa
-0.3.2). What only running the code shows, like a misspelled function, and unknown text tags appear
-in the game's error view.
+`kulisa check` compiles the story, the scripts and the language files, and reads the tags in texts; an
+older Kulisa checks less. What only running the code shows, like a misspelled function or option,
+appears in the game's error view.
 
 ## License
 

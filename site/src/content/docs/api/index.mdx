@@ -88,20 +88,32 @@ Names joined with a colon, like `node:remove()`, are functions that belong to a 
 The engine is strict where it can be. A property that a node, the screen or the window does not have, a
 bad value, or a misspelled event name is an error that says what is wrong.
 
-<Aside type="caution" title="Misspelled options are not errors">
-The options you give a function, like `time` for a tween or `loop` for a sound, are not checked, and
-neither are the properties of [widgets](widgets/). A name the engine does not know has no effect. When an
-option seems to do nothing, check its spelling first.
-</Aside>
-
 - An error in a handler or a task does not stop the game. It is written to the log and passed to
   `kulisa.on("error", fn)` with its message.
 - Errors that no `error` handler takes, and errors while the game starts, show in the **error
   view**: plain text over the game. Esc, Enter, Space or a click hides it.
 - While you run the game with `kulisa run`, every error shows there.
 
-`kulisa check` finds spelling mistakes in the language itself, like a missing `end`, without
-starting the game. See [Errors](../story/errors/).
+### Names that do nothing
+
+A misspelled option, like `duration` instead of `time` for a tween, stops nothing, and so does a property
+that a [widget](widgets/) does not have. `kulisa run` tells you about them in the error view and in the log:
+
+```text
+main.luau:12: a tween has no option `duration`; it takes time, delay, ease, yoyo, repeat
+ui/menu.luau:8: kulisa.ui.button has no property `colour`; did you mean `color`?
+```
+
+Each shows once, when its line runs for the first time. Players never see them, and `error` handlers do
+not get them.
+
+Names that start with `_` are yours. The engine leaves them alone, so a widget can carry a value of your
+own, like `_slot = 3`.
+
+### Without starting the game
+
+`kulisa check` finds mistakes in the language itself, like a missing `end`, and broken tags in the
+story. It cannot find a misspelled option, because it runs nothing. See [Errors](../story/errors/).
 
 ## Several files: `require`
 

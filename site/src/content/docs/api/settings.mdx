@@ -99,6 +99,9 @@ lie in the game's folder by accident (`.jks`, `.keystore`, `.p12`, `.pfx`, `.p8`
 You can add sections of your own. Scripts see the whole file as `kulisa.config`, which is
 read-only.
 
+The engine ignores names it does not know. `kulisa run` points out those that look like a typing mistake,
+such as `titel` in `[game]`.
+
 ```toml title="kulisa.toml"
 [game]
 id = "sketch"

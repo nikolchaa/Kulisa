@@ -7,6 +7,29 @@ Kulisa is young, so a new version can change something your game uses. Such line
 What is listed under *Templates* reaches new games only, because every game has its own copy of its template. To
 use it in an older game, copy the change from [`templates/`](templates).
 
+## [Unreleased]
+
+### Added
+
+- `kulisa run` tells you about names that do nothing: an option that a function does not take, a property that a
+  widget does not have, and a misspelled option of a character or setting in `kulisa.toml`. The message has the
+  line and what you may have meant. Players never see it.
+- Broken tags in the story, like a `{b}` that is never closed, are found before anyone plays: by `kulisa check`, in
+  the editor and when `kulisa run` starts the game. They used to show only when the game reached the line. A value
+  that does not fit its tag, as in `{color=[mood]}`, still shows then, and now names the line of the story.
+
+### Changed
+
+- **Check your game**: `kulisa build` and `kulisa pack` stop at a broken tag, too. A tag of your own, which a script
+  takes out of the text, is fine as long as the script has its name in it, like `"{sound=(%w+)}"`.
+- If you keep values of your own in an option table or a widget, start their names with `_`, or `kulisa run` tells
+  you that nothing reads them.
+
+### Fixed
+
+- A transition that the game does not know, as in `show mila with disolve`, could end the game when it stood between
+  two others.
+
 ## [0.3.2] (2026-12-24)
 
 ### Added
@@ -155,6 +178,7 @@ The first version.
 - **An importer for Ren'Py games**: `kulisa import`.
 - Translations in plain text files, a voice that reads the text aloud, and settings for text size and contrast.
 
+[Unreleased]: https://github.com/nikolchaa/Kulisa/compare/v0.3.2...main
 [0.3.2]: https://github.com/nikolchaa/Kulisa/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/nikolchaa/Kulisa/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/nikolchaa/Kulisa/compare/v0.2.0...v0.3.0
