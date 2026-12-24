@@ -15,7 +15,8 @@ const DEAD_ZONE: f32 = 0.15;
 
 pub struct Pads {
     gilrs: Option<Gilrs>,
-    /// Rumble effects still playing, with when they end.
+    /// Rumble effects still playing, with when they end (desktops only, as `rumble`).
+    #[cfg_attr(any(target_os = "android", target_os = "ios", target_arch = "wasm32"), allow(dead_code))]
     effects: Vec<(Effect, Instant)>,
 }
 
@@ -59,6 +60,7 @@ impl Pads {
     }
 
     /// Rumbles every pad that can for `secs` at `strength` (0..1).
+    #[cfg_attr(any(target_os = "android", target_os = "ios", target_arch = "wasm32"), allow(dead_code))]
     pub fn rumble(&mut self, strength: f32, secs: f32) {
         let Some(gilrs) = &mut self.gilrs else { return };
         let now = Instant::now();

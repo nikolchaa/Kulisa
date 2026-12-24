@@ -1052,14 +1052,14 @@ impl Game {
     /// On desktops the device opens on a thread of its own (it can take half a second), and
     /// [`Game::frame`] takes it once it is open; what plays before then starts with it.
     pub fn start_audio(&mut self) {
-        let mut st = self.state.borrow_mut();
-        if st.audio.is_some() || st.audio_opening.is_some() {
-            return;
+        {
+            let st = self.state.borrow();
+            if st.audio.is_some() || st.audio_opening.is_some() {
+                return;
+            }
         }
-        if cfg!(any(target_arch = "wasm32", target_os = "android", target_os = "ios")) {
-            drop(st);
-            return self.audio_opened(Audio::new());
-        }
+        #[cfg(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))]
+        self.audio_opened(Audio::new());
         #[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
         {
             let (tx, rx) = std::sync::mpsc::channel();
@@ -1067,7 +1067,7 @@ impl Game {
                 let _ = tx.send(Audio::new());
             });
             match spawned {
-                Ok(_) => st.audio_opening = Some(rx),
+                Ok(_) => self.state.borrow_mut().audio_opening = Some(rx),
                 Err(e) => log::warn!("audio unavailable: {e}"),
             }
         }

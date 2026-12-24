@@ -77,6 +77,7 @@ struct App {
     /// Set while restarting for a reload: whether the story was saved for the new game.
     restart_saved: Option<bool>,
     /// The window took the design's shape (once: restarts keep the size the player chose).
+    #[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
     shaped: bool,
     #[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
     watcher: Option<watch::Watcher>,
@@ -239,6 +240,7 @@ impl App {
             dev,
             host,
             restart_saved: None,
+            #[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
             shaped: false,
             #[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
             watcher: None,

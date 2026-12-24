@@ -283,6 +283,7 @@ impl Assets {
     /// The paths whose contents differ between two packs, including added and removed files
     /// (live reload on the web). Folders compare as unchanged.
     pub fn changed_since(&self, older: &Assets) -> Vec<String> {
+        #[cfg_attr(target_arch = "wasm32", allow(irrefutable_let_patterns))] // no folders there
         let (Assets::Pack(new), Assets::Pack(old)) = (self, older) else { return Vec::new() };
         let mut paths: Vec<String> = new.index.keys().chain(old.index.keys()).cloned().collect();
         paths.sort();
