@@ -108,6 +108,8 @@ pub(crate) struct State {
     /// The story variables while the story is checked out (a story line is running), so Luau
     /// helpers those lines call can still read and write them.
     pub busy_vars: Option<mlua::Table>,
+    /// A story line asked for [`Vm::block_rollback`], which waits until the story is back.
+    pub block_rollback: bool,
     pub handlers: HashMap<String, Vec<(u64, Function)>>,
     pub pointer: Option<Vec2>,
     pub keys: HashSet<String>,
@@ -410,6 +412,9 @@ pub(crate) fn with_story<R>(
         f(&mut story)
     };
     let mut st = shared.borrow_mut();
+    if std::mem::take(&mut st.block_rollback) {
+        story.vm.block_rollback();
+    }
     st.story = Some(story);
     st.busy_vars = outer;
     result
@@ -728,6 +733,7 @@ impl Game {
             volumes: BTreeMap::new(),
             story: None,
             busy_vars: None,
+            block_rollback: false,
             handlers: HashMap::new(),
             pointer: None,
             keys: HashSet::new(),

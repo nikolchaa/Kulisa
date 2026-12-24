@@ -1747,6 +1747,26 @@ fn labels_with_a_broken_tag_have_their_real_size() {
 }
 
 #[test]
+fn story_lines_block_rollback() {
+    let story =
+        "label start:\n    \"One.\"\n    $ kulisa.story.block_rollback()\n    \"Two.\"\n    \"Three.\"\n";
+    let main = r#"
+        kulisa.on("say", function(line) text = line.text end)
+        kulisa.story.load()
+        kulisa.story.start()
+        kulisa.story.next()
+    "#;
+    let g = game!("main.luau" => main, "story/s.kulisa" => story);
+    let at =
+        |g: &Game| -> (String, bool) { g.eval("t", "return text, kulisa.story.can_rollback()").unwrap() };
+    assert_eq!(at(&g), ("Two.".into(), false));
+    g.eval::<()>("t", "kulisa.story.next()").unwrap();
+    assert_eq!(at(&g), ("Three.".into(), true));
+    g.eval::<()>("t", "kulisa.story.rollback()").unwrap();
+    assert_eq!(at(&g), ("Two.".into(), false), "back to the line after it, and no further");
+}
+
+#[test]
 fn story_persistent_data_outlives_playthroughs() {
     let id = format!("kulisa_test_{}_story_persistent", std::process::id());
     let src = format!(

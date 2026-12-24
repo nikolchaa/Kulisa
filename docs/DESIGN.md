@@ -467,7 +467,8 @@ the same to the player.
 **Seen lines** (M5). `Vm::line_key` hashes the label and statement hash, so a
 line keeps its identity across sessions and edits that keep its text. The game
 keeps a seen set (and chosen menu choices) in persistent storage; `say` events
-carry `seen`, menu items `chosen`. `Vm::block_rollback` drops the history.
+carry `seen`, menu items `chosen`. `Vm::block_rollback` drops the history; asked for
+in a `$` line, it happens once the story stops at its next line.
 
 ### Transforms
 

@@ -1392,7 +1392,13 @@ fn story_api(lua: &Lua) -> mlua::Result<Table> {
     s.set(
         "block_rollback",
         lua.create_function(|lua, ()| {
-            rt(with_story(&shared(lua), true, |s| {
+            let sh = shared(lua);
+            // In a story line the story is checked out: `with_story` does it right after.
+            if sh.borrow().story.is_none() {
+                sh.borrow_mut().block_rollback = true;
+                return Ok(());
+            }
+            rt(with_story(&sh, true, |s| {
                 s.vm.block_rollback();
                 Ok(())
             }))

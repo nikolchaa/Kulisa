@@ -248,8 +248,9 @@ ui.show("status")
 | `kulisa.story.persistent()` | → the story's [`persistent` table](../../story/variables/#kept-across-playthroughs-persistent): what outlives playthroughs and saves and is not rolled back. Text, numbers, true and false, and tables of them. |
 
 Stories can call every function your scripts make global, as `give` is here. While a `$` line or a condition
-runs, the story is busy. A function it calls can use `vars` and `persistent`, but not `next`, `choose` or the
-other functions from above. Put those into `kulisa.after(0, ...)`, which runs them right after:
+runs, the story is busy. A function it calls can use `vars`, `persistent` and `block_rollback`, but not
+`next`, `choose` or the other functions from above. Put those into `kulisa.after(0, ...)`, which runs them
+right after:
 
 ```luau
 function leave_town()
