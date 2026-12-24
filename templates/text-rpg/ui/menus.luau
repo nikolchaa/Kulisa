@@ -21,8 +21,13 @@ menus.save = function(_slot: string) end
 menus.load = function(_slot: string) end
 menus.set_pref = function(_key: string, _value) end
 menus.prefs = config.prefs
+menus.shot = nil
 
 function menus.show(name: string?)
+    -- The picture for saves: the game as it was when the menu opened.
+    if name and open:peek() == nil and play.started then
+        menus.shot = kulisa.screen:capture(384, 216, menus.shot)
+    end
     -- The play screen hides behind the title.
     if name == "title" then
         ui.hide("main")
@@ -185,7 +190,7 @@ local function title()
         height = "fill",
         clip = true,
         background = config.colors.bg,
-        ui.image({ anchor = "center", image = "images/crossroads.png", width = pw, height = pw * 9 / 16 }),
+        ui.image({ id = "title_picture", anchor = "center", image = "images/crossroads.png", width = pw, height = pw * 9 / 16 }),
         ui.box({ width = "fill", height = "fill", background = "#0e0a0870" }),
         ui.column({
             anchor = "center",

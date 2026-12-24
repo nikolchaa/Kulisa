@@ -106,7 +106,8 @@ A program that embeds the engine can add read-only tables of its own before the 
 - `kulisa.screen`: `width`, `height`, `mode`, `scale` (window pixels per design unit),
   `clear` (background color), `effects` (screen post-processing, see Shaders),
   `screen:visible()` → `x, y, width, height` of the design area the window shows (in `"fit"`
-  mode, the design area itself), `screen:safe()` → the same minus notches and system bars,
+  mode, the design area itself), `screen:safe()` → the same minus notches and system bars (UI
+  screens that measure with these need `kulisa.on("resize", function() kulisa.ui.refresh() end)`),
   `profile` (`"desktop"`, `"tablet"`, `"phone"`), `orientation` (`"landscape"` or
   `"portrait"`, the window's shape now), `mismatch` (the device should be rotated), `touch`.
   The `display` event (`{ profile, orientation, mismatch }`) fires when these change.

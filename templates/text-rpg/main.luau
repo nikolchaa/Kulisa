@@ -49,7 +49,8 @@ local function save(slot: string)
     if vars.chapter then
         title = vars.chapter
     end
-    kulisa.save.write(slot, { thumbnail = kulisa.screen:capture(384, 216), title = title })
+    local shot = if menus.open:peek() then menus.shot else nil
+    kulisa.save.write(slot, { thumbnail = shot or kulisa.screen:capture(384, 216), title = title })
 end
 
 local function load(slot: string)

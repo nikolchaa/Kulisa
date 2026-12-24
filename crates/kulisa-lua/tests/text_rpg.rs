@@ -155,6 +155,7 @@ fn text_rpg_plays() {
     // Save here (through the menu), play on, load back.
     click(&mut g, "main", "save", 1.5);
     click(&mut g, "menu", "slot1", 1.5);
+    shot(&mut g, "rpg-saved");
     click(&mut g, "menu", "close", 1.5);
     let entries = num(&g, "#require('game/log').entries");
     assert!(read_on(&mut g));
@@ -184,11 +185,19 @@ fn text_rpg_plays() {
     let Some(r) = renderer(720, 1280) else { return };
     let phone = Device { form: FormFactor::Phone, touch: true, can_lock: true, ..Default::default() };
     let mut g = Game::with_device(Assets::dir(DIR), r, phone).unwrap_or_else(|e| panic!("{e}"));
-    g.resize(720, 1280);
+    // Phones often start games in landscape and turn after. The title picture covers the
+    // window it ends up with.
+    g.resize(1600, 720);
     g.eval::<()>("t", "errors = {}; kulisa.on('error', function(m) table.insert(errors, m) end)").unwrap();
     frames(&mut g, 4);
+    g.resize(720, 1600);
+    frames(&mut g, 4);
     assert_eq!(num(&g, "kulisa.screen.width"), 1080.0);
+    assert_eq!(num(&g, "select(4, kulisa.screen:visible())"), 2400.0);
+    assert!(num(&g, "kulisa.ui.find('menu', 'title_picture').height") >= 2400.0);
     shot(&mut g, "rpg-phone-title");
+    g.resize(720, 1280);
+    frames(&mut g, 4);
     click(&mut g, "menu", "new", 1.5);
     assert!(read_on(&mut g));
     shot(&mut g, "rpg-phone-play");
@@ -202,6 +211,11 @@ fn text_rpg_plays() {
     click(&mut g, "menu", "close", 1.5);
     click(&mut g, "main", "hero_tab", 1.5);
     shot(&mut g, "rpg-phone-hero");
+    click(&mut g, "menu", "close", 1.5);
+    g.eval::<()>("t", "require('ui/menus').show('save')").unwrap();
+    frames(&mut g, 2);
+    click(&mut g, "menu", "slot2", 1.5);
+    shot(&mut g, "rpg-phone-saved");
     let errors: Vec<String> = g.eval("t", "return errors").unwrap();
     assert!(errors.is_empty(), "{errors:?}");
     drop(g);

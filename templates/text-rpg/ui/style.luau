@@ -15,6 +15,11 @@ function style.size(n: number): number
 end
 local S = style.size
 
+-- Screens measure the window while they build: build them again when it changes.
+kulisa.on("resize", function()
+    ui.refresh()
+end)
+
 function style.label(text: string, opts)
     opts = opts or {}
     opts.text = kulisa.t(text)
