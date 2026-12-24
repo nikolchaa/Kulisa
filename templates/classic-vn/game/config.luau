@@ -85,6 +85,8 @@ config.menu_background = { "bg", "playroom" }
 -- Transitions for `with name`. `shader` gets the old screen as `tex` and the progress in
 -- params.p[0].x; `params` fill the rest (see shaders/). Add your own here.
 config.transitions = {
+    -- What changed before it is there at once, and the next transition starts from that.
+    none = {},
     fade = { shader = "shaders/fade.wgsl", time = 1.0, params = { 0, 0, 0 } },
     dissolve = { shader = "shaders/dissolve.wgsl", time = 0.5 },
     wiperight = { shader = "shaders/wipe.wgsl", time = 0.8, params = { 0, 0.15 } },

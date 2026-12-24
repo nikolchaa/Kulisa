@@ -163,9 +163,23 @@ with vpunch
 | `moveoutleft`, `moveoutright`, `moveouttop`, `moveoutbottom` | The same, and characters who leave go out on that side. |
 | `ease`, `easeinleft`, `easeoutright`, … | The same as with `move`, but softer. |
 | `hpunch`, `vpunch` | Shake the picture sideways, or up and down. |
+| `none` | Shows everything up to here at once. The next transition starts from that. |
 
 They are in `config.transitions`, in `game/config.luau`. Copy one there to make a slower or stronger
 one of your own.
+
+`moveinleft` brings in everyone who is new from the same side. If they should come from different
+sides, put them there first and add `with none`. Then `move` has a place to start from:
+
+```kulisa
+show mila smile at offscreenleft
+show theo at offscreenright
+with none
+show mila at left
+show theo at right
+with move
+"Mila and Theo come in at the same time."
+```
 
 ## Animated pictures
 

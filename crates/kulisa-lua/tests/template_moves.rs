@@ -61,6 +61,18 @@ label start:
     "keeps the look"
     show mila
     "plain again"
+    show theo at offscreenright
+    with none
+    show theo at right
+    show mila at left
+    with move
+    "from outside"
+    scene white with dissolve
+    show mila happy at offscreenleft
+    with none
+    show mila happy at right
+    with move
+    "after another"
 
     scene hill
     "hill"
@@ -330,6 +342,23 @@ fn characters_move() {
     next(&g, "plain again");
     wait(&mut g, 0.6);
     stands(&mut g, MILA, 0.5, 1.0);
+
+    // `none` puts him outside at once, and the next transition starts there.
+    let outside = 1.0 + 100.0 / 1920.0;
+    next(&g, "from outside");
+    gone(&mut g, SAD);
+    wait(&mut g, 0.25);
+    stands(&mut g, SAD, (outside + 0.82) / 2.0, 1.0);
+    stands(&mut g, MILA, (0.5 + 0.18) / 2.0, 1.0);
+    wait(&mut g, 0.3);
+    stands(&mut g, SAD, 0.82, 1.0);
+    next(&g, "after another");
+    wait(&mut g, 0.5);
+    gone(&mut g, HAPPY);
+    wait(&mut g, 0.25);
+    stands(&mut g, HAPPY, (1.0 - outside + 0.82) / 2.0, 1.0);
+    wait(&mut g, 0.3);
+    assert!(!busy(&g));
 
     // Backgrounds are places too.
     next(&g, "hill");

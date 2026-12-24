@@ -519,13 +519,14 @@ function stage.transition(name: string)
     local time = if skipping() or not prefs.get("transitions") then 0 else t.time
     if state.transition then
         state.transition:skip()
+        state.transition = nil
     end
     if t.move then
         state.transition = moves.slide(t, shown, before or {}, leaving, time)
         leaving = {}
     elseif t.shake then
         state.transition = moves.shake(t, time)
-    else
+    elseif t.shader then
         state.transition = kulisa.screen:transition({
             shader = t.shader,
             time = time,
@@ -535,7 +536,7 @@ function stage.transition(name: string)
         })
     end
     settle()
-    state.busy:set(not state.transition.done)
+    state.busy:set(state.transition ~= nil and not state.transition.done)
 end
 
 -- Makes a change the story asked for.
@@ -582,17 +583,17 @@ local function go_on(running: boolean)
         return
     end
     waiting = {}
-    if more then
-        kulisa.screen:freeze()
-    end
+    -- Each transition starts from the picture before its first change.
+    local first = more
     for _, e in events do
         if more and state.busy:peek() then
             table.insert(waiting, e)
         else
-            if e.with and e.kind ~= "with" then
+            if first or (e.with and e.kind ~= "with") then
                 kulisa.screen:freeze()
             end
             change(e)
+            first = more and e.with ~= nil
         end
     end
 end

@@ -45,7 +45,8 @@ use it in an older game, copy the change from [`templates/`](templates).
 New games get these. To bring them into a game you have, compare its `game` folder with the template's.
 
 - `classic-vn`: transitions that slide characters in, out and to new places (`moveinleft`, `move`, `easeoutright`)
-  or shake the picture (`hpunch`, `vpunch`).
+  or shake the picture (`hpunch`, `vpunch`). `with none` shows what has changed so far at once, so the next
+  transition starts from there.
 - `classic-vn`: places can be any point of the screen. New ones are `truecenter`, `offscreenleft` and
   `offscreenright`, and backgrounds have places too, to pan over a wide picture.
 - `classic-vn`: several drawings can make one animated picture (`config.frames`), like a character who blinks.
