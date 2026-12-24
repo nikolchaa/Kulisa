@@ -1,0 +1,207 @@
+---
+title: "desktop-os: a story on a computer"
+description: The files that matter in the desktop-os template, and the first changes to make - contacts, colors, wallpapers, a website and a new app.
+sidebar:
+  label: desktop-os
+---
+
+import { Aside, FileTree, Steps } from '@astrojs/starlight/components';
+
+In `desktop-os`, the player sits in front of a made-up computer. Messages arrive, there is a browser with a few
+websites, notes, notifications, and windows to move around. The story happens inside all of that.
+
+```sh
+kulisa new "Harbor Lights" --template desktop-os --dir harbor-lights
+cd harbor-lights
+kulisa run
+```
+
+## The files that matter
+
+<FileTree>
+- kulisa.toml title, version, shape of the screen
+- story/
+  - script.kulisa **the story**
+- os/
+  - config.luau **the player's name, colors, apps, wallpapers**
+  - story.luau what the story can do with the computer
+  - shell.luau the desktop, the taskbar, the start menu, the sign-in screen
+  - wm.luau the windows
+  - theme.luau the buttons and labels that all apps share
+  - data.luau chats, notes and pages the player has seen
+- apps/ one file for each app, and its icon
+- web/
+  - pages.luau **the websites**
+  - img/ their pictures
+- avatars/ the faces of your contacts
+- audio/ gui/ icons/ shaders/ fonts/
+- main.luau
+</FileTree>
+
+## People and messages
+
+What a character says depends on how you define it, in `story/script.kulisa`:
+
+| Definition | Its lines |
+|---|---|
+| `Character("Mara", { chat = "mara", avatar = "avatars/mara.png" })` | Arrive as messages. `chat` names the conversation. |
+| `Character("You", { me = true })` | Are messages the player sends. |
+| Any other character, and lines without one | Show in a box above the taskbar. |
+
+An avatar is a round picture, 128×128 pixels. Put it into `avatars/` first: when a picture is missing, the game
+shows an error. This is a complete story:
+
+```kulisa title="story/script.kulisa"
+define mara = Character("Mara", { chat = "mara", avatar = "avatars/mara.png" })
+define me = Character("You", { me = true })
+
+label start:
+    $ desk.clock(8, 15)
+    "A quiet morning. Then your screen lights up."
+    mara "morning! is the café open today?"
+    $ desk.bookmark("harborcafe.com")
+    $ desk.wait_visit("harborcafe.com", "Open the browser and visit harborcafe.com")
+    pause
+    mara "and?"
+    menu:
+        "Open until six.":
+            me "open until six"
+            mara "see you there!"
+        "I'd rather stay in.":
+            me "i'd rather stay in today"
+            mara "fair enough"
+    $ desk.note("Harbor Café", "Open from 8 to 18. Mara is waiting.")
+    return
+```
+
+A menu right after a message becomes answers to pick in the chat. The story waits until the player has read
+each message.
+
+The `desk` functions control the computer:
+
+| Call | Does |
+|---|---|
+| `$ desk.clock(8, 15)` | Sets the time. |
+| `$ desk.wait_visit(address, hint)`, then `pause` | Waits until the player opens that page, and shows the hint until then. |
+| `$ desk.wait_open(app, hint)`, then `pause` | Waits until the player opens an app, like `"notes"`. |
+| `$ desk.open(app)` | Opens an app for the player. `desk.open("browser", "coastnews.net")` opens a page. |
+| `$ desk.bookmark(address)` | Adds a page to the browser's bookmarks. |
+| `$ desk.notify(title, text)` | Shows a notification. |
+| `$ desk.note(title, text)` | Writes something into the Notes app. |
+| `$ desk.photo(chat, picture)` | Sends a picture from a contact, like `desk.photo("mara", "web/img/pier.png")`. |
+| `$ desk.flag(name)` | Remembers something that websites can look at. See [Websites](#websites). |
+| `$ desk.wallpaper(name)` | Changes the wallpaper. |
+
+## The player, colors and wallpapers
+
+`os/config.luau` has the name and picture on the sign-in screen, and the colors:
+
+```luau title="os/config.luau"
+config.user = { name = mark("Sam Hill"), avatar = "avatars/me.png" }
+```
+
+`mark(…)` around a text puts it on the list for [translators](../../story/translations/). It changes nothing
+else.
+
+In `config.colors`, `accent` is the color of the important buttons. Wallpapers are not pictures but three colors
+that flow slowly. Add your own to `config.wallpapers`, and name it in the two lines below that table:
+
+```luau title="os/config.luau"
+    forest = { name = "Forest", colors = { "#07140f", "#1f5a3a", "#c8e08a" }, speed = 0.04 },
+```
+
+```luau title="os/config.luau"
+config.wallpaper_order = { "forest", "dusk", "tide", "ember" }
+config.wallpaper = "forest"
+```
+
+`wallpaper_order` is the choice players have in the settings, and `wallpaper` is the first one they see. The
+clock on the sign-in screen starts at 23:41; that is `theme.clock` in `os/theme.luau`.
+
+## Websites
+
+Every page is a table in `web/pages.luau`: a title, a theme, and blocks from top to bottom.
+
+```luau title="web/pages.luau"
+sites["harborcafe.com"] = {
+    title = mark("Harbor Café"),
+    theme = LIGHT,
+    blocks = {
+        { "h1", mark("Harbor Café") },
+        { "p", mark("Open today from 8 to 18.") },
+        { "img", "web/img/pier.png", mark("You find us right next to the pier.") },
+        { "links", { { mark("Local news"), "coastnews.net" } } },
+    },
+}
+```
+
+Put it next to the other pages. The themes are `LIGHT`, `NIGHT`, `NEWS` and `FORUM`, and the comment at the top of
+the file lists all the blocks. The search engine finds a page when it is in the table `INDEX`, further down:
+
+```luau title="web/pages.luau"
+    { words = { "harbor", "cafe", "coffee" }, title = mark("Harbor Café"), url = "harborcafe.com",
+        text = mark("Coffee and cake by the pier.") },
+```
+
+A page can also change with the story. Write a function that gives back the table, and look at `data.flags` in it:
+`lighthousecam.net` in the sample does that. The story sets a flag with `$ desk.flag("cam_lit")`.
+
+## A new app
+
+This adds an app that shows a photo.
+
+<Steps>
+
+1. Put an icon into `apps/`, called `photos.png`. It is square, 128×128 pixels.
+
+2. Make a new file, `apps/photos.luau`. `build` gives back what is in the window:
+
+   ```luau title="apps/photos.luau"
+   local theme = require("os/theme")
+
+   local ui = kulisa.ui
+   local S = theme.size
+
+   local photos = {}
+
+   function photos.build(win)
+       local w = win.w - S(48)
+       return ui.column({
+           padding = S(24),
+           gap = S(16),
+           ui.image({ image = "web/img/pier.png", width = w, height = w * 9 / 16 }),
+           theme.label("The north pier, last summer.", { size = S(20) }),
+       })
+   end
+
+   return photos
+   ```
+
+3. Add it to `config.apps` in `os/config.luau`:
+
+   ```luau title="os/config.luau"
+       photos = { title = mark("Photos"), icon = "apps/photos.png", size = { 900, 640 }, single = true },
+   ```
+
+   and to the lists below, for the taskbar and the desktop:
+
+   ```luau title="os/config.luau"
+   config.pinned = { "chat", "browser", "notes", "photos", "settings" }
+   config.desktop = { "chat", "browser", "notes", "photos", "settings" }
+   ```
+
+4. Load it in `main.luau`, in the table `apps`:
+
+   ```luau title="main.luau"
+       photos = require("apps/photos"),
+   ```
+
+</Steps>
+
+`win.w` is the width of the window, and `build` runs again when the player changes it. `S(…)` makes sizes bigger
+on phones. `apps/notes.luau` is a good example of an app with a list.
+[Widgets](../../api/widgets/) shows everything you can put into a window.
+
+<Aside type="tip" title="The end">
+When the story is over, a small window says so. Its text is in `os/story.luau`: search for "The end".
+</Aside>

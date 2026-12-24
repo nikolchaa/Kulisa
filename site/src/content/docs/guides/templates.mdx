@@ -1,0 +1,93 @@
+---
+title: Templates
+description: What the three templates are for, how to start a game from one, and what they have in common.
+---
+
+import { Aside, CardGrid, LinkCard } from '@astrojs/starlight/components';
+import Gallery from '../../../components/Gallery.astro';
+
+A **template** is a small, finished game that you copy and change. From then on all of it is yours: the
+story, the pictures, and the code that draws every screen. Kulisa has three.
+
+<Gallery kind="template" />
+
+## Which one to take
+
+| You want | Take |
+|---|---|
+| Characters in front of a background, a text box and choices. Also the one to take when you are not sure. | [classic-vn](../classic-vn/) |
+| A story the player finds on a computer: chats, websites, notes. | [desktop-os](../desktop-os/) |
+| A text adventure with one picture per scene, an inventory and dice. | [text-rpg](../text-rpg/) |
+
+Play them [in your browser](../../play/) first.
+
+## Start a game
+
+```sh
+kulisa new "Night Train" --template classic-vn --dir night-train
+cd night-train
+kulisa run
+```
+
+- `"Night Train"` becomes the game's title. `kulisa new` also makes the `id` for its saves from it.
+- `--template` is one of the three names. Without it you get `classic-vn`. `kulisa templates` lists them.
+- `--dir` is the new folder. Without it, the folder is called like the game.
+- `kulisa run` opens the game. Keep it running: when you save a file, the game shows the change.
+
+[The launcher](../../start/launcher/) does the same with buttons.
+
+## What they have in common
+
+| File | What it is for |
+|---|---|
+| `story/` | Your story, in `.kulisa` files. |
+| `game/config.luau`, in desktop-os `os/config.luau` | Names, colors, fonts and other settings. **Start here** when you want another look. |
+| `kulisa.toml` | The title, the version, the shape of the screen. See [Game settings](../../api/settings/). |
+| `main.luau` | Loads everything else, and says what keys and buttons do. |
+| `README.md` | Everything the template can do, and its keys. |
+
+The rest is different in each. Are you looking for the code behind something you see? Search the game's
+folder for a word next to it, like "Preferences".
+
+You don't need to know Luau to change names, colors and pictures. For more than that, the
+[Luau API](../../api/) explains every function the templates use.
+
+### The font
+
+All three use the font Inter, from the folder `fonts/`. To use another one, put its files into that folder and
+change two settings in the config file:
+
+```luau title="game/config.luau"
+config.fonts = { "fonts/Lora-Regular.ttf", "fonts/Lora-Bold.ttf" }
+config.font = "Lora"
+```
+
+- `config.fonts` are the files. Take a bold one too: names and headings are bold.
+- `config.font` is the name of the font itself, as word processors show it. It can differ from the file's name.
+  With a wrong name there is no error: the text shows in one of the fonts from the list.
+- Read the font's license. Not every free font may be shipped with a game.
+
+### The icon
+
+Put a square picture called `icon.png` next to `kulisa.toml`, best at 1024×1024 pixels. The window shows it, and
+so does the finished game on every system.
+
+### Phones and tablets
+
+All three work on touch screens, and their menus are bigger on phones. You can look at that
+[on your computer](../../api/display/#trying-other-devices), without a phone.
+
+<Aside title="When a new Kulisa comes out">
+Your game has its own copy of the template, so an update of Kulisa does not change how your game looks. It also
+means that improvements to a template do not reach your game by themselves. The
+[changelog](https://github.com/nikolchaa/Kulisa/blob/main/CHANGELOG.md) names them, and you can copy the ones you
+want.
+</Aside>
+
+## Make it yours
+
+<CardGrid>
+	<LinkCard title="classic-vn" description="Characters, pictures, colors, the text box, the main menu and a credits screen." href="../classic-vn/" />
+	<LinkCard title="desktop-os" description="Contacts, chats, wallpapers, a website and a new app." href="../desktop-os/" />
+	<LinkCard title="text-rpg" description="The hero, items, dice, scenes, the title screen and a journal." href="../text-rpg/" />
+</CardGrid>

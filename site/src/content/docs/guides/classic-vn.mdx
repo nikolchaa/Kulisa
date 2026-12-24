@@ -1,0 +1,213 @@
+---
+title: "classic-vn: a visual novel"
+description: The files that matter in the classic-vn template, and the first changes to make - characters, pictures, colors, the text box, the main menu and a new screen.
+sidebar:
+  label: classic-vn
+---
+
+import { Aside, FileTree, Steps } from '@astrojs/starlight/components';
+
+`classic-vn` is a visual novel as players know it from Ren'Py: characters in front of a background, a text box,
+choices. It has everything around that, too: skip and auto mode, going back in the story, a history, saves with
+pictures, preferences, and full control with mouse, touch, keyboard or gamepad.
+
+```sh
+kulisa new "Night Train" --dir night-train
+cd night-train
+kulisa run
+```
+
+## The files that matter
+
+<FileTree>
+- kulisa.toml title, version, shape of the screen
+- story/
+  - script.kulisa **the story**
+- images/ backgrounds and characters
+- game/
+  - config.luau **names, colors, fonts, positions, transitions**
+  - theme.luau another look for the text box, choices and the quick menu
+  - …
+- ui/ one file for each screen
+  - main_menu.luau
+  - say.luau the text box
+  - choice.luau
+  - quick.luau the small menu under the text box
+  - game_menu.luau saving, loading, preferences, history
+  - style.luau the buttons and labels that all screens share
+  - …
+- gui/ the pictures of the text box and the buttons
+- shaders/ transitions
+- fonts/
+- main.luau
+</FileTree>
+
+## Characters and story
+
+Open `story/script.kulisa`, delete the sample and write your own. This is a complete one:
+
+```kulisa title="story/script.kulisa"
+define mila = Character("Mila", { color = "#e8a0bf" })
+default trust = 0
+
+label start:
+    scene bg station with fade
+    show mila smile at left
+    mila "You came. I wasn't sure you would."
+    menu:
+        "Of course I did.":
+            $ trust += 1
+            mila "Then let's go before the last train leaves."
+        "I almost didn't.":
+            mila "Honest. I'll take it."
+    return
+```
+
+`define` gives a character a name and a color. [Dialogue and text](../../story/dialogue/) shows the rest.
+
+## Pictures
+
+The template finds pictures by their names, in the folder `images/`:
+
+| The story says | The game shows |
+|---|---|
+| `scene bg station` | `images/bg station.png` |
+| `show mila smile` | `images/mila smile.png` |
+
+- **Backgrounds** fill the screen. 1920×1080 pixels fit exactly. Other sizes are scaled, and their edges cut off
+  if the shape is different.
+- **Characters** are PNG or WebP pictures with a see-through background. They stand on the lower edge of the
+  screen. Cut them close to the character, and give all pictures of one character the same size, so they don't
+  jump when the look changes.
+- **No picture yet?** You see a gray box with the name of the missing picture. So you can write first and draw
+  later.
+
+Is a character too big or too small? Set its size in `game/config.luau`, with the first word of its pictures:
+
+```luau title="game/config.luau"
+config.sprite_scale = {
+    default = 1,
+    mila = 0.62,
+}
+```
+
+`config.positions`, in the same file, are the places for `at left`, `at center` and so on. Add your own names
+there. For music and sounds, see [Stage and sound](../../story/stage/).
+
+## Colors
+
+```luau title="game/config.luau"
+config.colors = {
+    ink = "#101a2b",
+    paper = "#f3efe6",
+    accent = "#e8a0bf",
+    haze = "#8fa0b8",
+    panel = "#1b2a41",
+    idle = "#c9d3e3",
+    disabled = "#55627a",
+}
+```
+
+| Color | Where you see it |
+|---|---|
+| `ink` | Behind the menus. |
+| `paper` | Text, and buttons that are switched on. |
+| `accent` | The button under the mouse, headings, sliders. |
+| `idle` | Buttons nobody touches. |
+| `haze` | Less important text, and choices the player picked in an earlier game. |
+| `disabled` | Buttons that do nothing now. |
+| `panel` | Nothing yet. Use it in screens of your own. |
+
+[The font](../templates/#the-font) is in the same file, and `config.text` has the size of the text.
+
+## The text box
+
+The text box is a picture, `gui/textbox.png`, so `config.colors` does not change it. You have two ways to give it
+another look:
+
+- **Draw your own.** Replace `gui/textbox.png` and `gui/namebox.png`. The template stretches only the middle of
+  these pictures and keeps the corners, so keep their size and the width of their borders.
+- **Describe it.** `game/theme.luau` can do without a picture. Put this below `local theme = {}`:
+
+```luau title="game/theme.luau"
+theme.textbox = { color = "#1b2a41e6", height = 300 }
+theme.name = { x = 220, y = 28, size = 36 }
+theme.dialogue = { x = 220, y = 92, width = 1480, size = 34 }
+theme.ctc = { text = "Click to continue", x = 0.96, y = 0.96 }
+```
+
+That is a plain box over the whole width of the screen. The `x` and `y` of the name and the line count from its
+upper left corner. `ctc` is the mark that says a line is finished; its `x` and `y` go from 0 to 1 over the whole
+screen. The comments at the top of the file show everything you can set, for the choices and the quick menu as
+well.
+
+## The main menu
+
+The picture behind it is a scene, like in the story. Name another one in `game/config.luau`:
+
+```luau title="game/config.luau"
+config.menu_background = { "bg", "station" }
+```
+
+The title and the version come from `kulisa.toml`. The buttons are in `ui/main_menu.luau`, one
+`style.button(…)` for each. Delete one, move it, or add your own, as the next part does.
+
+## A new screen
+
+Games need a place to say thank you. This adds a screen with credits, and a button for it in the main menu.
+
+<Steps>
+
+1. Make a new file, `ui/credits.luau`:
+
+   ```luau title="ui/credits.luau"
+   local config = require("game/config")
+   local style = require("ui/style")
+
+   local ui = kulisa.ui
+
+   ui.screen("credits", function()
+       return ui.box({
+           background = config.colors.ink,
+           ui.column({
+               anchor = "center",
+               align = "center",
+               gap = style.size(20),
+               style.heading("Credits"),
+               style.label("Story and pictures: your name"),
+               style.label("Music: a friend"),
+               style.button("Back", function()
+                   ui.hide("credits")
+               end, { autofocus = true }),
+           }),
+       })
+   end, { z = 160, modal = true, area = "screen" })
+
+   return {}
+   ```
+
+2. Load it in `main.luau`, below the other screens:
+
+   ```luau title="main.luau"
+   require("ui/credits")
+   ```
+
+3. Add the button in `ui/main_menu.luau`, between "Preferences" and "Quit":
+
+   ```luau title="ui/main_menu.luau"
+           style.button("Credits", function()
+               ui.show("credits")
+           end, { size = style.size(40) }),
+   ```
+
+</Steps>
+
+Every screen is made this way: `ui.screen` describes it, `ui.show` and `ui.hide` do what they say. `z = 160` puts it
+in front of the main menu, which has 150, and `modal = true` keeps clicks away from what is behind it.
+`style.label` and `style.button` give it the look of the other screens. [Screens](../../api/screens/) and
+[Widgets](../../api/widgets/) explain what else you can put in.
+
+<Aside type="tip" title="More to change">
+`game/config.luau` also has the transitions for `with`, whether players can go back, how long the history is, and
+what the preferences are when somebody plays for the first time. Each setting has a comment.
+</Aside>

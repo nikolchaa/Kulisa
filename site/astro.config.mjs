@@ -66,6 +66,10 @@ export default defineConfig({
 				{
 					label: 'Guides',
 					items: [
+						{ label: 'Templates', slug: 'guides/templates' },
+						{ label: 'classic-vn', slug: 'guides/classic-vn' },
+						{ label: 'desktop-os', slug: 'guides/desktop-os' },
+						{ label: 'text-rpg', slug: 'guides/text-rpg' },
 						{ label: 'Coming from Ren\'Py', slug: 'guides/renpy' },
 					],
 				},

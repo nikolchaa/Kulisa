@@ -1,0 +1,216 @@
+---
+title: "text-rpg: a text adventure"
+description: The files that matter in the text-rpg template, and the first changes to make - the hero, items, dice, scenes, the title screen and a journal.
+sidebar:
+  label: text-rpg
+---
+
+import { FileTree, Steps } from '@astrojs/starlight/components';
+
+`text-rpg` is a text adventure with pictures. Each scene has an illustration, the story runs in a log below it, and
+next to it the player sees the hero, the health and what is in the pack. Some choices roll a die. On phones, the
+game is upright, with a layout of its own.
+
+```sh
+kulisa new "The Old Mill" --template text-rpg --dir old-mill
+cd old-mill
+kulisa run
+```
+
+## The files that matter
+
+<FileTree>
+- kulisa.toml title, version, shape of the screen
+- story/
+  - lantern_road.kulisa **the story**
+- images/ one picture for each scene
+- items/ the icons of the items
+- game/
+  - config.luau **the hero, colors, fonts, stats**
+  - items.luau **the items**
+  - rules.luau dice, health and gold
+  - log.luau
+  - play.luau what happens with each line of the story
+- ui/
+  - main.luau the screen while playing
+  - menus.luau the title screen, saving, loading, settings
+  - style.luau the buttons and labels that all screens share
+- gui/ the pictures of frames and buttons
+- fonts/
+- main.luau
+</FileTree>
+
+## The story and its rules
+
+Health, gold, stats and the pack are story variables. The `default` lines at the top say what the hero starts
+with. This is a complete story; give the file any name you like, as long as it ends with `.kulisa`:
+
+```kulisa title="story/lantern_road.kulisa"
+define miller = Character("The miller", { color = "#e8b48a" })
+
+default hp = 10
+default max_hp = 10
+default gold = 3
+default might = 1
+default wit = 2
+default luck = 1
+default charm = 2
+default bag = { lantern = 1 }
+default chapter = "The old mill"
+default journal = {}
+
+label start:
+    scene forest
+    "The path ends at a mill nobody has used for years. Smoke rises from the chimney."
+    miller "Visitors! Come in, come in. Hungry?"
+    $ give("apple")
+    $ table.insert(journal, "Someone lives in the old mill.")
+    menu:
+        "Ask why he hides here. (Charm)":
+            if roll("charm", 10):
+                miller "Because the river talks at night. Stay, and you will hear it."
+                $ table.insert(journal, "The river talks at night.")
+            else:
+                miller "Hides? Who hides?"
+        "Leave before dark.":
+            "You thank him and go. The door closes softly behind you."
+    return
+```
+
+Keep `hp`, `max_hp`, `gold` and `bag`: the screen shows them. `chapter` is the text under a save. The other pieces of
+this story are explained below.
+
+These functions work in every `$` line and every condition:
+
+| Call | Does |
+|---|---|
+| `give("apple")`, `give("apple", 3)` | Puts an item into the pack. |
+| `take("apple")` | Takes it out again. |
+| `has("apple")` | → whether it is in the pack: `if has("apple"):` |
+| `heal(2)`, `hurt(2)` | Changes the health. |
+| `pay(4)` | Takes gold, and → whether there was enough. `pay(-4)` gives some. |
+| `roll("charm", 10)` | Rolls a die with 20 sides and adds the stat. → whether the result is 10 or more. A 1 always fails, and a 20 always succeeds. |
+
+Reaching 0 health does nothing by itself. Check it where it matters:
+
+```kulisa
+    if hp == 0:
+        jump game_over
+```
+
+You can write rules of your own. This one goes into `game/rules.luau`, above `return rules`, and then the story can
+say `$ sleep()`:
+
+```luau title="game/rules.luau"
+function rules.sleep()
+    local v = vars()
+    v.hp = v.max_hp
+end
+
+sleep = rules.sleep
+```
+
+## The hero
+
+```luau title="game/config.luau"
+config.hero = { name = mark("Ash"), title = mark("Miller's apprentice"), portrait = "gui/portrait.png" }
+```
+
+`mark(…)` around a text puts it on the list for [translators](../../story/translations/). It changes nothing else.
+The portrait is a square picture.
+
+For a new stat, add a line to `config.attributes`, and a `default charm = 2` to the story:
+
+```luau title="game/config.luau"
+    { key = "charm", label = mark("Charm") },
+```
+
+The colors are in the same file. Most of the frames are pictures in `gui/`, so they keep their color until you
+replace them. The font is there, too: see [The font](../templates/#the-font).
+
+## Scenes
+
+`scene forest` shows `images/forest.png`. The template's pictures have 800×450 pixels; any size with the same shape
+works. When there is no such picture, the last one stays.
+
+## Items
+
+An item is a table in `game/items.luau`, and an icon in `items/`, 96×96 pixels. Put the new one above
+`return items`:
+
+```luau title="game/items.luau"
+items.apple = {
+    name = mark("Red apple"),
+    icon = "items/apple.png",
+    text = mark("Crisp and sweet. Restores 1 health."),
+    use = function(rules)
+        rules.heal(1)
+        rules.take("apple")
+        return kulisa.t("You eat the apple.")
+    end,
+}
+```
+
+With `use`, the pack shows a button for it. What `use` gives back is written to the log. An item can also make the
+hero stronger while it is in the pack: `might = 1`, as the dagger does.
+
+## The title screen
+
+It is in `ui/menus.luau`, in the function `title`. Look for these two and put yours there:
+
+```luau title="ui/menus.luau"
+"images/crossroads.png"
+"a short text adventure"
+```
+
+The title itself comes from `kulisa.toml`.
+
+## A new screen
+
+The story above collects notes in `journal`. This adds a page that shows them.
+
+<Steps>
+
+1. All menus of this template are one screen that shows different pages. In `ui/menus.luau`, add a page above
+   `ui.screen("menu", function()`:
+
+   ```luau title="ui/menus.luau"
+   local function journal()
+       local lines = {}
+       for _, text in kulisa.story.vars().journal or {} do
+           table.insert(lines, style.label(text, { width = "fill" }))
+       end
+       return ui.column({
+           width = "fill",
+           gap = S(14),
+           style.heading("Journal", { size = S(26) }),
+           #lines == 0 and style.label("Nothing yet.", { color = c.dim }),
+           lines,
+       })
+   end
+   ```
+
+2. A few lines further down, the screen picks the page to show. Add yours above `elseif which == "pack" then`:
+
+   ```luau title="ui/menus.luau"
+       elseif which == "journal" then
+           content = journal()
+   ```
+
+3. Add a button. For computers and tablets, it goes into `ui/main.luau`, in the function `landscape`, below the
+   line with `main.pack()`:
+
+   ```luau title="ui/main.luau"
+               style.button("Journal", function() main.open_menu("journal") end, { width = "fill", id = "journal" }),
+   ```
+
+   On phones, these buttons are in a menu. It is in `ui/menus.luau`, next to the button "Settings":
+
+   ```luau title="ui/menus.luau"
+               style.button("Journal", function() menus.show("journal") end, { width = "fill", id = "m_journal" }),
+   ```
+
+</Steps>
+
+To see the phone layout, start the game with `kulisa run --profile phone` and make the window tall and narrow.
+[Screens](../../api/screens/) and [Widgets](../../api/widgets/) explain the parts these pages are made of.
