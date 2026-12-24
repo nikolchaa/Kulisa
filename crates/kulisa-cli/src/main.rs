@@ -230,13 +230,20 @@ fn edit_config(game: &Path, f: impl FnOnce(&str) -> String) -> Result {
     fs::write(&path, f(&toml)).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// The command that goes to `dir`, ready to paste: quoted when its name needs that.
+fn cd(dir: &Path) -> String {
+    let dir = dir.display().to_string();
+    let plain = |c: char| c.is_alphanumeric() || "-_./\\:".contains(c);
+    if dir.chars().all(plain) { format!("cd {dir}") } else { format!("cd \"{dir}\"") }
+}
+
 fn new(a: &Args) -> Result {
     let name = a.positional.first().ok_or("kulisa new NAME [--template T]")?;
     let template = a.get("--template").unwrap_or("classic-vn");
     let dest = a.get("--dir").map_or_else(|| PathBuf::from(name), PathBuf::from);
     create_game(template, &dest, name)?;
     println!("Created {} from the {template} template.", dest.display());
-    println!("Play it with live reload:\n  cd {}\n  kulisa run", dest.display());
+    println!("Play it with live reload:\n  {}\n  kulisa run", cd(&dest));
     Ok(())
 }
 
@@ -391,7 +398,7 @@ fn import(a: &Args) -> Result {
         imported.notes.len()
     );
     match compiled {
-        Ok(()) => println!("The story compiles. Play it with:\n  cd {}\n  kulisa run", dest.display()),
+        Ok(()) => println!("The story compiles. Play it with:\n  {}\n  kulisa run", cd(&dest)),
         Err(e) => println!("The story does not compile yet (also in IMPORT.md):\n{e}"),
     }
     Ok(())
@@ -719,6 +726,14 @@ mod tests {
         translate(&args).unwrap();
         assert!(fs::read_to_string(&file).unwrap().contains("= Café"));
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn printed_folders_can_be_pasted() {
+        assert_eq!(cd(Path::new("cat-tales")), "cd cat-tales");
+        assert_eq!(cd(Path::new("C:\\games\\cat_tales.v2")), "cd C:\\games\\cat_tales.v2");
+        assert_eq!(cd(Path::new("My First Game")), "cd \"My First Game\"");
+        assert_eq!(cd(Path::new("Kitty's & Co")), "cd \"Kitty's & Co\"");
     }
 
     #[test]
