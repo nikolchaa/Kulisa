@@ -24,6 +24,9 @@ use it in an older game, copy the change from [`templates/`](templates).
 - Story: `show bg station night` changes the background and keeps the characters, when the scene began with `bg`.
 - Luau: `kulisa.animate` runs several movements of a step at once, and animates tables of numbers. `kulisa.ease`
   gives you the curves for movements of your own.
+- Ren'Py import: animations come along. The blocks below `show` and `scene`, `transform`s, places like `truecenter`,
+  pictures made of several images, and the transitions that move, shake or follow an image all become Kulisa's.
+  [Coming from Ren'Py](https://nikolchaa.github.io/Kulisa/guides/renpy/#animations) shows how, and what is left out.
 
 ### Changed
 

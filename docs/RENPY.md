@@ -46,8 +46,8 @@ snippet of our own:
 | `[quiz.true]` and `[missing text?]` in dialogue were invalid Luau, which stopped the game at startup | Learn to Code RPG | interpolations are converted (`quiz["true"]`); what can't be is shown as plain text |
 | `_return` and other `_` names are Ren'Py's own | Tutorial | reported |
 | `<to 2.0>audio/ring.wav` (partial playback) | Learn to Code RPG (16) | the whole file plays, with a note |
-| `show x:` with an ATL block lost the show | Tutorial (73) | the image shows; the block is reported |
-| Transitions the game defines (`define fadehold = Fade(...)`) were unknown to the template | Learn to Code RPG, Tutorial | mapped by class: `Fade` to `fade`, the rest to `dissolve` |
+| `show x:` with an ATL block lost the show | Tutorial (73) | the image shows (and since the fourth change below, the block plays) |
+| Transitions the game defines (`define fadehold = Fade(...)`) were unknown to the template | Learn to Code RPG, Tutorial | mapped by class: `Fade` to `fade`, the rest to `dissolve` (the fourth change keeps each one as it is) |
 | `define eslow = Character(kind=e)` ran before `define e` (Ren'Py orders them by `init` priority) | Tutorial | **engine**: defines run after the defines they name, in any file |
 | `Character("[player_name]")` showed the brackets | Learn to Code RPG | **engine**: character names fill in `[expressions]` when a line shows |
 | Space and Enter did not skip a cutscene (its modal screen took them for keyboard navigation), so the video lesson stopped there | Tutorial | **engine**: a modal screen with `nav = false` takes no navigation keys |
@@ -89,6 +89,27 @@ same as before. Learn to Code RPG's row of sticky-note buttons stands where Ren'
 work. Its About and Bonus buttons open the preferences, which the report says, as it says
 that underlining on hover was dropped.
 
+A fourth change, on 24 December 2026, brought the animations, as soon as stories had
+[words for movement](https://nikolchaa.github.io/Kulisa/story/movement/). It was tried on the first
+four games, which use Ren'Py's animations (ATL) in 1,360 blocks below a `show`, 943 places other
+than left, center and right, and 9,513 transitions that used to become a plain dissolve or fade:
+
+| Ren'Py | Now |
+|---|---|
+| Blocks below `show x:` and `scene x:`, and `at` with transforms, calls and `Transform(...)` | Steps below the line. The importer plays a block on paper first (`parallel`, counted `repeat`s, transforms in transforms, values it inherits), then writes down what happens when. |
+| `transform`s | Keep their names in `story/movement.kulisa`. One that only sets values is a place, so `show x at tworight` stays as it is. |
+| A loop next to other movement, like a spinning circle that slides | A `transform` that `animate` plays on top. |
+| Positions in pixels, `xanchor`, `xoffset`, `zoom` | Shares of the screen (`pos_x`), `anchor_x`, `x`, `scale`. Pictures keep their own size, as in Ren'Py. |
+| `image x:` with several pictures, plain colors | `config.frames` and `config.solids` |
+| The game's own `Dissolve`, `Fade`, `ImageDissolve` (with its image), `MoveTransition`, `define.move_transitions`; `moveinleft` and its relatives; `hpunch` and `vpunch` | Keep their names and times in `config.transitions`. |
+| `with None` before another transition, which is how Katawa Shoujo's characters come in from the side | `with none` |
+
+What has no counterpart is left out 156 times in the four games, and named in the report: movement
+written in Python (64), `crop`, color matrices and sizes (84), and a few loops, circles and
+`on hide` blocks. 31 transitions still play as a dissolve (`pixellate`, `zoomin`, `slideleft`), most of
+them in the Tutorial's lesson about transitions. 86 movements with an easing of the game's own start
+and stop evenly instead.
+
 ## How they play now
 
 All seven import and compile; the first three also start in the real window on Windows (the
@@ -112,18 +133,21 @@ Question also played through in the window:
 - **The Tutorial** shows its introduction and closing lines from `start`; its menu of lessons
   is a screen, so the import cannot reach the lessons that way. Started at each lesson's label
   instead, all 26 lessons play their dialogue without script errors, and the input lesson asks
-  for a name. What the lessons demonstrate (screens, ATL, NVL, the director) is what doesn't
-  convert.
+  for a name. The lessons about positions, animations and most transitions show what they talk
+  about; those about screens, NVL and the director only talk.
 - **Katawa Shoujo: Re-Engineered** compiles (36 story files, 32,000 lines of dialogue) and
   plays its dialogue with names, but without pictures or music: it registers every background
   and sprite in Python (`renpy.image` in a loop over `bgs/` and `sprites/`) and names its music
   with its own `ks_music()` helper, neither of which the import runs. Moving the files to
   `images/` under Ren'Py's names (`bgs/op_snowywoods.jpg` as `images/bg op_snowywoods.jpg`)
-  brings them back. It replaces Ren'Py's standard screens with its own, so it keeps the
-  template's look. Three jumps to labels it keeps inside the route `if` are left out (noted).
+  brings them back. With its backgrounds and characters there, they stand, slide and pan as the
+  script says, and 16 chapters played about 6,400 lines with one kind of script error: its own sound
+  channel `ambient` (446 lines) is missing, as Kulisa has only music, sound and voice. It replaces
+  Ren'Py's standard screens with its own, so it keeps the template's look. Three jumps to labels it
+  keeps inside the route `if` are left out (noted).
 - **renpy-template** matches Ren'Py in a screenshot pair: text box, name, dialogue font, icon
-  quick menu and click-to-continue mark come from its `gui.rpy` and screens. Only its parallax
-  background (ATL) stays still.
+  quick menu and click-to-continue mark come from its `gui.rpy` and screens. Its parallax
+  background (ATL) stayed still then; the game was not tried again since animations convert.
 - **EasyRenPyGui** and **renpy-rhythm** compile and play their few lines; they are mostly
   screens and Python (a custom GUI, a rhythm game), which the report lists.
 
@@ -131,16 +155,17 @@ Question also played through in the window:
 
 Counts are from the `IMPORT.md` reports of all seven games, imported again on 9 December 2026
 with the importer as it is now (statements, not lines; a note that stands for several uses
-counts each). Q is The Question, Tut the Tutorial, LtC Learn to Code RPG, KS Katawa Shoujo:
-Re-Engineered, RT renpy-template, ERG EasyRenPyGui, RR renpy-rhythm.
+counts each). The three rows about animations and transitions, and the number of notes, are from
+24 December 2026, after the fourth change; the three small games were not imported again for them.
+Q is The Question, Tut the Tutorial, LtC Learn to Code RPG, KS Katawa Shoujo: Re-Engineered, RT
+renpy-template, ERG EasyRenPyGui, RR renpy-rhythm.
 
 | Gap | Q | Tut | LtC | KS | RT | ERG | RR |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Screens left out | 23 | 40 | 49 | 24 | 23 | 25 | 26 |
 | `call` / `show` / `hide screen` | 0 | 103 | 43 | 80 | 1 | 0 | 1 |
-| ATL: `transform` blocks | 2 | 14 | 6 | 32 | 5 | 3 | 2 |
-| ATL: animated `image`s | 0 | 10 | 9 | 68 | 1 | 0 | 0 |
-| ATL: blocks after `show x:` | 0 | 73 | 0 | 1,287 | 2 | 0 | 0 |
+| Animations: parts left out (Python, `crop`, colors, sizes) | 0 | 34 | 1 | 121 | – | – | – |
+| Animations: `image`s left out, as their pictures are made in Python | 0 | 1 | 0 | 5 | – | – | – |
 | `while` loops | 0 | 0 | 13 | 1 | 0 | 0 | 1 |
 | `layeredimage` left out | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | of the converted, with a Python `attribute_function` | 0 | 0 | 16 | 0 | 1 | 0 | 0 |
@@ -156,19 +181,18 @@ Re-Engineered, RT renpy-template, ERG EasyRenPyGui, RR renpy-rhythm.
 | Labels inside `if` or choice blocks (flattened) | 0 | 0 | 0 | 61 | 0 | 0 | 0 |
 | of which: jumped to, so the jump is left out | 0 | 0 | 0 | 3 | 0 | 0 | 0 |
 | Opus audio files that do not play | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Positions other than left/center/right | 0 | 29 | 0 | 914 | 1 | 0 | 0 |
-| Transitions approximated | 0 | 74 | 145 | 9,294 | 0 | 0 | 0 |
+| Transitions that play as a dissolve | 0 | 23 | 5 | 3 | – | – | – |
 | Text tags dropped (`{a}`, `{vspace}`, custom tags) | 0 | 22 | 20 | 343 | 1 | 0 | 0 |
-| Notes in `IMPORT.md` | 37 | 540 | 520 | 4,075 | 58 | 64 | 48 |
+| Notes in `IMPORT.md` | 36 | 475 | 483 | 3,536 | 58 | 64 | 48 |
 
 Since the first count, `layeredimage`, `persistent`, `renpy.input` and Opus went to zero
 (the fixes above); Learn to Code RPG lost two screens to the converted main menu. The one
-`renpy.input` left is ERG's `renpy.input(...).strip().lower()`, a method chain. Katawa
-Shoujo's numbers are mostly a few things used thousands of times: 8,509 of its transitions
-are one per-layer dissolve (`{ 'master': dissolve }`, played as a whole-screen dissolve),
-721 of its `$` lines are `renpy.music.set_volume`, its extra positions are its own
-(`tworight`, `twoleft`, `bgright`, `bgleft`: 831 uses), and 307 of its text tags are
-`{vspace}`.
+`renpy.input` left is ERG's `renpy.input(...).strip().lower()`, a method chain. The fourth
+change took three rows off the table: in the first four games, 54 `transform`s, 87 animated
+`image`s and 1,360 blocks below `show`, and 943 places. Katawa Shoujo's numbers are mostly a few
+things used many times: 721 of its `$` lines are `renpy.music.set_volume`, and 307 of its text
+tags are `{vspace}`. Its 8,509 per-layer dissolves (`{ 'master': dissolve }`) play as a dissolve of
+the whole picture.
 
 What a port needs most, judging by these games:
 
@@ -186,9 +210,10 @@ What a port needs most, judging by these games:
 4. **Expressions picked in Python** (`attribute_function`): when the function is called with a
    `define`d list of strings whose first words are the image's `null` attributes, the list
    becomes `config.looks`; other functions are left for a person to port as `config.looks`.
-5. **ATL** is everywhere in the Tutorial, which demonstrates it, rare in the smaller games, and
-   constant in Katawa Shoujo: 1,287 `show x:` blocks, nearly all of them placing a sprite
-   (`center`, `xpos`, its own `tworight`) or easing it there.
+5. **Animations** (done): everywhere in the Tutorial, which demonstrates them, rare in the smaller
+   games, and constant in Katawa Shoujo, whose 1,287 `show x:` blocks nearly all place a sprite
+   (`center`, `xpos`, its own `tworight`) or ease it there. What is left is Python: 63 uses of
+   functions that move, tint or time a picture.
 6. **A handful of Ren'Py calls used everywhere**: Katawa Shoujo's 744 Ren'Py-API `$` lines are
    721 `renpy.music.set_volume` and a few others. Converting that one call (to the template's
    music volume) would clear almost all of them.

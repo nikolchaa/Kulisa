@@ -52,8 +52,11 @@ line.
 | `define e = Character("Eileen", color="#c8ffc8")` | `define e = Character("Eileen", { color = "#c8ffc8" })`; `kind=` gives the name (`kind=nvl` alone, a nameless character); names like `"[player_name]"` fill in as they show |
 | `menu:` with captions and `if` guards | the same |
 | `if`/`elif`/`else` | the same, with Python expressions in Luau. Conditions on text, numbers and lists ask `renpy_true(x)`, a helper in `story/renpy.kulisa`, since empty text, zero and empty lists are false in Python only |
-| `scene`, `show`, `hide`, `with` | the same, `show mila -hat` included; `at left`/`right`/`center` map to the template's positions, other positions are dropped |
-| transitions | `fade`, `dissolve` and the wipes stay; moves, slides, zooms and the game's own `Dissolve`/`ImageDissolve` become `dissolve`; `Fade` becomes `fade`; a per-layer dict (`{ 'master': dissolve }`) becomes its transition, played on the whole screen; shakes are dropped |
+| `scene`, `show`, `hide`, `with` | the same, `show mila -hat` included |
+| `at left`, `at truecenter` and Ren'Py's other places | the same places, exactly where Ren'Py has them |
+| blocks below `show x:` and `scene x:`, `transform`, `at` with transforms | steps and `transform`s (see [Animations](#animations)) |
+| `image x:` with several pictures, `image x = "#204060"` | animated pictures and plain colors in `game/config.luau` |
+| transitions | the same, moves, shakes, `with None` and the game's own ones included (see [Transitions](#transitions)) |
 | `play`, `queue`, `stop`, `voice` | `play`/`stop`; audio names (`define audio.x`, files in `audio/`) resolve to files |
 | `pause`, `renpy.pause` | `pause` |
 | `$ x = 1`, `$ x += 1`, `python:` blocks | `$` lines and `lua:` blocks; a block of plain lines converts line by line |
@@ -78,6 +81,74 @@ string `+` with a literal as `..`, `is None` and `is not None` as `== nil` and `
 as `#x == 0`, `_()` as the text itself, and a few builtins (`str`, `int`, `abs`, `min`, `max`,
 `renpy.random.randint`).
 
+### Animations
+
+Ren'Py's animation language (ATL) becomes [steps](../../story/movement/) below the `show` or `scene` line.
+This is a Ren'Py script:
+
+```python
+transform hop:
+    ease 0.2 yoffset -60
+    ease 0.2 yoffset 0
+
+label start:
+    show eileen happy at left:
+        alpha 0.0
+        parallel:
+            ease 1.5 xalign 0.6
+        parallel:
+            linear 0.5 alpha 1.0
+    "Eileen walks in."
+    show eileen at hop
+```
+
+And this is what the import writes, with the `transform` in `story/movement.kulisa`:
+
+```kulisa
+transform hop:
+    y -60 over 0.2 in_out_sine
+    y 0 over 0.2 in_out_sine
+
+label start:
+    show eileen happy at left:
+        opacity 0
+        align_x 0.6 over 1.5 in_out_sine, opacity 1 over 0.5
+    "Eileen walks in."
+    show eileen at hop
+```
+
+If you know Ren'Py's words, these are ours:
+
+| Ren'Py | Kulisa |
+|---|---|
+| `xpos 640` on a screen of 1280 pixels, `xpos 0.5` | `pos_x 0.5` |
+| `xanchor`, `xalign`, `align (0.5, 1.0)` | `anchor_x`, `align_x`, `align_x 0.5 align_y 1` |
+| `xoffset 30` | `x 30` |
+| `zoom`, `xzoom`, `yzoom` | `scale`, `scale_x`, `scale_y` |
+| `rotate 15` | `rotation 15` |
+| `alpha 0.5` | `opacity 0.5` |
+| `linear 1.5 xalign 0.6` | `align_x 0.6 over 1.5` |
+| `ease`, `easein`, `easeout` | `in_out_sine`, `out_sine`, `in_sine` after the seconds |
+| `parallel:` | a comma, then the movement that runs at the same time |
+| `pause 0.5`, `repeat`, `repeat 3` | the same |
+
+What Ren'Py does in blocks inside of blocks is worked out and written as plain steps. A loop that runs
+next to other movement becomes a `transform` that `animate` plays on top.
+
+The report names what steps have no words for: movement made by a Python `function`, `crop`,
+`matrixcolor`, stretching with `size` and `fit`, and circles. A `choice` plays its parts in turn. And
+one thing looks different: Ren'Py turns a picture around its middle, Kulisa around its anchor.
+
+### Transitions
+
+Stories keep the names, and `game/config.luau` says at its end what they do. That goes for Ren'Py's own
+(`dissolve`, `fade`, `blinds`, the wipes, `moveinleft`, `easeoutright`, `hpunch` and so on) and for those
+the game makes from `Dissolve`, `Fade`, `ImageDissolve`, `MoveTransition` and `define.move_transitions`.
+A transition for one layer (`{ 'master': dissolve }`) plays on the whole picture.
+
+Slides, pushes, zooms, `irisin`, `squares`, `pixellate` and what the game makes in Python play as a dissolve,
+which the report says.
+
 ## What doesn't
 
 These are reported, never guessed:
@@ -86,8 +157,8 @@ These are reported, never guessed:
   **styles**, apart from the in-game look above. Kulisa templates draw
   their interface in Luau; see the template's `ui/` folder and the
   [Luau API](../../api/).
-- **ATL**: `transform` blocks, animated `image`s, and blocks after `show x:`. The image still
-  shows; the movement doesn't.
+- **Movement** of buttons and other parts of a screen, and the few things listed under
+  [Animations](#animations).
 - **Python**: classes, functions, `while` and `for` loops, method calls (`bag.append(x)`),
   indexing (`bag[0]`), comprehensions, f-strings and `%` formatting, and calls to the
   game's own functions. Lines and bindings that use something left out are left out with it,
@@ -166,31 +237,17 @@ label track:
     "Done."
 ```
 
-### Animation
+### Transitions made in Python
 
-Steps below a `show` or `scene` line do what an ATL block does there, one step per line:
-
-```kulisa
-show kitty happy at left:
-    pos_x 0.6 over 1.5 in_out_sine
-    y -60 over 0.2 out_quad
-    y 0 over 0.2 in_quad
-"Kitty walks in and jumps."
-```
-
-The values come first, then `over` with the seconds, then the ease. A comma starts another movement
-at the same time, where ATL has `parallel`. `pos_x`, `align_x` and `anchor_x` are Ren'Py's `xpos`,
-`xalign` and `xanchor`, always as shares of the screen or the picture; `x` and `y` are pixels.
-[Movement](../../story/movement/) has the rest.
-
-### Positions and transitions
-
-The classic-vn template keeps both in `game/config.luau`. Add the ones the game used:
+They play as a dissolve. To make one yourself, give its name something else to play in
+`game/config.luau`. All it needs is a shader:
 
 ```lua
-config.positions.balcony = { pos_x = 0.8, pos_y = 0.45 }
-config.transitions.slowdissolve = { shader = "shaders/dissolve.wgsl", time = 1.0 }
+config.transitions.ripple = { shader = "shaders/ripple.wgsl", time = 1.0 }
 ```
+
+[Shaders](../../api/shaders/#transitions) explains how to write one. For movement that steps have no words for,
+see [Animation and time](../../api/animation/).
 
 ### Layered characters
 

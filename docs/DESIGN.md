@@ -948,7 +948,7 @@ strings joined, comments stripped) and converts block by block, re-indenting to 
   of the character's image tag, string speakers as generated characters, `extend`,
   narration from `narrator`, `centered` and nameless characters), `menu` (caption, guarded
   choices), `if`/`elif`/`else`, `jump`/`call`/`return`, `scene`/`show`/`hide`/`with`
-  (positions and transitions mapped to the template's), `play`/`queue`/`voice`/`stop`
+  (what moves is below), `play`/`queue`/`voice`/`stop`
   (Ren'Py audio names and the `audio/` folder resolved), `pause`, `$` lines and `python:`
   blocks of simple assignments, `define`/`default` (hoisted out of labels).
 - **Python to Luau**: literals, `and`/`or`/`not`, `!=`, `**`, string `+`, lists, dicts,
@@ -959,9 +959,27 @@ strings joined, comments stripped) and converts block by block, re-indenting to 
   1-based), methods, comprehensions, formatting and f-strings are reported instead of guessed.
 - **Text**: shared tags stay; `{w}`, `{p}`, `{size}`, `{cps=*n}` map; the rest are dropped
   with their closing tags. `[name!t]` keeps the expression.
-- **Left out, with a note**: screens, transforms (ATL), styles, translations, `while`,
-  Ren'Py's own APIs. Unconverted lines stay in the story as `# Ren'Py:` comments; blocks
-  that end up empty get `pass` (added to the story language for this).
+- **Animations** (`atl.rs`): steps have no blocks inside of blocks, so a Ren'Py block (ATL) is played on
+  paper first: what starts when and how long it takes, with `parallel`s side by side, counted loops
+  written out, other transforms put in and the values a new transform inherits. The result is written as
+  steps, one line per moment. Movements that overlap and are not over at the same time start with a comma,
+  or are split where the next one starts. What a `show` puts together (`at`, the block, the image's own
+  animation) is one such block. A loop beside other movement becomes a `transform` that `animate` plays on
+  top. Ren'Py's `transform`s keep their names in `story/movement.kulisa`, unless a script calls them with
+  arguments or uses them inside another one only.
+- **Places**: Ren'Py's whole numbers are pixels and its fractions are shares, so positions are divided by
+  the size of the screen and anchors by that of the picture (read from the PNG). Its own places replace
+  the template's in `game/config.luau`, as Ren'Py's `left` is the edge of the screen and classic-vn's is
+  not. `config.background_scale = 1` keeps pictures in their own size, which Ren'Py's games count on when
+  they pan or show a big picture.
+- **Transitions** (`transitions.rs`) keep their names, and `config.transitions` gets an entry for each one
+  the story uses: from `Dissolve`, `Fade`, `ImageDissolve` (its image goes to `masks/`), `MoveTransition` and
+  `define.move_transitions`, through names, simple functions and per-layer dicts. `Dissolve(1.5)` written
+  into a line gets a name made of the call. `with None` is written as `with none` only where a `show` or
+  `hide` follows it, since alone it does nothing here.
+- **Left out, with a note**: screens, styles, translations, `while`, Ren'Py's own APIs, and in animations
+  what steps have no words for (functions, `crop`, `matrixcolor`, circles). Unconverted lines stay in the
+  story as `# Ren'Py:` comments; blocks that end up empty get `pass` (added to the story language for this).
 - **Ren'Py's control flow** (from real games, see `docs/RENPY.md`): a label that runs off
   its end gets a `jump` to the next label (Ren'Py runs on, Kulisa returns); labels inside a
   label's body and named menus (`menu ask:`) become labels of their own, the story falling
@@ -1238,3 +1256,5 @@ Screenshots come from the headless tests (`KULISA_SHOTS`) into `docs/media/`.
 | 2026-12-24 | The scene's first word is the background's tag. Ren'Py has no backgrounds, only images, and its games change them with `show bg …` (620 times in Katawa Shoujo: Re-Engineered) to keep the characters. As a picture among the characters it would have covered them. |
 | 2026-12-24 | A `show` of the tag alone means what the game decides: the VM passes the words on, and classic-vn keeps the look unless there is a picture with just that name. Deciding it in the VM would have broken stories that go back to a plain picture. |
 | 2026-12-24 | classic-vn plays transitions one after another instead of replacing the running one, since Ren'Py's `with` waits. It holds back the stage events that come after a transition until it has ended; the VM still does not block, so saves, rollback and skipping are unchanged. `with none` is an entry of `config.transitions` without anything to play: what changed before it is there at once, and the next transition starts from it, as with Ren'Py's `with None`. |
+| 2026-12-24 | The importer plays Ren'Py's animations on paper and writes down what happens when, instead of translating line by line. Blocks in blocks, inherited values and loops with `parallel`s have no line of their own in steps, so a translation by line would have had to drop them. What it cannot tell (Python functions, `crop`, colors) is left out with a note, and the rest of the block plays. |
+| 2026-12-24 | An imported game gets Ren'Py's places, its transitions and the own size of its pictures as data at the end of `game/config.luau`. classic-vn's places and times differ from Ren'Py's on purpose, so mapping one to the other would have moved every character; and as data, each entry can be changed by hand. |
