@@ -1025,6 +1025,11 @@ fn odd_animations_compile() {
         ":\n        block:\n            linear 0.5 xpos 0.3\n            repeat\n        time 40\n        xpos 0.4",
     );
     assert_eq!(endless, "pos_x 0.3 over 0.5; repeat");
+    // Constants made of each other, as when a later file changes one.
+    let mut c = Converter::default();
+    c.prescan("define near = far\ndefine far = near * 2\n");
+    c.convert("t.rpy", "label start:\n    show mila:\n        xpos far\n    with Dissolve(near)\n");
+    assert!(c.notes.iter().any(|n| n.message.contains("cannot tell a value of `xpos`")), "{:?}", c.notes);
     // Loops in loops end somewhere.
     let nested = "        block:\n            linear 0.1 xpos 0.3\n            linear 0.1 xpos 0.4\n            repeat 90000\n";
     let (long, notes) = steps(&format!(":\n{nested}        ypos 0.5"));

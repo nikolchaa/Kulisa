@@ -263,11 +263,13 @@ struct Reader<'a> {
     at: usize,
     scope: &'a Scope,
     vars: &'a Vars,
+    /// How many `define`s it is in.
+    depth: usize,
 }
 
 impl<'a> Reader<'a> {
     fn new(toks: &'a [Tok], scope: &'a Scope, vars: &'a Vars) -> Self {
-        Self { toks, at: 0, scope, vars }
+        Self { toks, at: 0, scope, vars, depth: 0 }
     }
 
     fn peek(&self) -> Option<&'a Tok> {
@@ -344,7 +346,8 @@ impl<'a> Reader<'a> {
                     _ => self.vars.get(&name).cloned().or_else(|| {
                         let toks = tokenize(self.scope.defines.get(&name)?).ok()?;
                         let named = |t: &Tok| matches!(t, Tok::Ident(n) if *n == name);
-                        (!toks.iter().any(named)).then(|| self.scope.value(&toks))?
+                        let known = self.depth < 10 && !toks.iter().any(named);
+                        known.then(|| self.scope.value_in(&toks, self.depth + 1))?
                     }),
                 }
             }
@@ -407,8 +410,13 @@ impl Scope {
 
     /// The value of an expression outside of transforms.
     pub(crate) fn value(&self, toks: &[Tok]) -> Option<Val> {
+        self.value_in(toks, 0)
+    }
+
+    /// The same for one in `depth` others: two names can be made of each other.
+    fn value_in(&self, toks: &[Tok], depth: usize) -> Option<Val> {
         let vars = Vars::new();
-        let mut r = Reader::new(toks, self, &vars);
+        let mut r = Reader { depth, ..Reader::new(toks, self, &vars) };
         let v = r.value()?;
         r.peek().is_none().then_some(v)
     }
