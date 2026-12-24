@@ -21,7 +21,7 @@ use it in an older game, copy the change from [`templates/`](templates).
 ### Changed
 
 - **Check your game** if it uses `kulisa.sensors`: motion is now measured the way the screen is turned. In a
-  landscape game on a phone, x and y used to be swapped.
+  landscape game on a phone, x and y used to be swapped. If your game swapped them back, take that out.
 - `kulisa build` and `kulisa pack` check the game first, and stop when they find an error.
 - Text without a loaded font is an error that says what to do. It used to end the game.
 
@@ -36,7 +36,8 @@ use it in an older game, copy the change from [`templates/`](templates).
   finds its place again.
 - Web: text fields take letters with accents, Japanese and Chinese, and pasted text.
 - Android: Enter and Tab from a keyboard reach the game.
-- Ren'Py import: in conditions, `0`, an empty text and an empty list count as false, as in Python.
+- Ren'Py import: in conditions, `0`, an empty text and an empty list count as false, as in Python. Comparisons like
+  `1 <= x <= 5` are converted.
 
 ### Templates
 
