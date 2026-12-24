@@ -484,7 +484,8 @@ behaviour over `kulisa.frames` and child sprites.
 `lang/<code>.txt` holds one language: a source line, then `= translation`, with `@who` when it
 belongs to one character. `kulisa translate <code>` writes and updates the file from the game
 (`story_strings` walks the syntax tree, `script_strings` scans Luau for `t("...")` and
-`mark("...")`), keeps what is translated and leaves unused translations as comments.
+`mark("...")`, as `story_strings` does in `$` lines), keeps what is translated and leaves
+unused translations as comments.
 `compile_translated` compiles the entries the story shows into `Program::translations`, with
 errors pointing into the file; entries only scripts use stay plain text, since brackets mean
 nothing there. The VM looks each line up as it shows it (`Vm::localized`): speaker first, then

@@ -62,8 +62,8 @@ ui.show("menu")
 ```
 
 You don't have to write the language file by hand. `kulisa translate de` finds the text of the whole game and
-writes it, and adds what is new when you run it again. In scripts it finds text that is written directly
-inside `t("...")` or `kulisa.t("...")`, so don't put a variable there.
+writes it, and adds what is new when you run it again. In scripts and in a story's `$` lines, it finds text
+that is written directly inside `t("...")` or `kulisa.t("...")`, so don't put a variable there.
 
 A list of items or places is often made when the game starts, before the player chose a language. Mark its
 text with `kulisa.lang.mark`, and translate it where you show it:

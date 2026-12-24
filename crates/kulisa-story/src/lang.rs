@@ -185,6 +185,7 @@ fn walk(body: &[Stmt], out: &mut Vec<LangSource>) {
                 add(out, say.who.as_ref().map(|(w, _)| w.clone()), &say.text, &say.text_loc);
             }
             StmtKind::Input { prompt, .. } => add(out, None, &prompt.text, &prompt.text_loc),
+            StmtKind::Lua(code) => scan(&code.loc.file, code.loc.line, &code.code, out),
             StmtKind::Menu { caption, choices } => {
                 if let Some(c) = caption {
                     add(out, c.who.as_ref().map(|(w, _)| w.clone()), &c.text, &c.text_loc);
@@ -206,7 +207,8 @@ fn walk(body: &[Stmt], out: &mut Vec<LangSource>) {
     }
 }
 
-/// Dialogue, menu text and character names of a story, in order.
+/// Dialogue, menu text and character names of a story, in order, and what its Luau passes to `t`
+/// or `mark` like [`script_strings`].
 pub fn story_strings(file: &File) -> Vec<LangSource> {
     let mut out = Vec::new();
     for d in &file.defines {
@@ -214,6 +216,9 @@ pub fn story_strings(file: &File) -> Vec<LangSource> {
         for text in calls(&d.expr, &["Character"]) {
             out.push(LangSource { who: None, text, place: place.clone() });
         }
+    }
+    for code in &file.init {
+        scan(&code.loc.file, code.loc.line, &code.code, &mut out);
     }
     for l in &file.labels {
         walk(&l.body, &mut out);
@@ -224,12 +229,17 @@ pub fn story_strings(file: &File) -> Vec<LangSource> {
 /// The strings a Luau script passes to `t("...")`, `kulisa.t("...")` or `mark("...")`.
 pub fn script_strings(file: &str, src: &str) -> Vec<LangSource> {
     let mut out = Vec::new();
+    scan(file, 1, src, &mut out);
+    out
+}
+
+/// [`script_strings`] of Luau whose first line is line `first` of `file`.
+fn scan(file: &str, first: usize, src: &str, out: &mut Vec<LangSource>) {
     for (i, line) in src.lines().enumerate() {
         for text in calls(line, &["t", "mark"]) {
-            out.push(LangSource { who: None, text, place: format!("{file}:{}", i + 1) });
+            out.push(LangSource { who: None, text, place: format!("{file}:{}", first + i) });
         }
     }
-    out
 }
 
 /// The literal first arguments of calls to `names` in Luau source. Only a scan: it needs no
@@ -387,6 +397,10 @@ mod tests {
         let found: Vec<String> = script_strings("ui.luau", src).into_iter().map(|s| s.text).collect();
         assert_eq!(found, ["Start", "It's", "Lantern"]);
         assert_eq!(script_strings("ui.luau", src)[0].place, "ui.luau:2");
+        let story = "lua:\n    local mark = kulisa.lang.mark\n    items = { mark(\"Rope\") }\n\nlabel start:\n    \"Hi.\"\n    $ notify(kulisa.t(\"A key!\"), \"key.png\")\n";
+        let strings = story_strings(&crate::parse("s.kulisa", story).unwrap());
+        let found: Vec<(&str, &str)> = strings.iter().map(|s| (s.text.as_str(), s.place.as_str())).collect();
+        assert_eq!(found, [("Rope", "s.kulisa:3"), ("Hi.", "s.kulisa:6"), ("A key!", "s.kulisa:7")]);
     }
 
     #[test]

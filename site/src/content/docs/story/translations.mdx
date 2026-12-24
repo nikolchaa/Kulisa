@@ -79,6 +79,8 @@ ui.button({ ui.text(t("Start")) })
 ui.text(t("Page {n}", { n = page }))
 ```
 
+Do the same with text in a `$` line of the story: `$ notify(kulisa.t("You found a key."))`
+
 Text in a table built when the game starts would be translated too early. Mark it, then translate
 it when you draw it:
 
