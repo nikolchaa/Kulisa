@@ -228,7 +228,7 @@ local animated = setmetatable({}, { __mode = "k" })
 
 -- What moves the numbers of a table for `kulisa.animate`. An animation takes the values it names
 -- from older ones, which go on with their others.
-local function table_mover(values, opts)
+local function table_mover(values, on_move)
     local all = animated[values] or { count = 0, owner = {} }
     animated[values] = all
     all.count += 1
@@ -243,26 +243,15 @@ local function table_mover(values, opts)
         return all.count > me
     end
     function mover.start(props, time, ease)
-        local to = {}
-        if props.at then
-            for name, v in opts.place(props.at) do
-                to[name] = v
-            end
-        end
-        for name, v in props do
-            if name ~= "at" then
-                to[name] = v
-            end
-        end
         local from = {}
-        for name in to do
+        for name in props do
             if (all.owner[name] or 0) <= me then
                 all.owner[name] = me
                 from[name] = values[name]
                 base[name] = base[name] or values[name]
             end
         end
-        table.insert(running, { from = from, to = to, began = kulisa.now(), time = time, ease = ease })
+        table.insert(running, { from = from, to = props, began = kulisa.now(), time = time, ease = ease })
     end
     function mover.step()
         local moved = false
@@ -280,8 +269,8 @@ local function table_mover(values, opts)
                 table.remove(running, i)
             end
         end
-        if moved and opts.on_move then
-            opts.on_move()
+        if moved and on_move then
+            on_move()
         end
     end
     function mover.cancel(reset)
@@ -291,8 +280,8 @@ local function table_mover(values, opts)
                     values[name] = v
                 end
             end
-            if opts.on_move then
-                opts.on_move()
+            if on_move then
+                on_move()
             end
         end
     end
@@ -315,36 +304,53 @@ function kulisa.animate(target, t, opts)
     if not is_node and type(target) ~= "table" or type(t) ~= "table" or type(t.steps) ~= "table" then
         error("kulisa.animate needs a node (or a table of numbers) and an animation with `steps`, like { steps = { { props = { x = 100 }, time = 0.5 } } }", 2)
     end
-    local function mistake(part)
+    -- The values a part of a step goes to, and what is wrong with it.
+    local function read(part)
         if type(part) ~= "table" or type(part.props) ~= "table" or type(part.time) ~= "number" then
-            return "it needs `props` (a table) and `time` (in seconds)"
-        elseif is_node then
-            return kulisa._check_tween(part.props, part)
+            return nil, "it needs `props` (a table) and `time` (in seconds)"
         end
-        for name, v in part.props do
-            if name == "at" then
-                if not opts.place then
-                    return "`at` needs the option `place`, a function that returns the values of a place"
+        local props = part.props
+        if is_node then
+            return props, kulisa._check_tween(props, part)
+        end
+        if props.at ~= nil then
+            if not opts.place then
+                return nil, "`at` needs the option `place`, a function that returns the values of a place"
+            end
+            local place = opts.place(props.at)
+            if type(place) ~= "table" then
+                return nil, `there is no place \`{props.at}\``
+            end
+            -- The other values count on top of the place.
+            props = table.clone(place)
+            for name, v in part.props do
+                if name ~= "at" then
+                    props[name] = v
                 end
-            elseif type(target[name]) ~= "number" then
-                return `the table has no number \`{name}\``
-            elseif type(v) ~= "number" then
-                return `\`{name}\` must be a number`
             end
         end
-        return kulisa._check_tween({}, part)
+        for name, v in props do
+            if type(target[name]) ~= "number" then
+                return nil, `the table has no number \`{name}\``
+            elseif type(v) ~= "number" then
+                return nil, `\`{name}\` must be a number`
+            end
+        end
+        return props, kulisa._check_tween({}, part)
     end
     local steps = {}
     for i, step in t.steps do
-        local parts = if type(step) == "table" and type(step[1]) == "table" then step else { step }
-        for _, part in parts do
-            local wrong = mistake(part)
+        local parts = {}
+        local list = if type(step) == "table" and type(step[1]) == "table" then step else { step }
+        for _, part in list do
+            local props, wrong = read(part)
             if wrong then
                 error(`step {i} of the animation: {wrong}`, 2)
             end
             if check then
                 check(`step {i} of the animation`, part, { "props", "time", "ease" })
             end
+            table.insert(parts, { props = props, time = part.time, ease = part.ease })
         end
         table.insert(steps, parts)
     end
@@ -353,7 +359,7 @@ function kulisa.animate(target, t, opts)
         check("kulisa.animate", opts, if is_node then { "instant" } else { "instant", "place", "on_move" })
     end
     local times = t.times or 1
-    local mover = if is_node then node_mover(target) else table_mover(target, opts)
+    local mover = if is_node then node_mover(target) else table_mover(target, opts.on_move)
     local handle = { done = false }
     function handle.cancel(reset)
         handle.done = true

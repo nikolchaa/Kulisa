@@ -1461,6 +1461,14 @@ fn transforms_animate_nodes_from_where_they_stand() {
             "{ x = 1 }, { steps = { { props = { at = 'left' }, time = 1 } } }",
             "step 1 of the animation: `at` needs the option `place`",
         ),
+        (
+            "{ x = 1 }, { steps = { { props = { at = 'left' }, time = 1 } } }, { place = function() end }",
+            "step 1 of the animation: there is no place `left`",
+        ),
+        (
+            "{ x = 1 }, { steps = { { props = { at = 'left' }, time = 1 } } }, { place = function() return { y = 1 } end }",
+            "step 1 of the animation: the table has no number `y`",
+        ),
     ] {
         let err = g.eval::<()>("t", &format!("\nkulisa.animate({args})")).unwrap_err();
         assert!(err.contains(&format!("t:2: {message}")), "{err}");
