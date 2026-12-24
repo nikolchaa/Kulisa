@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - The steps below a `show` or `scene` line are highlighted, and the new words in them (Kulisa 0.4).
 - Go to Definition works on the transform in `show mila at hop`.
