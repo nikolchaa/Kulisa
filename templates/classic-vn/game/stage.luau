@@ -3,7 +3,7 @@
 --
 -- Images are found by name, as in Ren'Py: `show kitty happy` shows images/kitty happy.png,
 -- `scene bg kitchen` shows images/bg kitchen.png. The first word is the tag: showing
--- `kitty neutral` replaces `kitty happy`. `scene black` and `scene white` need no image.
+-- `kitty neutral` replaces `kitty happy`. `scene black` and the other config.solids need no image.
 -- Characters stand on the bottom edge, scaled by config.sprite_scale (per tag).
 --
 -- Layered characters are a folder: images/kitty/base.png, then a folder per layer with a png per
@@ -44,8 +44,6 @@ local order = 0
 local before, leaving = nil, {}
 -- Changes with transitions that wait for the one before them to end.
 local waiting = {}
-
-local SOLIDS = { black = "#000000", white = "#ffffff" }
 
 local function image_path(name: string): string?
     for _, path in { `images/{name}.png`, `images/{name}.jpg`, `images/{name}.webp` } do
@@ -252,11 +250,18 @@ local function play_frames(node, images)
     kulisa.spawn(function()
         repeat
             for i, frame in images.frames do
+                local fade = frame.fade or 0
+                if fade > 0 and node:exists() then
+                    local top = kulisa.sprite({ parent = node, image = images[i], opacity = 0 })
+                    top:tween({ opacity = 1 }, { time = fade })
+                    kulisa.wait(fade)
+                    top:remove()
+                end
                 if not node:exists() then
                     return
                 end
                 node.image = images[i]
-                kulisa.wait(frame[2])
+                kulisa.wait(frame[2] - fade)
             end
         until images.frames.loop == false
     end)
@@ -269,6 +274,10 @@ local function fit(entry)
     if entry.covers then
         local _, _, w, h = moves.area(entry)
         scale = math.max(w / node.width, h / node.height)
+        if config.background_scale and node.image then
+            -- Its own size, and as much more as the window shows more than the design area.
+            scale *= config.background_scale / math.max(W / node.width, H / node.height)
+        end
     elseif node.image then
         scale = config.sprite_scale[entry.words[1]] or config.sprite_scale.default or 1
     end
@@ -281,7 +290,7 @@ end
 local function dress(entry, words, earlier)
     entry.words = words
     local name = table.concat(words, " ")
-    local solid = SOLIDS[name]
+    local solid = config.solids[name]
     local images = if solid then nil else find_images(words, earlier)
     local key = if images then images.name or table.concat(images, "\n") else name
     if entry.key == key then

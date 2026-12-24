@@ -87,7 +87,8 @@ show kitty happy at left:
 
 She stays where they end, also with a new look, in saves and after Back. Backgrounds have places
 of their own (`config.background_positions`): `scene bg kitchen at left:` with the step
-`at right over 20` pans over a wide picture. All of this is in `game/moves.luau`.
+`at right over 20` pans over a wide picture. They are scaled to cover the screen, unless
+`config.background_scale` gives a size of their own. All of this is in `game/moves.luau`.
 
 ## Images
 

@@ -65,6 +65,13 @@ config.background_positions = {
     bottom = { align_y = 1 },
 }
 
+-- Backgrounds are scaled to cover the screen. With a number here, they are drawn in their own size
+-- times that number, so a big picture shows only a part of itself.
+config.background_scale = nil
+
+-- Plain colors that `scene` and `show` know by name, without an image.
+config.solids = { black = "#000000", white = "#ffffff" }
+
 -- How big characters are drawn (their images are scaled by this), per tag; `default` for the rest.
 config.sprite_scale = {
     default = 1,
@@ -113,6 +120,7 @@ config.sheets = {}
 
 -- Pictures that show one image after another, each for some seconds, and over again unless
 -- `loop = false`: config.frames["kitty blink"] = { { "kitty open", 3 }, { "kitty shut", 0.15 } }.
+-- With `fade`, as in { "bg fire 2", 1, fade = 0.5 }, an image appears softly over the last one.
 config.frames = {}
 
 -- The longest answer an `input` prompt takes, in characters.

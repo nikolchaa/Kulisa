@@ -103,6 +103,9 @@ A background always covers the whole screen. When its picture is wider or higher
 or `scale` makes it bigger, the place says which part of it you see. Backgrounds have the places
 `left`, `right`, `top`, `bottom` and `center`; `config.background_positions` is the list.
 
+Big pictures are made smaller, until they just cover the screen. To see them in their own size
+instead, set `config.background_scale = 1`.
+
 To change a background and keep the characters, `show` it. What matters is the first word: here,
 the scene began with `bg`.
 
@@ -178,7 +181,8 @@ config.frames["kitty blink"] = { { "kitty open", 3 }, { "kitty shut", 0.15 } }
 
 Then `show kitty walk` plays `images/kitty walk.png`, whose drawings run across, then down. And
 `show kitty blink` shows `images/kitty open.png` and `images/kitty shut.png` in turn. Both repeat;
-with `loop = false` they stop at the last drawing.
+with `loop = false` they stop at the last drawing. A drawing with `fade`, like
+`{ "bg fire 2", 1, fade = 0.5 }`, appears softly over the one before.
 
 <Aside type="tip" title="More than this">
 Scripts can move anything, with paths and physics of your own: see [Animation and

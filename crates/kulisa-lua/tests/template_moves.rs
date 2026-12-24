@@ -67,6 +67,13 @@ label start:
     show hill:
         at right over 1
     "right end"
+    scene peak
+    "covers"
+    scene peak
+    "own size"
+    scene bg dusk
+    show mila glow
+    "soft"
 "#;
 
 const BLACK: [u8; 3] = [0, 0, 0];
@@ -76,6 +83,7 @@ const HAPPY: [u8; 3] = [0, 255, 0];
 const SAD: [u8; 3] = [0, 0, 255];
 const WEST: [u8; 3] = [0, 255, 255];
 const EAST: [u8; 3] = [255, 255, 0];
+const DUSK: [u8; 3] = [32, 64, 96];
 
 fn png(w: u32, h: u32, color: impl Fn(u32) -> [u8; 3]) -> Vec<u8> {
     let px = (0..w * h).flat_map(|i| {
@@ -175,6 +183,8 @@ fn game(dir: &Path) -> Option<DevGame> {
         config.positions.corner = { align_x = 1, align_y = 0 }
         config.sprite_scale = {}
         config.frames['mila blink'] = { { 'mila', 0.5 }, { 'mila happy', 0.5 } }
+        config.frames['mila glow'] = { { 'mila', 0.5 }, { 'mila happy', 0.5, fade = 0.4 } }
+        config.solids['bg dusk'] = '#204060'
         -- Nothing may cover the pictures.
         require('game/state').hidden:set(true)
         require('game/actions').start()",
@@ -197,6 +207,7 @@ fn characters_move() {
         ("mila happy", png(200, 600, |_| HAPPY)),
         ("theo sad", png(200, 600, |_| SAD)),
         ("hill", png(2880, 1080, |x| if x < 1440 { WEST } else { EAST })),
+        ("peak", png(3840, 2160, |x| if x < 1440 { WEST } else { EAST })),
     ] {
         std::fs::write(dir.join(format!("images/{name}.png")), png).unwrap();
     }
@@ -321,6 +332,21 @@ fn characters_move() {
     assert_eq!(find(&mut g, EAST).unwrap()[0], 0.5);
     wait(&mut g, 0.6);
     assert_eq!(find(&mut g, EAST).unwrap()[0], 0.25);
+    next(&g, "covers");
+    assert_eq!(find(&mut g, WEST).unwrap()[2], 0.375);
+    run(&g, "require('game/config').background_scale = 1");
+    next(&g, "own size");
+    assert_eq!(find(&mut g, WEST).unwrap()[2], 0.25);
+
+    // A color with a name, and a picture that changes softly.
+    next(&g, "soft");
+    assert_eq!(find(&mut g, DUSK), Some([0.0, 0.0, 1.0, 1.0]));
+    stands(&mut g, MILA, 0.5, 1.0);
+    wait(&mut g, 0.7);
+    gone(&mut g, MILA);
+    gone(&mut g, HAPPY);
+    wait(&mut g, 0.25);
+    stands(&mut g, HAPPY, 0.5, 1.0);
 
     run(&g, "require('game/actions').load('two')");
     wait(&mut g, 0.1);

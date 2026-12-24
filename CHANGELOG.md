@@ -49,6 +49,8 @@ New games get these. To bring them into a game you have, compare its `game` fold
 - `classic-vn`: places can be any point of the screen. New ones are `truecenter`, `offscreenleft` and
   `offscreenright`, and backgrounds have places too, to pan over a wide picture.
 - `classic-vn`: several drawings can make one animated picture (`config.frames`), like a character who blinks.
+- `classic-vn`: `config.background_scale` shows backgrounds in their own size instead of making them cover the
+  screen, and `config.solids` names plain colors for `scene` and `show`, as `black` and `white` always were.
 - `classic-vn`: transitions that follow each other play one after another. Only the last one used to show.
 - `classic-vn`: a new look no longer starts a running `animate` again, and `show mila at left` without a picture
   called `mila` keeps the look she has.
