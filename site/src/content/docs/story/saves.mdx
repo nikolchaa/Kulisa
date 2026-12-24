@@ -48,11 +48,12 @@ stage and the music. Choosing differently from a rolled-back menu continues the 
 
 Some moments shouldn't be undone, such as a timed choice or a game the player lost. The
 game's Luau can call `kulisa.story.block_rollback()` there, and the player can't roll back
-past that line. A writer can do it from the story:
+past that line. A writer can do it from the story. `kulisa.after(0, …)` belongs around it,
+because the story is still busy while a `$` line runs:
 
 ```kulisa
 "You chose. There is no going back now."
-$ kulisa.story.block_rollback()
+$ kulisa.after(0, kulisa.story.block_rollback)
 ```
 
 ## Seen lines

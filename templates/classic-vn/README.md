@@ -44,7 +44,7 @@ project's scripts, art and sounds, and lists what it could not convert in `IMPOR
 - **Back** (rollback): wheel up, Page Up, the quick menu, or on touch screens a tap on the
   rollback side chosen in Preferences. Wheel down and Page Down roll forward. Rolling back to
   a menu lets you choose again. `config.rollback = false` turns it off; a story can stop
-  rollback past a point with `$ kulisa.story.block_rollback()`.
+  rollback past a point with `$ kulisa.after(0, kulisa.story.block_rollback)`.
 - **Window auto**: the text box hides for `scene` (back after the transition) and for a menu
   without a caption, and lines wait for transitions, as with Ren'Py's `with`.
 - **Keyboard and gamepad only**: arrow keys or the d-pad/left stick move through menus and
