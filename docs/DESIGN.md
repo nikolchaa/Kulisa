@@ -16,7 +16,7 @@ tests passing and this document updated.
 | M1 | Renderer and scene graph | Batching, sprites, layers, camera, parallax, render targets, custom WGSL shaders, post-fx chains (§4) | Done |
 | M2 | Text and audio | Markup, cosmic-text shaping, glyph atlas, typewriter, per-glyph effects, ruby; kira channels (§5, §6) | Done |
 | M3 | Story language and VM | `.kulisa` parser and compiler, bytecode VM, clear errors, rollback, update-safe saves, platform storage, portable stage (§7, §10) | Done |
-| M4 | Luau API | The `kulisa` API over the whole engine, sandbox, tasks, registered state, save slots and migrations; the player runs game folders/`.kpak`s; the smoke scene became `demos/smoke` (§8, [API.md](API.md)) | Done |
+| M4 | Luau API | The `kulisa` API over the whole engine, sandbox, tasks, registered state, save slots and migrations; the player runs game folders/`.kpak`s; the smoke scene became `demos/smoke` (§8, [reference](https://nikolchaa.github.io/Kulisa/api/)) | Done |
 | M5 | UI system and classic-vn template | Reactive declarative screens (`kulisa-ui`), layout, widgets (incl. sliders, moved from M6), nine-slice; `templates/classic-vn` (textbox, namebox, choices, history, save/load with thumbnails, settings, quick menu, touch gestures, Ren'Py skip/auto/rollback); transitions; display profiles, aspect clamp, safe areas, anchors and orientation (§3, §9) | Done |
 | M6 | Meshes, input, interaction | Deformable vertex-grid meshes from Luau, alpha hit testing and picking, drag and drop with drop zones, hotspots, multi-touch with pinch/rotate, timers, gamepad (gilrs) with keyboard/gamepad focus navigation of UI screens (classic-vn playable without a pointer), text input (`ui.input`, soft keyboards, IME), haptics, motion sensors; `demos/interact` (§9) | Done |
 | M7 | PC unwrap demo | `demos/pc-unwrap`: unboxing a Blockbench-rendered PC from its box, a plastic sleeve pulled off over the top, films peeled off the side and front glass, tape, an I/O sticker, a squeegee with air bubbles, glossy plastic shading; public API only (§9, M7 section) | Done |
@@ -27,8 +27,9 @@ tests passing and this document updated.
 Since M10 the work goes by releases: story animation, layered characters, sprite sheets,
 voice auto-advance, video, translations, accessibility, store packaging, prebuilt players,
 the launcher and the VS Code extension all came after it (§7 to §11 and the decision log).
-Next: docs for newcomers (0.3.2), then Ren'Py's ATL in the importer (0.4). Not yet placed:
-loading mods (desktop only).
+0.3.2 is bug fixes and the docs a newcomer needs: the Luau API and a guide for each template
+on the website, `CONTRIBUTING.md`, `CHANGELOG.md` and issue forms. Next: Ren'Py's ATL in the
+importer (0.4). Not yet placed: loading mods (desktop only).
 
 ## 1. Principles
 
@@ -74,7 +75,7 @@ kulisa-story  kulisa-ui  kulisa-audio  kulisa-text --> kulisa-render
 | `kulisa-text` | Markup, cosmic-text shaping, glyph cache in the sprite atlas, typewriter, effects, ruby | `cosmic-text`, `kulisa-core`, `kulisa-render` |
 | `kulisa-audio` | Channels (music/sound/voice/custom), crossfades, per-channel volume, placeholder synthesis | `kira` |
 | `kulisa-story` | `.kulisa` lexer, parser, compiler, bytecode, VM with rollback and update-safe saves | `kulisa-core` |
-| `kulisa-lua` | Luau VM, sandbox, the `kulisa.*` API (docs/API.md), the scripted `Game` (scene, assets, story, saves, audio) | `mlua`, engine crates |
+| `kulisa-lua` | Luau VM, sandbox, the `kulisa.*` API ([reference](https://nikolchaa.github.io/Kulisa/api/)), the scripted `Game` (scene, assets, story, saves, audio) | `mlua`, engine crates |
 | `kulisa-ui` | Widget elements, reconciliation, layout, hit testing, gestures, signal dependencies (draws nothing; `kulisa-lua` turns widgets into nodes) | `kulisa-core` |
 | `kulisa-runtime` | Window, frame loop, finding the game, forwarding input, live reload (folder watcher, web dev polling) | `kulisa-lua`, `winit` |
 | `kulisa-player` | Per-target entry points, `cdylib` for Android/web | `kulisa-runtime` |
@@ -140,7 +141,7 @@ the UI system's job: screens are laid out in the screen, safe or design area (§
 
 Implemented in M5 (the demo in M8) except the build config (M9). Goal: one design
 and one layout per game by default, with opt-in support for games that want
-different layouts per device class. API: `kulisa.display{ ... }` (docs/API.md).
+different layouts per device class. API: `kulisa.display{ ... }` ([reference](https://nikolchaa.github.io/Kulisa/api/display/)).
 
 - **Aspect clamp**. `Viewport::aspect = [min, max]` (e.g. 4:3 to 21:9). The
   window is first clamped to that range (bars beyond it, centered), then the scale
@@ -176,13 +177,15 @@ different layouts per device class. API: `kulisa.display{ ... }` (docs/API.md).
 
   ```toml
   [display]
-  design = [1920, 1080]
+  width = 1920
+  height = 1080
   scale = "expand"
   orientation = "auto"
-  aspect = { min = "4:3", max = "21:9" }
+  aspect = ["4:3", "21:9"]
 
   [display.phone]          # optional
-  design = [1080, 1920]
+  width = 1080
+  height = 1920
   orientation = "portrait"
   ```
 - **Demo** (M8, done). `demos/parallax`'s display lab shows the same scene as portrait on a
@@ -511,7 +514,7 @@ fill in for old saves.
 Luau via `mlua` with the `luau` feature. Chosen over Rhai for speed, coroutines,
 gradual typing, sandboxing and no-JIT operation on iOS.
 
-Implemented in M4; the reference is [API.md](API.md).
+Implemented in M4; the [reference](https://nikolchaa.github.io/Kulisa/api/) is part of the website (§11).
 
 - **Sandboxed.** `Lua::sandbox` (Luau's `luaL_sandbox`): no `io`/`os`/`loadfile`,
   library tables and the `kulisa` table read-only, game globals in a per-game
@@ -556,8 +559,8 @@ Implemented in M4; the reference is [API.md](API.md).
 
 ## 9. UI system
 
-Implemented in M5 (`kulisa-ui`, bound in `kulisa-lua/src/game/ui.rs`; API in
-[API.md](API.md)).
+Implemented in M5 (`kulisa-ui`, bound in `kulisa-lua/src/game/ui.rs`; reference:
+[screens](https://nikolchaa.github.io/Kulisa/api/screens/) and [widgets](https://nikolchaa.github.io/Kulisa/api/widgets/)).
 
 - **Screens are functions.** `kulisa.ui.screen(name, fn, { z, modal, area })`;
   `fn(props)` returns a tree of plain tables made by the widget constructors.
@@ -671,7 +674,7 @@ Implemented in M5 (`kulisa-ui`, bound in `kulisa-lua/src/game/ui.rs`; API in
 
 `demos/pc-unwrap` (pure Luau; README there) is the stress test of meshes, shaders and input.
 
-- **Engine features it needed**, all general and documented in API.md: per-vertex `data` on meshes
+- **Engine features it needed**, all general and in the API reference: per-vertex `data` on meshes
   (`in.data` in shaders, stored as f16x4), sprites and meshes with a shader read their image through
   an unpacked texture so `uv` is 0..1 (procedural shaders), `audio.play` `rate` and `pan`.
 - **Films are meshes written in one loop per frame** into reused buffers: positions, a normal in
@@ -726,7 +729,7 @@ screenshots.
 - **classic-vn** was reworked into a cat-themed sample (two cats, a kitchen and a playroom, warm
   colours, paw-print marks); characters are sized per tag (`config.sprite_scale`) and the swirl
   transition is computed in the shader (a low-resolution mask stretched over the screen banded).
-- **Engine features it needed** (all in API.md): rect screens, `ui.place`/`ui.set_z`, `on_press`,
+- **Engine features it needed** (all in the API reference): rect screens, `ui.place`/`ui.set_z`, `on_press`,
   `on_drag`, `block`, `clip`, `cursor`, `kulisa.input.cursor`, `window:resize`; effect chains
   with `scale`, `input` and `mask` (§4); GPU particles (§4); `kulisa.story.vars()` from helpers
   called by story lines.
@@ -1000,9 +1003,21 @@ and a headless screen test that opens and closes every dialog.
 
 ### Website
 
-`site/` is the website: a Starlight (Astro) project with the landing page, getting started
-and the story language reference, deployed to GitHub Pages by CI's web job (job `pages`, on
-pushes to `main`). The docs live next to the code so they change in the same commit.
+`site/` is the website: a Starlight (Astro) project with the landing page, getting started,
+guides, the story language and the Luau API, deployed to GitHub Pages by CI's web job (job
+`pages`, on pushes to `main`). The docs live next to the code so they change in the same commit.
+
+- **Luau API** (`src/content/docs/api/`): 20 pages by topic, and the only place where the API
+  is described; `docs/API.md` just points there. An example titled `main.luau` is a whole game,
+  and the page's other titled examples are files of it. They use the fonts and pictures of
+  `templates/classic-vn`, so a reader can try them in a new game. `kulisa-lua/tests/site.rs`
+  plays every one of them headless, so an example that stops working fails CI.
+- **Template guides** (`guides/`): one page to choose a template and start from it, then one
+  for each: the files that matter and the changes people make first (names, colors, fonts,
+  pictures, menus, a new screen). The code in them was run in fresh games, but no test does.
+- **Links**: `npm run links` reads the built site and the repository's Markdown files and lists
+  links to pages, headings and files that don't exist. CI runs it after the build.
+
 `site/scripts/play.mjs` builds every template and demo for the web into `site/public/play/`:
 each game gets its page and `game.kpak`, and all share one player (`play/player/`), so the
 site carries the wasm once. Pages embed a game only when the reader presses Play. The
@@ -1174,3 +1189,6 @@ Screenshots come from the headless tests (`KULISA_SHOTS`) into `docs/media/`.
 | 2026-12-24 | Browsers type through the hidden `<input>` on desktops too, not only on touch devices: a canvas gets no composed text, so accents typed with two keys, Japanese and Chinese could not be entered. Keys that are not text are dispatched to the canvas again, so games see them as before. |
 | 2026-12-24 | Showing text without a font is an error that names `load_font`. The text library panics there, which ended the program. |
 | 2026-12-24 | Noise in the template and demo shaders hashes cells with integer arithmetic. `fract(sin(x) * 43758.5)` depends on how a driver rounds, and some gave two cells different values for the corner they share: steps in the hills, clouds with hard edges. |
+| 2026-12-24 | The Luau API reference lives on the website only (`site/src/content/docs/api/`), and `docs/API.md` is a pointer that keeps old links alive. Building the pages from `docs/API.md` was the alternative: changes in `docs/` or Markdown alone start no CI, so they would not have reached the website, "Edit page" would have led to the wrong file, and a script would have had to split one long file into pages. |
+| 2026-12-24 | The examples on the API pages are whole games, and a test plays them. The old reference had fragments that nobody ran, and a beginner cannot start a fragment. |
+| 2026-12-24 | `CHANGELOG.md` is written by hand for people who make games, one section per release, with what may break a game marked. The release pages keep GitHub's own list of pull requests. |
