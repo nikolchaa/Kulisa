@@ -226,6 +226,17 @@ impl Program {
     pub fn chunk(&self, id: ChunkId) -> &Chunk {
         &self.chunks[id as usize]
     }
+
+    /// The first line that plays steps on what it shows.
+    pub fn first_steps(&self) -> Option<&Loc> {
+        let plays =
+            |op: &Op| matches!(op, Op::Show { moves: Some(_), .. } | Op::Scene { moves: Some(_), .. });
+        let lines = self.labels.values().flat_map(|l| {
+            let ops = l.ops.iter().zip(&l.op_stmt).filter(move |(op, _)| plays(op));
+            ops.map(|(_, stmt)| &l.stmts[*stmt as usize].loc)
+        });
+        lines.min_by_key(|loc| (&loc.file, loc.line))
+    }
 }
 
 pub(crate) fn fnv1a(s: &str) -> u64 {

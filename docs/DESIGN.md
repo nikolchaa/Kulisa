@@ -920,7 +920,9 @@ line, and that of the caller when a helper passed the table on. A `Character` op
 game's own, so those count only when they are close to a name that is read. Each message shows once until
 the next reload, and never goes to `error` handlers. Names starting with `_` are the game's. Broken tags in
 story texts show when the story loads (see Editor support). Those that only a value makes, and those in
-other texts, show when the text does, with the story's line if the text comes from there.
+other texts, show when the text does, with the story's line if the text comes from there. When the story has
+steps and no script reads a field `moves`, the first line with steps is told: a game keeps the template it was
+made from, so in one from before 0.4, steps would do nothing without a word.
 
 **App icons** (added with M10). `[game] icon` (default `icon.png`) is decoded by the runtime for
 desktop windows; `kulisa build` turns it into a Windows `.ico` (PNG entries 16 to 256 px)

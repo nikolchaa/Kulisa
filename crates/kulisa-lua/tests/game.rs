@@ -1600,7 +1600,10 @@ fn stage_events_carry_the_steps() {
             return "{" .. table.concat(out, " ") .. "}"
         end
         events = {}
-        kulisa.on("stage", function(e) table.insert(events, flat(e)) end)
+        kulisa.on("stage", function(e)
+            moved = moved or e.moves ~= nil
+            table.insert(events, flat(e))
+        end)
         kulisa.story.load()
         kulisa.story.start()
     "#;

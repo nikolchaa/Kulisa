@@ -510,6 +510,25 @@ kulisa.story.load()
 }
 
 #[test]
+fn steps_that_nothing_plays_show_while_you_develop() {
+    let old = "kulisa.on('stage', function(e) kind = e.kind end) -- moves nothing\nkulisa.story.load()\n";
+    let story =
+        "transform hop:\n    y -9 over 1\nlabel start:\n    show mila\n    animate mila hop\n    \"Hi.\"\n";
+    let dir = folder(&[("main.luau", old.as_bytes()), ("b.kulisa", story.as_bytes())]);
+    let Some(g) = dev_game(&dir) else { return };
+    // `animate` is older than steps.
+    assert_eq!(g.shown_errors(), [""; 0]);
+    let walks =
+        "label b:\n    pass\nlabel a:\n    show mila at hop\n    show mila:\n        x 1\n    \"Hi.\"\n";
+    write(&dir, "a.kulisa", walks.as_bytes());
+    let g = dev_game(&dir).unwrap();
+    let told = "a.kulisa:4: the scripts of this game play no steps; see https://nikolchaa.github.io/Kulisa/story/movement/#when-nothing-moves";
+    assert_eq!(g.shown_errors(), [told]);
+    write(&dir, "main.luau", old.replace("e.kind", "e.moves").as_bytes());
+    assert_eq!(dev_game(&dir).unwrap().shown_errors(), [""; 0]);
+}
+
+#[test]
 fn broken_tags_show_while_you_develop() {
     let main = r##"kulisa.load_font("Inter-Regular.ttf")
 line = ""

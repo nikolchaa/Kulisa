@@ -1,6 +1,6 @@
 //! Tells the developer about mistakes that stop nothing: options, widget properties and settings
-//! that the engine ignores, and broken `{tags}` in the story. Only development runs look for
-//! them, so they never bother a player.
+//! that the engine ignores, broken `{tags}` in the story, and steps that nothing plays. Only
+//! development runs look for them, so they never bother a player.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -9,6 +9,8 @@ use kulisa_story::{Diagnostics, Event, Program, suggest};
 use mlua::{Lua, Table, Value as LuaValue};
 
 use super::{PRELUDE_NAME, State};
+
+const NOTHING_MOVES: &str = "https://nikolchaa.github.io/Kulisa/story/movement/#when-nothing-moves";
 
 impl State {
     /// Tells about a mistake in the line of the game that runs now.
@@ -187,6 +189,18 @@ impl Scripts {
         }
         out
     }
+}
+
+/// Tells when the story moves things and no script of the game plays that, as in games made before
+/// stories could.
+pub(crate) fn steps(st: &mut State, story: &Program) {
+    let Some(loc) = story.first_steps().filter(|_| st.errors.dev) else { return };
+    let scripts = st.scripts.take().unwrap_or_else(|| Scripts::read(st));
+    if !scripts.any.contains("moves") {
+        let (file, line) = (&loc.file, loc.line);
+        st.tell(format!("{file}:{line}: the scripts of this game play no steps; see {NOTHING_MOVES}"), "");
+    }
+    st.scripts = Some(scripts);
 }
 
 /// Tells about options of a story's `Character(name, options)` that look like misspelled ones.

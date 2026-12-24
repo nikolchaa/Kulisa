@@ -1313,6 +1313,7 @@ pub(crate) fn compile_story(st: &mut State, files: Option<Vec<String>>) -> Resul
     let refs: Vec<(&str, &str)> = sources.iter().map(|(f, s)| (f.as_str(), s.as_str())).collect();
     let program = compile_translated(&refs, &st.lang.languages).map_err(|e| e.to_string())?;
     hints::tags(st, &program);
+    hints::steps(st, &program);
     Ok(program)
 }
 
