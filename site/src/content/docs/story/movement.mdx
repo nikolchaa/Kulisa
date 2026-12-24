@@ -198,6 +198,19 @@ Then `show kitty walk` plays `images/kitty walk.png`, whose drawings run across,
 with `loop = false` they stop at the last drawing. A drawing with `fade`, like
 `{ "bg fire 2", 1, fade = 0.5 }`, appears softly over the one before.
 
+## When nothing moves
+
+`kulisa run` tells you when the scripts of your game do not play steps. There are two reasons:
+
+- **You made the game with Kulisa 0.3 or older.** Every game has its own copy of its template, so
+  yours still has the scripts from before stories could do this. Make a new game with `kulisa new`
+  and copy these files from it into yours: `moves.luau`, `stage.luau`, `flow.luau` and
+  `tilt.luau` from `game/`, and `fade.wgsl` and `wipe.wgsl` from `shaders/`. If you have changed
+  one of them, add your changes again. Your `game/config.luau` can stay; take the places and
+  transitions you want to use from the new one.
+- **It is made from `text-rpg` or `desktop-os`.** These do not play movement, but [a script of
+  yours](../../api/story/#movement) can.
+
 <Aside type="tip" title="More than this">
 Scripts can move anything, with paths and physics of your own: see [Animation and
 time](../../api/animation/).

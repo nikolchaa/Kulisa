@@ -34,6 +34,11 @@ local sprite_layer = kulisa.layer({ z = 1 })
 tilt.attach(bg_layer)
 local W, H = config.display.width, config.display.height
 
+-- A game/config.luau from before Kulisa 0.4 does not have these.
+config.background_positions = config.background_positions or {}
+config.solids = config.solids or { black = "#000000", white = "#ffffff" }
+config.frames = config.frames or {}
+
 -- What is on stage: the scene's background, and the characters by tag. An entry has the `words` it
 -- is shown with, its `picture` (`width` by `height` on the stage), and two groups around that:
 -- `effect`, which `animate` moves, and `holder`, which stands where the `pose` says.

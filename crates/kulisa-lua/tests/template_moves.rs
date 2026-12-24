@@ -15,6 +15,11 @@ const STORY: &str = r#"transform sway:
     pos_x 0.6 over 0.5
     repeat
 
+transform float:
+    y -216 over 0.5
+    y 0 over 0.5
+    repeat
+
 label start:
     scene black
     show mila at left
@@ -94,6 +99,9 @@ label start:
     "photo"
     scene white with strips
     "strips"
+    show mila at left
+    animate mila float
+    "floats"
 "#;
 
 const BLACK: [u8; 3] = [0, 0, 0];
@@ -417,10 +425,32 @@ fn characters_move() {
     assert_eq!(ends(find(&mut g, WHITE)), Some([0.0, 0.875]));
     assert_eq!(ends(find(&mut g, BLACK)), Some([0.125, 1.0]));
 
+    // What `animate` repeats goes on after a load.
+    next(&g, "floats");
+    run(&g, "kulisa.save.write('floats')");
     run(&g, "require('game/actions').load('two')");
     wait(&mut g, 0.1);
     stands(&mut g, half, 0.82, 1.0);
     assert!(find(&mut g, BLACK).is_some());
+    run(&g, "require('game/actions').load('floats')");
+    for feet in [0.8, 1.0, 0.8] {
+        wait(&mut g, 0.5);
+        stands(&mut g, MILA, 0.18, feet);
+    }
+    let errors: Vec<String> = eval(&g, "errors");
+    assert!(errors.is_empty(), "{errors:?}");
+    drop(g);
+
+    // An older game that took over the scripts, but not what is new in the config.
+    let config = std::fs::read_to_string(dir.join("game/config.luau")).unwrap();
+    let old = "config.background_positions, config.solids, config.frames = nil, nil, nil\nreturn config";
+    std::fs::write(dir.join("game/config.luau"), config.replace("return config", old)).unwrap();
+    let story = "label start:\n    scene black\n    scene hill\n    show mila at left:\n        pos_x 0.7 over 1\n    \"Hi.\"\n";
+    std::fs::write(dir.join("story/s.kulisa"), story).unwrap();
+    let mut g = game(&dir).unwrap();
+    assert_eq!(find(&mut g, WEST).unwrap()[2], 0.5);
+    wait(&mut g, 1.0);
+    stands(&mut g, MILA, 0.7, 1.0);
     let errors: Vec<String> = eval(&g, "errors");
     assert!(errors.is_empty(), "{errors:?}");
     drop(g);

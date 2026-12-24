@@ -20,7 +20,8 @@ use it in an older game, copy the change from [`templates/`](templates).
 - Story: characters and backgrounds move with steps right under their line, like `at right over 2 in_out_sine`
   below `show mila at left:`. `show mila at hop` plays the steps of a `transform`, and she stays where they end. A
   `transform` that only sets values is a place of your own, for `show` and for steps.
-  The new page [Movement](https://nikolchaa.github.io/Kulisa/story/movement/) shows all of it.
+  The new page [Movement](https://nikolchaa.github.io/Kulisa/story/movement/) shows all of it, and [which files to
+  copy](https://nikolchaa.github.io/Kulisa/story/movement/#when-nothing-moves) into a game you have already.
 - Story: `show bg station night` changes the background and keeps the characters, when the scene began with `bg`.
 - Luau: `kulisa.animate` runs several movements of a step at once, and animates tables of numbers. `kulisa.ease`
   gives you the curves for movements of your own.
@@ -60,6 +61,7 @@ New games get these. To bring them into a game you have, compare its `game` fold
 - `classic-vn`: transitions that follow each other play one after another. Only the last one used to show.
 - `classic-vn`: a new look no longer starts a running `animate` again, and `show mila at left` without a picture
   called `mila` keeps the look she has.
+- `classic-vn`: an `animate` that repeats goes on after loading a save or rolling back. It used to stand still.
 - `text-rpg`: the picture follows when `show` changes the background.
 
 ## [0.3.2] (2026-12-24)
