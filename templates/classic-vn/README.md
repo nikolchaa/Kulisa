@@ -33,7 +33,9 @@ project's scripts, art and sounds, and lists what it could not convert in `IMPOR
   "turn your device" hint on the web when the orientation cannot be locked.
 - **Transitions** for `with` (`game/config.luau`, `shaders/`): fade, dissolve, wipes and a
   swirl computed in the shader; mode 4 of `shaders/wipe.wgsl` dissolves along any grayscale image
-  you give a transition as `mask` (example in `game/config.luau`).
+  you give a transition as `mask` (example in `game/config.luau`). `move`, `moveinleft`,
+  `moveoutright` and the softer `ease`, `easeinleft` and so on slide characters; `hpunch` and
+  `vpunch` shake the picture.
 
 ## Ren'Py behaviour
 
@@ -46,7 +48,7 @@ project's scripts, art and sounds, and lists what it could not convert in `IMPOR
   a menu lets you choose again. `config.rollback = false` turns it off; a story can stop
   rollback past a point with `$ kulisa.story.block_rollback()`.
 - **Window auto**: the text box hides for `scene` (back after the transition) and for a menu
-  without a caption, and lines wait for transitions, as with Ren'Py's `with`.
+  without a caption. Lines wait for transitions, and so does the next transition.
 - **Keyboard and gamepad only**: arrow keys or the d-pad/left stick move through menus and
   choices, Enter or A picks (screens opt in with `nav = true`; modal screens always do). In the
   story: A advances, B or Start opens the game menu, X toggles auto, Y opens the history, LB
@@ -72,21 +74,36 @@ tilt for the full move (`degrees`) and how fast the neutral pose follows (`recen
 on, backgrounds cover a little more than the screen so their edges never show. Desktops have no
 motion sensors, so nothing changes there.
 
+## Movement
+
+`show kitty at left` puts her at a place from `config.positions`: a number is where the middle of
+her is, and a table says more, so `{ align_x = 1, align_y = 0 }` is the top right corner. Steps
+below the `show` move her from there:
+
+```kulisa
+show kitty happy at left:
+    pos_x 0.4 over 1.5 in_out_sine, scale 1.2 over 1.5
+```
+
+She stays where they end, also with a new look, in saves and after Back. Backgrounds have places
+of their own (`config.background_positions`): `scene bg kitchen at left:` with the step
+`at right over 20` pans over a wide picture. All of this is in `game/moves.luau`.
+
 ## Images
 
 `scene bg kitchen` shows `images/bg kitchen.png`, `show kitty happy at left` shows
 `images/kitty happy.png` (the first word is the tag; showing `kitty neutral` replaces it).
 Layered characters are a folder (`images/kitty/base.png`, `images/kitty/face/happy.png`); each
 layer keeps its look until a `show` changes it, and `config.looks` lets one look stand for
-several. `config.sheets` plays sprite sheets; see the comments in `game/stage.luau` and
-`game/config.luau`.
+several. `config.sheets` plays sprite sheets, and `config.frames` several images one after
+another; see the comments in `game/stage.luau` and `game/config.luau`.
 Characters stand on the bottom edge; `config.sprite_scale` sets their size per tag. Crop
 character images to the character (one rectangle for all of a character's images, so changing
 expression keeps the framing). A missing image shows the longest start of its name that exists
-(`bg park night` -> `bg park`), or else a labelled placeholder. Speakers get a side image (a
+(`bg park night` -> `bg park`), or else a labelled placeholder. `show kitty at left` shows
+`images/kitty.png`, and without one she keeps the look she has. Speakers get a side image (a
 portrait by the text box, in the looks their lines give them) from `images/side <tag>.png` or
-`config.side_images`. Positions are in
-`config.positions`; the main menu's scene is `config.menu_background`.
+`config.side_images`. The main menu's scene is `config.menu_background`.
 
 An `input` line in the story shows its question in the text box and a field above it, ready to
 type in; Enter answers (`ui/prompt.luau`, `config.input_length`).

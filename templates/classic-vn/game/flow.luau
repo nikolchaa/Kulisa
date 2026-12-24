@@ -145,7 +145,7 @@ function flow.advance()
         flow.set_mode("normal")
         return
     end
-    if state.transition and not state.transition.done then
+    if state.busy:peek() then
         state.transition:skip()
         return
     end

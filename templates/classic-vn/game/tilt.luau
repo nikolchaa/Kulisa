@@ -35,13 +35,13 @@ function tilt.on(): boolean
     return tilt.available() and prefs.get("tilt_parallax") == true
 end
 
--- How far backgrounds may move, in game pixels: a background covers this much more than the
--- screen on each side, so its edges never show.
-function tilt.margin(): number
+-- How far a layer with this parallax may move, in game pixels (backgrounds, without one): a
+-- background covers this much more than the screen on each side, so its edges never show.
+function tilt.margin(parallax: number?): number
     if not tilt.available() then
         return 0
     end
-    return math.ceil(config.tilt.pixels * config.tilt.background)
+    return math.ceil(config.tilt.pixels * (parallax or config.tilt.background))
 end
 
 -- Turns it on or off. Call it from a tap or click: browsers on iOS ask for permission then.

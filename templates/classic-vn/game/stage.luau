@@ -15,9 +15,12 @@
 -- stays happy.
 --
 -- Sprite sheets: config.sheets["kitty walk"] = { cols = 4, rows = 2, fps = 8 } plays
--- images/kitty walk.png (see kulisa.frames).
+-- images/kitty walk.png (see kulisa.frames). config.frames plays several images as one.
+--
+-- Where everything stands and how it moves is in game/moves.luau.
 
 local config = require("game/config")
+local moves = require("game/moves")
 local prefs = require("game/prefs")
 local state = require("game/state")
 local tilt = require("game/tilt")
@@ -31,15 +34,20 @@ local sprite_layer = kulisa.layer({ z = 1 })
 tilt.attach(bg_layer)
 local W, H = config.display.width, config.display.height
 
+-- What is on stage: the scene's background, and the characters by tag. An entry has the `words` it
+-- is shown with, its `picture` (`width` by `height` on the stage), and two groups around that:
+-- `effect`, which `animate` moves, and `holder`, which stands where the `pose` says.
 local background = nil
--- Shown sprites by tag: { node, words, at }.
 local shown = {}
 local order = 0
+-- What the next `with` is about: where characters stood before, by tag, and what went off stage.
+local before, leaving = nil, {}
+-- Changes with transitions that wait for the one before them to end.
+local waiting = {}
 
 local SOLIDS = { black = "#000000", white = "#ffffff" }
 
-local function image_path(words): string?
-    local name = table.concat(words, " ")
+local function image_path(name: string): string?
     for _, path in { `images/{name}.png`, `images/{name}.jpg`, `images/{name}.webp` } do
         if kulisa.exists(path) then
             return path
@@ -48,23 +56,80 @@ local function image_path(words): string?
     return nil
 end
 
--- The image for `words`, or for the longest start of them that has one (`bg park night`
--- without its own image shows `bg park`), so a missing variant shows its plain image. Says
--- once which name was missing (unless `quiet`).
-local missing_told = {}
-local function closest_path(words, quiet: boolean?): string?
-    for n = #words, 1, -1 do
-        local path = image_path(table.move(words, 1, n, 1, {}))
-        if path then
-            local name = table.concat(words, " ")
-            if n < #words and not quiet and not missing_told[name] then
-                missing_told[name] = true
-                print(`no image \`{name}\`; showing {path}`)
+-- Whether there is a picture called so.
+local function exists(name: string): boolean
+    return config.frames[name] ~= nil or image_path(name) ~= nil
+end
+
+-- The names of the pictures of each tag: `kitty happy` for images/kitty happy.png.
+local names_of = nil
+
+local function names_with(tag: string)
+    if not names_of then
+        names_of = {}
+        local function note(name: string)
+            local first = name:split(" ")[1]
+            names_of[first] = names_of[first] or {}
+            table.insert(names_of[first], name)
+        end
+        for _, path in kulisa.list("images") do
+            local name = path:match("^images/([^/]+)%.%a+$")
+            if name then
+                note(name)
             end
-            return path
+        end
+        for name in config.frames do
+            note(name)
         end
     end
-    return nil
+    return names_of[tag] or {}
+end
+
+-- The name of the picture for `words`, as in Ren'Py: the one called so, or the one that has them
+-- all and no others but words from `earlier` shows, where later ones count more. So `show kitty
+-- at left` keeps her happy when there is no plain kitty.png.
+--
+-- Or else the longest start of the words that is one (`bg park night` without its own image shows
+-- `bg park`), so a missing variant shows its plain image. Says once which name was missing (unless
+-- `quiet`).
+local missing_told = {}
+local function picture_name(words, earlier, quiet: boolean?): string?
+    local asked = table.concat(words, " ")
+    if exists(asked) then
+        return asked
+    end
+    local best, most = nil, -1
+    for _, name in names_with(words[1]) do
+        local has = {}
+        for _, word in name:split(" ") do
+            has[word] = true
+        end
+        local all, score = true, 0
+        for _, word in words do
+            all = all and has[word]
+            has[word] = nil
+        end
+        for i, word in earlier or {} do
+            if has[word] then
+                has[word] = nil
+                score += 2 ^ i
+            end
+        end
+        if all and next(has) == nil and score > most then
+            best, most = name, score
+        end
+    end
+    for n = #words - 1, 1, -1 do
+        local start = table.concat(words, " ", 1, n)
+        if not best and exists(start) then
+            best = start
+            if not quiet and not missing_told[asked] then
+                missing_told[asked] = true
+                print(`no image \`{asked}\`; showing \`{start}\``)
+            end
+        end
+    end
+    return best
 end
 
 -- The layers of images/<tag>/ as { name = { look = path } }, sorted by folder, or nil.
@@ -137,18 +202,39 @@ function stage.layer_images(words, layers, earlier)
     return images, missing
 end
 
--- The base image with a child sprite per layer, all the size of the base.
-local function layered_sprite(words, layers, earlier)
+-- The images for `words`: one, the ones to stack for a layered character (the first of them sets
+-- the size), or the ones that `frames` shows one after another. Nil when there are none.
+local function find_images(words, earlier, quiet: boolean?)
     local tag = words[1]
-    local node = kulisa.sprite({ parent = sprite_layer, image = `images/{tag}/base.png` })
-    local images, missing = stage.layer_images(words, layers, earlier)
-    for i, path in images do
-        kulisa.sprite({ parent = node, image = path, z = i })
+    local layers = layer_folders(tag)
+    if layers and not exists(table.concat(words, " ")) then
+        local images, missing = stage.layer_images(words, layers, earlier)
+        if not quiet then
+            for _, look in missing do
+                print(`{tag} has no look \`{look}\` in images/{tag}/`)
+            end
+        end
+        table.insert(images, 1, `images/{tag}/base.png`)
+        return images
     end
-    for _, look in missing do
-        print(`{tag} has no look \`{look}\` in images/{tag}/`)
+    local name = picture_name(words, earlier, quiet)
+    if not name then
+        return nil
     end
-    return node
+    local frames = config.frames[name]
+    local images = { name = name, sheet = config.sheets[name], frames = frames }
+    for _, frame in frames or { { name } } do
+        local path = image_path(frame[1])
+        if path then
+            table.insert(images, path)
+        else
+            if not quiet then
+                print(`no image \`{frame[1]}\` for config.frames["{name}"]`)
+            end
+            return nil
+        end
+    end
+    return images
 end
 
 -- A labelled gray box for images that do not exist yet.
@@ -161,69 +247,125 @@ local function placeholder(parent, words, w: number, h: number)
     return box
 end
 
--- Scales the background to cover what the window shows (wider screens see more of it).
-local function fit_background()
-    if not background or background.kind == "group" then
-        return
-    end
-    local vx, vy, vw, vh = kulisa.screen:visible()
-    local iw, ih = background.width, background.height
-    -- Room to move for tilt parallax, so the edges never show.
-    local m = tilt.margin()
-    vx, vy, vw, vh = vx - m, vy - m, vw + 2 * m, vh + 2 * m
-    if background.image == nil then
-        iw, ih = 100, 100
-    end
-    local s = math.max(vw / iw, vh / ih)
-    background.scale = s
-    background.x = vx + (vw - iw * s) / 2
-    background.y = vy + (vh - ih * s) / 2
+-- Shows the images of a config.frames entry in a sprite, one after another.
+local function play_frames(node, images)
+    kulisa.spawn(function()
+        repeat
+            for i, frame in images.frames do
+                if not node:exists() then
+                    return
+                end
+                node.image = images[i]
+                kulisa.wait(frame[2])
+            end
+        until images.frames.loop == false
+    end)
 end
 
-local function set_background(words)
-    if background then
-        background:remove()
-        background = nil
+-- Scales the picture: a background covers what the window shows (wider screens see more of it),
+-- a character has the scale of its tag.
+local function fit(entry)
+    local node, scale = entry.picture, 1
+    if entry.covers then
+        local _, _, w, h = moves.area(entry)
+        scale = math.max(w / node.width, h / node.height)
+    elseif node.image then
+        scale = config.sprite_scale[entry.words[1]] or config.sprite_scale.default or 1
     end
-    if words == nil or #words == 0 then
+    node.scale = scale
+    entry.width, entry.height = node.width * scale, node.height * scale
+    moves.put(entry)
+end
+
+-- Gives an entry the picture for `words`, if it is not the one there now.
+local function dress(entry, words, earlier)
+    entry.words = words
+    local name = table.concat(words, " ")
+    local solid = SOLIDS[name]
+    local images = if solid then nil else find_images(words, earlier)
+    local key = if images then images.name or table.concat(images, "\n") else name
+    if entry.key == key then
         return
     end
-    local solid = SOLIDS[words[1]]
-    if solid and #words == 1 then
-        background = kulisa.sprite({ parent = bg_layer, tint = solid })
-    else
-        local path = closest_path(words)
-        if path then
-            background = kulisa.sprite({ parent = bg_layer, image = path })
+    if entry.picture then
+        entry.picture:remove()
+    end
+    local parent, node = entry.effect, nil
+    if images then
+        node = kulisa.sprite({ parent = parent, image = images[1] })
+        if images.frames then
+            play_frames(node, images)
+        elseif images.sheet then
+            kulisa.frames(node, images.sheet)
         else
-            background = kulisa.group({ parent = bg_layer })
-            placeholder(background, words, W, H)
-            background.x, background.y = 0, 0
-            return
+            for i = 2, #images do
+                kulisa.sprite({ parent = node, image = images[i], z = i })
+            end
         end
+    elseif solid then
+        node = kulisa.sprite({ parent = parent, width = W, height = H, tint = solid })
+    elseif entry.background then
+        node = placeholder(parent, words, W, H)
+    else
+        node = placeholder(parent, words, 400, 700)
     end
-    fit_background()
+    entry.key, entry.picture = key, node
+    -- So does a color, like `show black`.
+    entry.covers = entry.background or solid ~= nil
+    fit(entry)
 end
 
-local function place(entry)
-    local node = entry.node
-    local at = entry.at or config.default_position
-    local x = config.positions[at]
-    if x == nil then
-        print(`unknown position \`{at}\`; using {config.default_position}`)
-        x = config.positions[config.default_position]
+local function add(tag: string, behind: boolean)
+    local holder = kulisa.group({ parent = if behind then bg_layer else sprite_layer })
+    local entry = {
+        background = behind, covers = behind,
+        holder = holder, effect = kulisa.group({ parent = holder }),
+        slide = { x = 0, y = 0 },
+    }
+    entry.pose = moves.pose(entry)
+    if behind then
+        background = entry
+    else
+        order += 1
+        holder.z = order
+        shown[tag] = entry
     end
-    local s = config.sprite_scale[entry.words[1]] or config.sprite_scale.default or 1
-    -- Pivot at the feet, so animations scale and turn the character where it stands.
-    node.origin_x, node.origin_y = node.width / 2, node.height
-    node.scale = s
-    node.x = W * x
-    node.y = H
+    return entry
+end
+
+-- The scene's own tag is the background: `show bg night` changes it behind the characters.
+local function find(tag: string)
+    return if background and background.words[1] == tag then background else shown[tag]
+end
+
+-- Ends the changes that one transition is about.
+local function settle()
+    before = nil
+    for _, entry in leaving do
+        moves.remove(entry)
+    end
+    leaving = {}
+end
+
+-- Notes where the characters stand, before the first of those changes.
+local function remember()
+    if before then
+        return
+    end
+    before = {}
+    for tag, entry in shown do
+        local x, y = moves.feet(entry)
+        before[tag] = { x = x, y = y }
+    end
+end
+
+local function skipping(): boolean
+    return state.mode:peek() == "skip" or kulisa.input.down("control")
 end
 
 -- Plays the story's `transform` on a shown tag; nil stops it, back where it stands.
 function stage.animate(tag: string, name: string?, instant: boolean?)
-    local entry = shown[tag]
+    local entry = find(tag)
     if not entry then
         print(`animate: \`{tag}\` is not on stage`)
         return
@@ -232,88 +374,81 @@ function stage.animate(tag: string, name: string?, instant: boolean?)
         entry.anim.cancel(true)
         entry.anim = nil
     end
-    entry.anim_name = name
     if name then
-        entry.anim = kulisa.animate(entry.node, name, { instant = instant or state.mode:peek() == "skip" })
+        local animation = kulisa.story.transform(name)
+        -- One that repeats has no end to jump to.
+        instant = (instant or skipping()) and animation.times ~= 0
+        entry.anim = kulisa.animate(entry.effect, animation, { instant = instant })
     end
 end
 
--- `earlier`: the looks a layered character keeps from before (the story's `show` gives them).
-function stage.show(words, at: string?, earlier)
-    local tag = words[1]
-    local old = shown[tag]
-    local z = nil
-    if old then
-        z = old.node.z
-        if old.anim then
-            old.anim.cancel()
-        end
-        old.node:remove()
-    end
-    local layers = layer_folders(tag)
-    local path = if layers then image_path(words) else closest_path(words)
-    local node
-    if path then
-        node = kulisa.sprite({ parent = sprite_layer, image = path })
-        local sheet = config.sheets and config.sheets[table.concat(words, " ")]
-        if sheet then
-            kulisa.frames(node, sheet)
-        end
-    elseif layers then
-        node = layered_sprite(words, layers, earlier)
-        path = true
-    else
-        node = kulisa.group({ parent = sprite_layer })
-        placeholder(node, words, 400, 700)
-    end
-    order += 1
-    node.z = z or order
-    local entry = { node = node, words = words, at = at or (old and old.at) }
-    shown[tag] = entry
-    if path then
-        place(entry)
-    else
-        local x = config.positions[entry.at or config.default_position] or 0.5
-        node.x, node.y = W * x - 200, H - 700
-    end
-    -- A new look keeps playing what the old one played.
-    if old and old.anim_name then
-        stage.animate(tag, old.anim_name)
-    end
+-- Shows `words` at a place and plays `steps` from there; without a place or steps, it goes on with
+-- what it was doing. `earlier` are the looks from before (the story's `show` gives them).
+function stage.show(words, at: string?, earlier, steps)
+    remember()
+    local entry = find(words[1]) or add(words[1], false)
+    dress(entry, words, earlier)
+    moves.go(entry, at, steps, skipping())
 end
 
 function stage.hide(tag: string)
-    local entry = shown[tag]
-    if entry then
-        entry.node:remove()
+    remember()
+    local entry = find(tag)
+    if not entry then
+        return
+    end
+    -- A transition may still take it off the stage.
+    entry.holder.visible = false
+    table.insert(leaving, entry)
+    if entry == background then
+        background = nil
+    else
         shown[tag] = nil
     end
 end
 
-function stage.clear()
+function stage.scene(words, at: string?, steps)
     for tag in shown do
         stage.hide(tag)
     end
-    set_background(nil)
+    if background then
+        stage.hide(background.words[1])
+    end
+    if words and #words > 0 then
+        local entry = add(words[1], true)
+        dress(entry, words)
+        moves.go(entry, at, steps, skipping())
+    end
 end
 
-function stage.scene(words)
-    for tag in shown do
-        stage.hide(tag)
-    end
-    set_background(words)
+function stage.clear()
+    waiting = {}
+    stage.scene(nil)
+    settle()
 end
 
 -- Rebuilds everything after a rollback or load (no transitions).
 function stage.restore(s)
     stage.clear()
-    set_background(s.scene)
-    for _, item in s.shown do
-        stage.show(item.image, item.at, item.earlier)
+    local function restore(item, behind: boolean)
+        local entry = add(item.image[1], behind)
+        dress(entry, item.image, item.earlier)
+        moves.go(entry, item.at)
+        for name, v in item.pose do
+            entry.pose[name] = v
+        end
+        moves.put(entry)
+        -- What repeats starts over, and the rest is where it ended.
+        moves.go(entry, nil, item.moves)
         if item.anim then
-            -- Where a one-shot ended; a loop starts over.
             stage.animate(item.image[1], item.anim, true)
         end
+    end
+    if s.background then
+        restore(s.background, true)
+    end
+    for _, item in s.shown do
+        restore(item, false)
     end
 end
 
@@ -344,7 +479,7 @@ function stage.side(tag: string)
             return images
         end
     end
-    local path = image_path({ "side", tag, table.unpack(looks) }) or image_path({ "side", tag })
+    local path = image_path(table.concat({ "side", tag, table.unpack(looks) }, " ")) or image_path(`side {tag}`)
     return path and { path } or nil
 end
 
@@ -357,16 +492,8 @@ function stage.predict(label: string?)
     end
     local paths = {}
     for _, words in upcoming do
-        local tag = words[1]
-        local layers = not SOLIDS[tag] and layer_folders(tag)
-        local path = if layers then image_path(words) elseif SOLIDS[tag] then nil else closest_path(words, true)
-        if path then
+        for _, path in ipairs(find_images(words, nil, true) or {}) do
             table.insert(paths, path)
-        elseif layers then
-            table.insert(paths, `images/{tag}/base.png`)
-            for _, p in stage.layer_images(words, layers) do
-                table.insert(paths, p)
-            end
         end
     end
     kulisa.preload(paths)
@@ -380,35 +507,38 @@ function stage.transition(name: string)
         print(`unknown transition \`{name}\`; add it to config.transitions`)
         return
     end
-    local instant = not prefs.get("transitions") or state.mode:peek() == "skip" or kulisa.input.down("control")
-    state.transition = kulisa.screen:transition({
-        shader = t.shader,
-        time = if instant then 0 else t.time,
-        ease = t.ease,
-        params = t.params,
-        mask = t.mask,
-    })
+    local time = if skipping() or not prefs.get("transitions") then 0 else t.time
+    if state.transition then
+        state.transition:skip()
+    end
+    if t.move then
+        state.transition = moves.slide(t, shown, before or {}, leaving, time)
+        leaving = {}
+    elseif t.shake then
+        state.transition = moves.shake(t, time)
+    else
+        state.transition = kulisa.screen:transition({
+            shader = t.shader,
+            time = time,
+            ease = t.ease,
+            params = t.params,
+            mask = t.mask,
+        })
+    end
+    settle()
     state.busy:set(not state.transition.done)
 end
 
-kulisa.on("update", function()
-    if state.busy:peek() and (state.transition == nil or state.transition.done) then
-        state.busy:set(false)
-        if state.window_after then
-            state.window_after = false
-            state.window:set(true)
-        end
+-- Makes a change the story asked for.
+local function change(e)
+    if e.with and e.kind ~= "with" then
+        -- This transition is only about this change.
+        settle()
     end
-end)
-
--- Story stage events.
-function stage.event(e)
     if e.kind == "scene" then
-        stage.scene(e.image)
-        -- Window auto: the text box waits for the next line.
-        state.window:set(false)
+        stage.scene(e.image, e.at, e.moves)
     elseif e.kind == "show" then
-        stage.show(e.image, e.at, e.earlier)
+        stage.show(e.image, e.at, e.earlier, e.moves)
     elseif e.kind == "hide" then
         stage.hide(e.tag)
     elseif e.kind == "animate" then
@@ -419,7 +549,74 @@ function stage.event(e)
     end
 end
 
-kulisa.on("resize", fit_background)
-kulisa.on("display", fit_background)
+-- Story stage events. As in Ren'Py, transitions play one after another.
+function stage.event(e)
+    if e.kind == "scene" then
+        -- Window auto: the text box waits for the next line.
+        state.window:set(false)
+    end
+    if state.busy:peek() then
+        table.insert(waiting, e)
+    else
+        change(e)
+    end
+end
+
+-- Goes on with the changes that waited. After the last transition nothing has to wait: what changes
+-- there shows with it.
+local function go_on(running: boolean)
+    local events, more = waiting, false
+    for _, e in events do
+        more = more or e.with ~= nil
+    end
+    if running and more then
+        return
+    end
+    waiting = {}
+    if more then
+        kulisa.screen:freeze()
+    end
+    for _, e in events do
+        if more and state.busy:peek() then
+            table.insert(waiting, e)
+        else
+            if e.with and e.kind ~= "with" then
+                kulisa.screen:freeze()
+            end
+            change(e)
+        end
+    end
+end
+
+kulisa.on("update", function()
+    if before then
+        settle()
+    end
+    if not state.busy:peek() then
+        return
+    end
+    local running = not state.transition.done
+    if not running then
+        state.busy:set(false)
+    end
+    if #waiting > 0 then
+        go_on(running)
+    end
+    if state.window_after and not state.busy:peek() then
+        state.window_after = false
+        state.window:set(true)
+    end
+end)
+
+local function refit()
+    if background then
+        fit(background)
+    end
+    for _, entry in shown do
+        fit(entry)
+    end
+end
+kulisa.on("resize", refit)
+kulisa.on("display", refit)
 
 return stage

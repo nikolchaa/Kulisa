@@ -38,16 +38,32 @@ config.skip_delay = 0.06
 -- History keeps this many lines.
 config.history_size = 250
 
--- Named positions for `show x at left`: where the sprite's center sits (0 = left edge of
--- the design area, 1 = right edge).
+-- Named positions for `show x at left`. A number is where the character's center is: 0 is the
+-- left edge of the design area, 1 the right one, and the feet are on the bottom edge. A table can
+-- say more, in the words of the story: pos_x and pos_y are a point of the screen, anchor_x and
+-- anchor_y the point of the picture that is there, align_x and align_y both at once.
 config.positions = {
     left = 0.18,
     midleft = 0.33,
     center = 0.5,
     midright = 0.67,
     right = 0.82,
+    truecenter = { align_y = 0.5 },
+    -- Out of sight, right beside the screen.
+    offscreenleft = { pos_x = 0, anchor_x = 1 },
+    offscreenright = { pos_x = 1, anchor_x = 0 },
 }
 config.default_position = "center"
+
+-- The same for backgrounds, which cover the screen: `scene bg valley at left` shows the left end
+-- of a picture that is wider than the screen, or of one that `scale` makes bigger.
+config.background_positions = {
+    center = { align_x = 0.5, align_y = 0.5 },
+    left = { align_x = 0 },
+    right = { align_x = 1 },
+    top = { align_y = 0 },
+    bottom = { align_y = 1 },
+}
 
 -- How big characters are drawn (their images are scaled by this), per tag; `default` for the rest.
 config.sprite_scale = {
@@ -71,10 +87,33 @@ config.transitions = {
     swirl = { shader = "shaders/wipe.wgsl", time = 1.2, params = { 5, 0.12 } },
     -- Mode 4 dissolves along any grayscale image (darker first), for example:
     -- heart = { shader = "shaders/wipe.wgsl", time = 1.0, params = { 4, 0.1 }, mask = "masks/heart.png" },
+    -- Shake the picture by this much, sideways and up and down.
+    hpunch = { shake = { 15, 0 }, time = 0.275 },
+    vpunch = { shake = { 0, 10 }, time = 0.275 },
+    -- Slide characters to their new places.
+    move = { move = true, time = 0.5 },
+    ease = { move = true, time = 0.5, ease = "in_out_sine" },
 }
+-- `moveinleft` also brings new characters in from the left, and `moveoutleft` takes those that
+-- leave out there. There is one for each side, and the same with `ease`, which is softer.
+for side, place in {
+    left = { pos_x = 0, anchor_x = 1 },
+    right = { pos_x = 1, anchor_x = 0 },
+    top = { pos_y = 0, anchor_y = 1 },
+    bottom = { pos_y = 1, anchor_y = 0 },
+} do
+    config.transitions["movein" .. side] = { move = true, time = 0.5, enter = place }
+    config.transitions["moveout" .. side] = { move = true, time = 0.5, leave = place }
+    config.transitions["easein" .. side] = { move = true, time = 0.5, ease = "out_sine", enter = place }
+    config.transitions["easeout" .. side] = { move = true, time = 0.5, ease = "in_sine", leave = place }
+end
 
 -- Sprite sheets by image name: config.sheets["kitty walk"] = { cols = 4, rows = 2, fps = 8 }.
 config.sheets = {}
+
+-- Pictures that show one image after another, each for some seconds, and over again unless
+-- `loop = false`: config.frames["kitty blink"] = { { "kitty open", 3 }, { "kitty shut", 0.15 } }.
+config.frames = {}
 
 -- The longest answer an `input` prompt takes, in characters.
 config.input_length = 40

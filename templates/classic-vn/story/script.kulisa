@@ -10,7 +10,7 @@ label start:
     "Afternoon sun had found the kitchen counter, and someone small had found the sun."
     show kitty neutral at left with dissolve
     kitty "Mrrp? You're new here. Are you here about the counter too?"
-    show fluffy left at midright with dissolve
+    show fluffy left at midright with moveinright
     fluffy "Nobody is here about the counter. The counter is {i}off limits{/i}."
     show kitty happy
     kitty "Which is exactly why the treats live up there. Want one?"
@@ -34,6 +34,8 @@ label playroom:
     else:
         kitty "You never did get that treat."
     kitty "Come back tomorrow? I'll show you the tunnel."
-    hide kitty with dissolve
+    # Steps below a `show` move what it shows. She stays where they end: out of sight.
+    show kitty happy:
+        at offscreenright over 1.5 in_sine
     "{w=0.3}The end. {size=0.8}Try the quick menu: Back, History, Skip and Auto.{/size}"
     return
