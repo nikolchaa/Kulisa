@@ -147,6 +147,19 @@ kulisa.story.start()
 "#;
 
 #[test]
+fn text_without_a_font_is_an_error_to_read() {
+    let ui = b"kulisa.ui.screen('hud', function() return kulisa.ui.text{ text = 'Hi' } end)\nkulisa.ui.show('hud')";
+    for main in [&b"kulisa.text{ text = '' }\nkulisa.text{ text = 'Hi' }"[..], ui] {
+        let dir = folder(&[("main.luau", main)]);
+        let Some(mut g) = dev_game(&dir) else { return };
+        g.frame(0.016);
+        g.render();
+        let errors = g.shown_errors();
+        assert!(errors[0].contains("load_font") && errors[0].contains("main.luau:2"), "{errors:?}");
+    }
+}
+
+#[test]
 fn reloads_stories_in_place() {
     let dir = folder(&[
         ("main.luau", STORY_MAIN),

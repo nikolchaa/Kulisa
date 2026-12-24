@@ -665,7 +665,7 @@ Properties every widget takes:
   browsers it does nothing; images decode when they are used.
 - `kulisa.load_shader(path)` → shader. Cached.
 - `kulisa.load_font(path)` → the family names it added (use them as `font`). The engine
-  bundles no fonts.
+  bundles no fonts, so load one before showing text.
 - `kulisa.read_text(path)`, `kulisa.exists(path)`, `kulisa.list(dir)`. The answers of `exists`
   and `list` are kept (games ask on every line); live reload forgets them when files change.
 

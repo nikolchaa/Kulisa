@@ -166,6 +166,11 @@ impl TextSystem {
         self.fonts.db_mut().load_system_fonts();
     }
 
+    /// Whether any font is loaded. Without one, text lays out to nothing.
+    pub fn has_fonts(&self) -> bool {
+        !self.fonts.db().is_empty()
+    }
+
     /// Forgets cached glyph textures, e.g. after the renderer was recreated.
     pub fn clear_glyph_cache(&mut self) {
         self.glyphs.clear();
@@ -208,6 +213,9 @@ impl TextSystem {
         scale: f32,
     ) -> TextLayout {
         let scale = scale.max(0.01);
+        if !self.has_fonts() {
+            return TextLayout { scale, ..Default::default() };
+        }
         let reveal = reveal_table(rich);
         // Ruby needs room above its line.
         let line_height = style.line_height + if rich.ruby.is_empty() { 0.0 } else { 0.5 };
@@ -386,6 +394,12 @@ pub(crate) mod tests {
 
     fn style() -> TextStyle {
         TextStyle { font: Some("Inter".into()), size: 20.0, ..Default::default() }
+    }
+
+    #[test]
+    fn text_without_a_font_is_empty() {
+        let l = TextSystem::new().layout(&mut FakeSink::default(), &parse("a").unwrap(), &style(), 1.0);
+        assert!(l.glyphs.is_empty() && l.size == Vec2::ZERO);
     }
 
     #[test]

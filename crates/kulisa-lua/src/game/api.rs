@@ -448,12 +448,18 @@ pub(crate) fn node_size(st: &State, id: NodeId) -> mlua::Result<Vec2> {
     })
 }
 
+pub(super) const NO_FONT: &str = "there is no font to show text with; load one first, like \
+     `kulisa.load_font(\"fonts/MyFont.ttf\")` (the engine brings none)";
+
 /// Lays out a text node again (after its markup, style or the display scale changed).
 pub(crate) fn layout_text(st: &mut State, id: NodeId, restart: bool) -> Result<(), String> {
     let scale = st.scale();
     let State { texts, text, renderer, .. } = st;
     let Some(node) = texts.get_mut(&id) else { return Ok(()) };
     let rich = kulisa_text::parse(&node.markup).map_err(|e| format!("text markup {e}"))?;
+    if !rich.text.is_empty() && !text.has_fonts() {
+        return Err(NO_FONT.into());
+    }
     let elapsed = if restart { 0.0 } else { node.text.elapsed };
     node.text = TextBox::new(text.layout(renderer, &rich, &node.style, scale), node.text.typewriter);
     node.text.elapsed = elapsed;

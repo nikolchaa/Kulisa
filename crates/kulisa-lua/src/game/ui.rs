@@ -15,7 +15,7 @@ use mlua::{
     AnyUserData, Function, Lua, MetaMethod, Table, UserData, UserDataMethods, Value as LuaValue, Variadic,
 };
 
-use super::api::{NodeRef, color, image_arg, layout_text, number, rt, shared, with};
+use super::api::{NO_FONT, NodeRef, color, image_arg, layout_text, number, rt, shared, with};
 use super::{Shared, State, TextNode, report};
 
 /// The scene nodes of one widget.
@@ -404,6 +404,9 @@ impl Convert<'_> {
         match kind {
             Kind::Text => {
                 let mut tl = TextLook { markup: string(&self.get(t, "text")?)?, ..Default::default() };
+                if !tl.markup.is_empty() && !self.st.text.has_fonts() {
+                    return Err(mlua::Error::runtime(NO_FONT));
+                }
                 if let Some(v) = opt_num(&self.get(t, "size")?, "size")? {
                     tl.size = v;
                 }
