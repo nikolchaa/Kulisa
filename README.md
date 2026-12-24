@@ -17,9 +17,10 @@
   <a href="https://nikolchaa.github.io/Kulisa/">Docs</a> ·
   <a href="https://nikolchaa.github.io/Kulisa/play/">Play in the browser</a> ·
   <a href="#quick-start">Quick start</a> ·
-  <a href="docs/API.md">Luau API</a> ·
-  <a href="docs/DESIGN.md">Design</a> ·
-  <a href="#templates-and-demos">Templates and demos</a>
+  <a href="https://nikolchaa.github.io/Kulisa/guides/templates/">Templates</a> ·
+  <a href="https://nikolchaa.github.io/Kulisa/api/">Luau API</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
 ---
@@ -121,6 +122,11 @@ kulisa build web                         # or windows, linux, macos, android, io
 Builds land in `cat-tales/dist/<target>`. Any computer can build for Windows, Linux, macOS and the
 web, Android needs the Android SDK tools and a JDK, iOS a Mac with Xcode. `kulisa help` lists everything, including `kulisa import` for Ren'Py projects.
 
+What next? [Write your first scene](https://nikolchaa.github.io/Kulisa/start/first-game/), look up the
+[story language](https://nikolchaa.github.io/Kulisa/story/), or
+[make the template yours](https://nikolchaa.github.io/Kulisa/guides/templates/): its colors, fonts, pictures and
+menus. For everything else there is the [Luau API](https://nikolchaa.github.io/Kulisa/api/).
+
 ## Templates and demos
 
 <table>
@@ -166,8 +172,13 @@ the architecture and the reasons behind each decision.
 | [`crates/`](crates) | The engine: renderer, text, audio, story language and VM, UI, Luau bindings, runtime, CLI |
 | [`templates/`](templates) | Starting points for games (`kulisa new --template`) |
 | [`demos/`](demos) | Showcases, written only against the public API |
-| [`docs/`](docs) | [Luau API](docs/API.md), [design and decision log](docs/DESIGN.md), [brand](docs/brand/BRAND.md) |
-| [`site/`](site) | The [website](https://nikolchaa.github.io/Kulisa/): guides, the story language, playable demos |
+| [`site/`](site) | The [website](https://nikolchaa.github.io/Kulisa/): guides, the story language, the Luau API, playable demos |
+| [`docs/`](docs) | [Design and decision log](docs/DESIGN.md), [Ren'Py results](docs/RENPY.md), [brand](docs/brand/BRAND.md) |
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build the engine
+and what a change needs. [CHANGELOG.md](CHANGELOG.md) says what is new in each version.
 
 ## License
 

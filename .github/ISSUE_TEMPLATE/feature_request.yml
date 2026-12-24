@@ -1,0 +1,22 @@
+name: An idea for a feature
+description: Something you would like to do with Kulisa, and cannot.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What do you want to make?
+      description: Describe the scene, the screen or the step in your work. That helps us to find a good way.
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: How do you do it now?
+      description: Leave it empty if there is no way at all.
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could it look?
+      description: >-
+        If you have an idea: a line of a story, a piece of Luau, a picture, or how another engine does it.

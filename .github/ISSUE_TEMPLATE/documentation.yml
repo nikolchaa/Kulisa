@@ -1,0 +1,20 @@
+name: The documentation is unclear or wrong
+description: A page that you did not understand, a mistake, or something you could not find.
+labels: [documentation]
+body:
+  - type: input
+    id: page
+    attributes:
+      label: Which page?
+      description: Its address, or what you searched for if there is no page.
+      placeholder: https://nikolchaa.github.io/Kulisa/story/
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong or missing?
+      description: >-
+        Tell us what you wanted to do and where you got stuck. "I did not understand this sentence" is a good report.
+    validations:
+      required: true

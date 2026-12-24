@@ -103,6 +103,8 @@ export default defineConfig({
 					label: 'Reference',
 					items: [
 						{ label: 'Performance', slug: 'performance' },
+						{ label: 'Changelog', link: 'https://github.com/nikolchaa/Kulisa/blob/main/CHANGELOG.md', attrs: { target: '_blank' } },
+						{ label: 'Contributing', link: 'https://github.com/nikolchaa/Kulisa/blob/main/CONTRIBUTING.md', attrs: { target: '_blank' } },
 						{ label: 'Design and decisions', link: 'https://github.com/nikolchaa/Kulisa/blob/main/docs/DESIGN.md', attrs: { target: '_blank' } },
 					],
 				},

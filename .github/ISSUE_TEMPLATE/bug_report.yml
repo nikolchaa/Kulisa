@@ -1,0 +1,63 @@
+name: Something is broken
+description: A crash, an error, or something that does not do what the documentation says.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for telling us. Simple English is fine. You can drag pictures and files into the fields.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens?
+      description: And what did you expect instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it too?
+      description: >-
+        The steps, or the smallest piece of a story or script that shows it. A small game folder as a ZIP file is
+        perfect.
+      placeholder: |
+        1. kulisa new "Test" --dir test
+        2. Put these lines into story/script.kulisa: ...
+        3. kulisa run
+    validations:
+      required: true
+  - type: textarea
+    id: messages
+    attributes:
+      label: Messages
+      description: The error on the screen, or what `kulisa` writes in the terminal. Leave it empty if there is nothing.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Version of Kulisa
+      description: "`kulisa version` shows it."
+      placeholder: kulisa 0.3.1
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Where does it happen?
+      description: Choose more than one if you tried it.
+      multiple: true
+      options:
+        - Windows
+        - Linux
+        - macOS
+        - Web browser
+        - Android
+        - iPhone or iPad
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Your device
+      description: The version of the system. For problems with pictures or speed also the graphics card, for the web the browser.
+      placeholder: Windows 11, NVIDIA RTX 3060

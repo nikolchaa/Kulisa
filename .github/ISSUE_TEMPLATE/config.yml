@@ -1,0 +1,6 @@
+# Questions and everything else that fits no form go into a blank issue.
+blank_issues_enabled: true
+contact_links:
+  - name: Read the documentation
+    url: https://nikolchaa.github.io/Kulisa/
+    about: How to install Kulisa, the story language, the Luau API and guides.
