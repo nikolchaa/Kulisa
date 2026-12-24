@@ -23,7 +23,7 @@ pub use device::{
     system_language,
 };
 #[cfg(target_arch = "wasm32")]
-pub use device::{web_fullscreen, web_lock_orientation, web_safe_area, web_touch};
+pub use device::{web_fullscreen, web_lock_orientation, web_safe_area, web_screen_turns, web_touch};
 pub use steam::{SteamApi, connect as steam_connect};
 pub use storage::Storage;
 #[cfg(not(target_arch = "wasm32"))]

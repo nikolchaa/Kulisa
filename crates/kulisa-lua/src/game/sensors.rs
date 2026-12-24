@@ -73,7 +73,7 @@ pub(super) fn install(lua: &Lua, k: &Table) -> mlua::Result<()> {
             with(lua, |st| Ok(st.sensors.motion.map(|m| m.rate).map_or((None, None, None), triple)))
         })?,
     )?;
-    // gravity() -> x, y, z m/s², the direction gravity pulls in the device frame.
+    // gravity() -> x, y, z m/s², the direction gravity pulls in the screen's frame.
     s.set(
         "gravity",
         lua.create_function(|lua, ()| {

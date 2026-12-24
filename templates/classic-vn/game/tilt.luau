@@ -3,18 +3,16 @@
 -- Preferences ("Tilt parallax"); `config.tilt` tunes it. Devices without motion sensors
 -- (desktops) never move.
 --
--- The screen's frame comes from gravity, not from the sensor axes: a phone held sideways for a
--- landscape game reads its tilt in its upright frame, so the axis gravity pulls along most
--- picks which way is down (snapped to 90 degrees, as the system does when it rotates the
--- screen). The neutral pose follows the player's hands slowly, so how the device is held does
--- not matter, only how it moves.
+-- Down is the screen edge gravity pulls toward most, which is not always the bottom one: a
+-- player lying on their side holds the phone sideways. The neutral pose follows the player's
+-- hands slowly, so how the device is held does not matter, only how it moves.
 
 local config = require("game/config")
 local prefs = require("game/prefs")
 
 local tilt = {}
 
--- The screen's down direction in the device frame (x, y), snapped to an axis.
+-- Which way is down on the screen (x, y), snapped to an edge.
 local down_x, down_y = 0, -1
 local base_roll, base_pitch = nil, nil
 local off_x, off_y = 0, 0 -- smoothed camera offset, game pixels
@@ -81,7 +79,7 @@ local function target(dt: number, on: boolean): (number, number)
         return 0, 0
     end
     snap(gx, gy)
-    -- The screen's right, in the device frame: down turned a quarter.
+    -- Down turned a quarter: the edge to the right of it.
     local right_x, right_y = -down_y, down_x
     local along = gx * down_x + gy * down_y
     -- Leaning: right edge down is positive. Pitch: the top leaning away is positive.

@@ -71,6 +71,22 @@ impl MotionSensors {
     }
 }
 
+/// How the system has turned the screen from portrait, in quarter turns.
+pub fn screen_turns() -> Option<u8> {
+    MainThreadMarker::new()?;
+    // SAFETY: on the main thread; plain getters of live UIKit objects. The app has one window,
+    // so one scene.
+    let orientation: isize = unsafe {
+        let app: Retained<AnyObject> = msg_send_id![class!(UIApplication), sharedApplication];
+        let scenes: Retained<AnyObject> = msg_send_id![&*app, connectedScenes];
+        let scene: Option<Retained<AnyObject>> = msg_send_id![&*scenes, anyObject];
+        msg_send![&*scene?, interfaceOrientation]
+    };
+    // `UIInterfaceOrientation`: portrait, upside down, and landscape with the device turned
+    // counterclockwise (home button on the right) and clockwise.
+    [1, 3, 2, 4].iter().position(|o| *o == orientation).map(|turns| turns as u8)
+}
+
 /// The keyboard's height in points, as bits of an `f32` (the notification may arrive on any
 /// thread the system picks; reads happen on the main thread).
 static KEYBOARD: AtomicU32 = AtomicU32::new(0);

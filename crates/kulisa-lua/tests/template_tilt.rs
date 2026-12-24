@@ -43,17 +43,15 @@ fn tilting_a_phone_moves_the_scene() {
     let margin: f32 = g.eval("t", "return require('game/tilt').margin()").unwrap();
     assert!(margin > 0.0);
 
-    // Held sideways for the landscape game: gravity along the device's x axis. That pose is
-    // neutral, whatever it is.
-    gravity(&mut g, [-G, 0.0, 0.0]);
+    // Held upright. That pose is neutral, whatever it is.
+    gravity(&mut g, [0.0, -G, 0.0]);
     frames(&mut g, 20);
     let (x, y) = offset(&g);
     assert!(x.abs() < 0.5 && y.abs() < 0.5, "a steady pose is neutral: {x} {y}");
 
-    // Leaning the screen's right edge down by 10 degrees (in the device frame, gravity turns
-    // toward -y when the phone lies on its left side) moves the camera right only.
+    // Leaning the right edge down by 10 degrees moves the camera right only.
     let a = 10f32.to_radians();
-    gravity(&mut g, [-G * a.cos(), -G * a.sin(), 0.0]);
+    gravity(&mut g, [G * a.sin(), -G * a.cos(), 0.0]);
     frames(&mut g, 10);
     let (x, y) = offset(&g);
     assert!(x > 8.0 && y.abs() < 1.0, "lean right: {x} {y}");
@@ -61,22 +59,27 @@ fn tilting_a_phone_moves_the_scene() {
     assert!((moved - x).abs() < 0.01, "the camera moved by the offset: {moved} {x}");
 
     // Back level, then the top edge leaning away moves it up.
-    gravity(&mut g, [-G, 0.0, 0.0]);
+    gravity(&mut g, [0.0, -G, 0.0]);
     frames(&mut g, 60);
-    gravity(&mut g, [-G * a.cos(), 0.0, -G * a.sin()]);
+    gravity(&mut g, [0.0, -G * a.cos(), -G * a.sin()]);
     frames(&mut g, 10);
     let (x, y) = offset(&g);
     assert!(y < -8.0 && x.abs() < 2.0, "lean back: {x} {y}");
 
-    // Turned upright (portrait): the screen's frame follows, and the new pose is neutral.
-    gravity(&mut g, [0.0, -G, 0.0]);
+    // Lying down, the screen's left edge is the low one: that pose is neutral too, and leaning
+    // still moves the camera sideways.
+    gravity(&mut g, [-G, 0.0, 0.0]);
     frames(&mut g, 80);
     let (x, y) = offset(&g);
-    assert!(x.abs() < 1.0 && y.abs() < 1.0, "upright is neutral too: {x} {y}");
+    assert!(x.abs() < 1.0 && y.abs() < 1.0, "neutral on the side: {x} {y}");
+    gravity(&mut g, [-G * a.cos(), -G * a.sin(), 0.0]);
+    frames(&mut g, 10);
+    let (x, y) = offset(&g);
+    assert!(x > 8.0 && y.abs() < 1.0, "lean on the side: {x} {y}");
 
     // Switched off in Preferences: the camera goes back and the sensors stop.
     g.eval::<()>("t", "require('game/tilt').set(false)").unwrap();
-    gravity(&mut g, [-G * a.cos(), -G * a.sin(), 0.0]);
+    gravity(&mut g, [G * a.sin(), -G * a.cos(), 0.0]);
     frames(&mut g, 40);
     let (x, y) = offset(&g);
     assert!(x == 0.0 && y == 0.0, "off: {x} {y}");

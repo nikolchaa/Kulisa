@@ -171,6 +171,21 @@ pub fn insets(app: &AndroidApp) -> Option<[f32; 4]> {
     result
 }
 
+/// How the system has turned the screen from its natural orientation, in quarter turns
+/// (`Surface.ROTATION_*`).
+pub fn screen_turns() -> Option<u8> {
+    let app = app()?;
+    let env = Env::attach(&app)?;
+    let activity = app.activity_as_ptr() as jobject;
+    let manager = env.call_object(activity, c"getWindowManager", c"()Landroid/view/WindowManager;", &[])?;
+    let display = env.call_object(manager, c"getDefaultDisplay", c"()Landroid/view/Display;", &[]);
+    env.drop_ref(manager);
+    let display = display?;
+    let turns = env.call_int(display, c"getRotation");
+    env.drop_ref(display);
+    u8::try_from(turns?).ok()
+}
+
 impl Env {
     fn new_string(&self, s: &CStr) -> Option<jobject> {
         // SAFETY: `s` is a valid C string; the local reference is freed by the caller.

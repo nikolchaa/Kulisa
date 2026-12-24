@@ -117,8 +117,9 @@ pub fn web_safe_area() -> [f32; 4] {
     get().unwrap_or([0.0; 4])
 }
 
-/// A reading of the motion sensors, in the device frame: x to the right of the screen, y
-/// up the screen, z out of it.
+/// A reading of the motion sensors: x to the right of the screen, y up it, z out of it. The
+/// sensors give it for a device held in its natural orientation; [`Motion::turned`] follows the
+/// screen from there.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Motion {
     /// Rotation speed around the x, y and z axes in radians per second.
@@ -136,6 +137,29 @@ impl Motion {
         let (b, g) = (beta.to_radians(), gamma.to_radians());
         [G * g.sin() * b.cos(), -G * b.sin(), -G * g.cos() * b.cos()]
     }
+
+    /// The reading for a screen the system has turned by `turns` quarter turns, which it does
+    /// when the device itself is turned counterclockwise (Android's `ROTATION_90` is 1).
+    pub fn turned(self, turns: u8) -> Motion {
+        let turn = |[x, y, z]: [f32; 3]| match turns % 4 {
+            0 => [x, y, z],
+            1 => [-y, x, z],
+            2 => [-x, -y, z],
+            _ => [y, -x, z],
+        };
+        Motion { rate: turn(self.rate), gravity: turn(self.gravity) }
+    }
+}
+
+/// How the browser has turned the page from the device's natural orientation, in quarter turns
+/// (see [`Motion::turned`]).
+#[cfg(target_arch = "wasm32")]
+pub fn web_screen_turns() -> u8 {
+    let Some(window) = web_sys::window() else { return 0 };
+    let angle = window.screen().ok().and_then(|s| s.orientation().angle().ok());
+    // Safari before 16.4 only has `window.orientation`, from -90 to 180.
+    let angle = angle.map_or_else(|| window.orientation() as i32, i32::from);
+    (angle.rem_euclid(360) / 90) as u8
 }
 
 #[cfg(test)]
@@ -149,5 +173,22 @@ mod tests {
         assert!(near(Motion::gravity_from_angles(0.0, 0.0), [0.0, 0.0, -g]), "flat, face up");
         assert!(near(Motion::gravity_from_angles(90.0, 0.0), [0.0, -g, 0.0]), "upright");
         assert!(near(Motion::gravity_from_angles(0.0, 90.0), [g, 0.0, 0.0]), "right side down");
+    }
+
+    #[test]
+    fn readings_turn_with_the_screen() {
+        let g = 9.8;
+        // What the sensors read with the device's top edge up, to the left (turned
+        // counterclockwise), down and to the right. On the screen, down is always down.
+        for (turns, gravity) in
+            [[0.0, -g, 0.0], [-g, 0.0, 0.0], [0.0, g, 0.0], [g, 0.0, 0.0]].iter().enumerate()
+        {
+            let m = Motion { rate: [0.0, 0.0, 1.0], gravity: *gravity }.turned(turns as u8);
+            assert_eq!(m.gravity, [0.0, -g, 0.0], "{turns}");
+            assert_eq!(m.rate, [0.0, 0.0, 1.0], "turning in the screen's plane is the same");
+        }
+        // Held sideways, the screen's right edge dips: the device's top or bottom edge does.
+        let lean = |turns, gravity| Motion { rate: [0.0; 3], gravity }.turned(turns).gravity[0];
+        assert!(lean(1, [-g, -1.0, 0.0]) > 0.0 && lean(3, [g, 1.0, 0.0]) > 0.0);
     }
 }

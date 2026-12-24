@@ -1,7 +1,14 @@
 //! Motion sensors across platforms: the NDK on Android, CoreMotion on iOS and DeviceMotion
 //! events in browsers. Desktops have none.
 
+use std::time::Duration;
+
 use kulisa_platform::Motion;
+use web_time::Instant;
+
+/// How often to ask how the screen is turned: it costs more than a reading, and the system
+/// takes longer than this to turn it.
+const ASK_TURNS: Duration = Duration::from_millis(200);
 
 /// Whether this platform can read motion sensors at all (`touch`: a browser on a touch screen).
 pub fn available(_touch: bool) -> bool {
@@ -14,6 +21,20 @@ pub struct Sensors {
     #[cfg(target_os = "ios")]
     ios: Option<crate::ios::MotionSensors>,
     on: bool,
+    /// How the screen is turned, in quarter turns, and when that was asked.
+    turns: (u8, Option<Instant>),
+}
+
+/// How the system has turned the screen, where the sensors do not turn with it.
+fn screen_turns() -> Option<u8> {
+    #[cfg(target_os = "android")]
+    return crate::android::screen_turns();
+    #[cfg(target_os = "ios")]
+    return crate::ios::screen_turns();
+    #[cfg(target_arch = "wasm32")]
+    return Some(kulisa_platform::web_screen_turns());
+    #[allow(unreachable_code)]
+    None
 }
 
 impl Sensors {
@@ -24,6 +45,7 @@ impl Sensors {
             #[cfg(target_os = "ios")]
             ios: None,
             on: false,
+            turns: (0, None),
         }
     }
 
@@ -58,11 +80,16 @@ impl Sensors {
         }
     }
 
-    /// The latest reading, while the sensors are on.
+    /// The latest reading in the screen's frame, while the sensors are on.
     pub fn poll(&mut self) -> Option<Motion> {
-        if !self.on {
-            return None;
+        let motion = self.on.then(|| self.read())??;
+        if self.turns.1.is_none_or(|asked| asked.elapsed() > ASK_TURNS) {
+            self.turns = (screen_turns().unwrap_or(self.turns.0), Some(Instant::now()));
         }
+        Some(motion.turned(self.turns.0))
+    }
+
+    fn read(&mut self) -> Option<Motion> {
         #[cfg(target_os = "android")]
         return self.android.as_mut().and_then(|s| s.poll());
         #[cfg(target_os = "ios")]
