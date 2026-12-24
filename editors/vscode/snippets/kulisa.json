@@ -66,6 +66,11 @@
 		"body": ["show ${1:mila} ${2:smile}${3: at ${4:left}}${5: with ${6:dissolve}}"],
 		"description": "Show an image"
 	},
+	"Show and move": {
+		"prefix": "move",
+		"body": ["show ${1:mila} at ${2:left}:", "\t${3:pos_x 0.6} over ${4:1} ${5:in_out_sine}"],
+		"description": "Show an image and move it with the steps below"
+	},
 	"Hide": {
 		"prefix": "hide",
 		"body": ["hide ${1:mila}${2: with ${3:dissolve}}"],
@@ -99,7 +104,7 @@
 	"Transform": {
 		"prefix": "transform",
 		"body": ["transform ${1:bob}:", "\t${2:y -20} over ${3:0.5} ${4:in_out_sine}", "\t${5:y 0} over ${6:0.5} ${7:in_out_sine}", "\trepeat"],
-		"description": "A transform to play with `animate`"
+		"description": "A movement with a name, for `animate` and `show ... at`"
 	},
 	"Lua block": {
 		"prefix": "lua",

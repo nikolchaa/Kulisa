@@ -1,4 +1,4 @@
-# SYNTAX TEST "source.kulisa" "lua: and transform blocks end where the indentation does"
+# SYNTAX TEST "source.kulisa" "lua:, transform and show blocks end where the indentation does"
 lua:
 # <--- keyword.control.kulisa
     local n = 1
@@ -32,3 +32,37 @@ label after:
 # <----- keyword.control.kulisa
     y "not a property here"
 #   ^ entity.name.type.character.kulisa - variable.other.property.kulisa
+    show mila smile at left with dissolve:
+#   ^^^^ keyword.control.kulisa
+#        ^^^^ variable.other.image.kulisa
+#             ^^^^^ variable.other.image.kulisa
+#                   ^^ keyword.control.kulisa
+#                      ^^^^ support.constant.position.kulisa
+#                           ^^^^ keyword.control.kulisa
+#                                ^^^^^^^^ support.function.transition.kulisa
+#                                        ^ punctuation.separator.kulisa
+        at right x -30 over 1.5 out_quad, opacity 0.5 over 1
+#       ^^ keyword.control.kulisa
+#          ^^^^^ support.constant.position.kulisa
+#                ^ variable.other.property.kulisa
+#                  ^^^ constant.numeric.kulisa
+#                      ^^^^ keyword.control.kulisa
+#                               ^^^^^^^^ support.constant.ease.kulisa
+#                                         ^^^^^^^ variable.other.property.kulisa
+
+        # A comment between the steps.
+#       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.number-sign.kulisa
+        pos_x 0.6 align_y 1 anchor_x 0
+#       ^^^^^ variable.other.property.kulisa
+#                 ^^^^^^^ variable.other.property.kulisa
+#                           ^^^^^^^^ variable.other.property.kulisa
+    x "Not a step."
+#   ^ entity.name.type.character.kulisa - variable.other.property.kulisa
+    scene bg valley at left:
+#   ^^^^^ keyword.control.kulisa
+#         ^^ variable.other.image.kulisa
+        scale 2 over 4
+#       ^^^^^ variable.other.property.kulisa
+    show mila
+#   ^^^^ keyword.control.kulisa
+#        ^^^^ variable.other.image.kulisa

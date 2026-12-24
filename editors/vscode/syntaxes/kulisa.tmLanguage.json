@@ -14,6 +14,7 @@
 		{ "include": "#condition" },
 		{ "include": "#block-keyword" },
 		{ "include": "#jump" },
+		{ "include": "#stage-block" },
 		{ "include": "#stage" },
 		{ "include": "#with" },
 		{ "include": "#play" },
@@ -49,9 +50,16 @@
 				"4": { "name": "punctuation.separator.kulisa" }
 			},
 			"end": "^(?!\\1\\s+\\S|\\s*$)",
+			"patterns": [{ "include": "#steps" }]
+		},
+		"steps": {
 			"patterns": [
 				{ "include": "#comment" },
-				{ "match": "\\b(x|y|rotation|scale|scale_x|scale_y|opacity)\\b", "name": "variable.other.property.kulisa" },
+				{ "include": "#place" },
+				{
+					"match": "\\b(x|y|pos_x|pos_y|align_x|align_y|anchor_x|anchor_y|rotation|scale|scale_x|scale_y|opacity)\\b",
+					"name": "variable.other.property.kulisa"
+				},
 				{ "match": "\\b(over|pause|repeat)\\b", "name": "keyword.control.kulisa" },
 				{
 					"match": "\\b(linear|in_quad|out_quad|in_out_quad|in_cubic|out_cubic|in_out_cubic|in_sine|out_sine|in_out_sine|in_back|out_back|in_out_back|out_elastic|out_bounce)\\b",
@@ -113,21 +121,35 @@
 				"2": { "name": "entity.name.function.label.kulisa" }
 			}
 		},
+		"stage-block": {
+			"begin": "^(\\s*)(scene|show)\\b(.*?)(:)\\s*$",
+			"beginCaptures": {
+				"2": { "name": "keyword.control.kulisa" },
+				"3": { "patterns": [{ "include": "#stage-line" }] },
+				"4": { "name": "punctuation.separator.kulisa" }
+			},
+			"end": "^(?!\\1\\s+\\S|\\s*$)",
+			"patterns": [{ "include": "#steps" }]
+		},
 		"stage": {
 			"begin": "^\\s*(scene|show|hide)\\b",
 			"beginCaptures": { "1": { "name": "keyword.control.kulisa" } },
 			"end": "$",
+			"patterns": [{ "include": "#stage-line" }]
+		},
+		"stage-line": {
 			"patterns": [
-				{
-					"match": "\\b(at)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",
-					"captures": {
-						"1": { "name": "keyword.control.kulisa" },
-						"2": { "name": "support.constant.position.kulisa" }
-					}
-				},
+				{ "include": "#place" },
 				{ "include": "#with-clause" },
 				{ "match": "[\\p{L}_][\\p{L}\\p{N}_]*", "name": "variable.other.image.kulisa" }
 			]
+		},
+		"place": {
+			"match": "\\b(at)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",
+			"captures": {
+				"1": { "name": "keyword.control.kulisa" },
+				"2": { "name": "support.constant.position.kulisa" }
+			}
 		},
 		"with-clause": {
 			"match": "\\b(with)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",

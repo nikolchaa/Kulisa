@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The steps below a `show` or `scene` line are highlighted, and the new words in them (Kulisa 0.4).
+- Go to Definition works on the transform in `show mila at hop`.
+- A `move` snippet.
+
 ## 0.2.1
 
 - Saving a `.luau` script checks the game too. With Kulisa 0.3.2 or newer, Problems also lists

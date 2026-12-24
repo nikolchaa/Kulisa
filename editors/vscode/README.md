@@ -7,13 +7,13 @@ use Luau.
 ## Features
 
 - **Highlighting** for `.kulisa` files: labels, characters, dialogue with its `{markup}` and
-  `[interpolation]`, the stage (`scene`, `show`, `hide`, `with`), sound, menus and transforms.
+  `[interpolation]`, the stage (`scene`, `show`, `hide`, `with`) and movement on it, sound, menus and transforms.
   Luau inside `$` lines, `lua:` blocks, conditions and `define`/`default` values is highlighted as
   Luau. Unknown text tags and bad escapes are marked.
 - **Editing**: `#` comments, bracket and quote pairs, indentation after a line ending in `:`,
   folding by indentation, and spaces instead of tabs (tabs are an error in story files).
 - **Snippets**: `label`, `character`, `say`, `menu`, `choice`, `if`, `ifelse`, `scene`, `show`,
-  `music`, `sound`, `jump`, `call`, `transform`, `lua` and more.
+  `move`, `music`, `sound`, `jump`, `call`, `transform`, `lua` and more.
 - **Errors as you save**: every save of a story, script, language file or `kulisa.toml` runs
   `kulisa check`, and every error in the game shows in Problems with its line and column.
 - **Navigation**: labels, defines, defaults and transforms in the Outline and in
