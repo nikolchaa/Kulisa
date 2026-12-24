@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.2.1
 
 - Saving a `.luau` script checks the game too. With Kulisa 0.3.2 or newer, Problems also lists
   Luau mistakes, in scripts and in the story's `$` lines and `lua:` blocks.
+- Looks on dialogue lines are highlighted, like `happy` in `mila happy "Hi!"`.
 
 ## 0.2.0
 
