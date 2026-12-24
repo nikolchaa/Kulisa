@@ -1,0 +1,173 @@
+---
+title: Movement
+description: Make characters walk, jump and fade, pan and zoom over backgrounds, and shake the screen.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Things on stage can move in three ways:
+
+- **Steps** below a `show` or `scene` line move what the line shows.
+- A **`transform`** gives steps a name, so you can use them again.
+- **Transitions** like `moveinleft` slide characters in, out and to new places.
+
+As with everything on stage, the template decides what the words do. This page describes
+`classic-vn`.
+
+## Steps
+
+End a `show` line with `:` and write what should happen below it, one step per line:
+
+```kulisa
+show mila smile at left:
+    pos_x 0.6 over 1.5 in_out_sine
+    pause 0.5
+    at offscreenright over 1 in_sine, opacity 0 over 1
+"Mila walks past."
+```
+
+Mila starts at `left` and walks to 60% of the screen's width in 1.5 seconds. She waits half a
+second, then walks off to the right, and fades while she does.
+
+- A step starts when the one above it has ended. After a comma, another movement runs **at the
+  same time**, with a time of its own.
+- `over` gives the seconds. Without it, the values are there at once.
+- The word after the seconds is the [ease](../../api/animation/#eases), like `out_quad` or
+  `in_out_sine`: it lets a movement start or end softly.
+- The story goes on meanwhile. If it should wait, write a `pause` after the steps.
+- Mila **stays** where the steps end: when her look changes, in saves, and when the player goes
+  back. `show mila at left` puts her back at that place, and `hide` forgets everything.
+
+These are the words for steps:
+
+| Step | Meaning |
+|---|---|
+| `at right` | Goes to a [place](#places). |
+| `pos_x 0.6`, `pos_y 1` | The point of the screen she stands on. 0 is the left or upper edge, 1 the right or lower one. |
+| `anchor_x 0.5`, `anchor_y 1` | The point of her picture that is there, counted the same way. `anchor_y 1` is the lower edge: her feet. |
+| `align_x 1`, `align_y 0` | Both at once. With `align_x 1`, her right edge is at the right edge of the screen. |
+| `x 30`, `y -20` | Moves her from there, in pixels to the right and down. |
+| `scale 1.2`, `scale_x`, `scale_y` | Her size, where 1 is normal. `scale_x -1` turns her into her mirror image. |
+| `rotation 15` | Turns her, in degrees. |
+| `opacity 0.5` | How visible she is, from 0 to 1. |
+| `pause 1` | Waits. |
+| `repeat`, `repeat 3` | The last line: plays all steps again forever, or that many times. The next `at` or other steps end it. |
+
+Pictures turn and grow around their anchor, so characters grow from their feet.
+
+## Places
+
+`at left` names a place. `classic-vn` has these:
+
+| Place | Where |
+|---|---|
+| `left`, `midleft`, `center`, `midright`, `right` | On the lower edge. |
+| `truecenter` | In the middle of the screen. |
+| `offscreenleft`, `offscreenright` | Beside the screen, out of sight. |
+
+Add your own in `game/config.luau`:
+
+```luau title="game/config.luau"
+config.positions.window = 0.42
+config.positions.balcony = { pos_x = 0.8, pos_y = 0.45 }
+config.positions.corner = { align_x = 1, align_y = 0 }
+```
+
+A number is where the middle of a character is, with the feet on the lower edge. A table uses the
+words from above. Here, `balcony` is where the feet stand, and `corner` is the upper right corner.
+
+## Backgrounds
+
+Backgrounds move the same way. This looks over a wide picture, from its left end to the right one:
+
+```kulisa
+scene bg valley at left:
+    at right over 20
+"So this is home."
+```
+
+A background always covers the whole screen. When its picture is wider or higher than the screen,
+or `scale` makes it bigger, the place says which part of it you see. Backgrounds have the places
+`left`, `right`, `top`, `bottom` and `center`; `config.background_positions` is the list.
+
+To change a background and keep the characters, `show` it. What matters is the first word: here,
+the scene began with `bg`.
+
+```kulisa
+show bg valley:
+    scale 1.3 over 4 in_out_sine
+"She comes closer."
+show bg valley night with dissolve
+```
+
+## Movements with a name: `transform`
+
+Steps you need more than once go into a `transform`, at the top level of a story file:
+
+```kulisa
+transform enter:
+    at offscreenleft
+    at left over 1 out_quad
+
+transform hop:
+    y -60 over 0.15 out_quad
+    y 0 over 0.15 in_quad
+
+label start:
+    show mila smile at enter
+    "Here I am!"
+    animate mila hop
+    "Look how high I can jump!"
+```
+
+There are two ways to play one:
+
+- **`show mila at enter`** is like writing the steps below the line. Mila stays where they end.
+  Steps of the line's own can follow below it.
+- **`animate mila hop`** adds a movement to whatever Mila is doing and wherever she stands. `x`,
+  `y` and `rotation` count from there, and `scale` multiplies her size. `animate mila` alone stops
+  it and takes it away again, which is what you want for things that repeat, like breathing.
+  A movement that goes to a place cannot be added like this; `show` it instead.
+
+## Transitions that move
+
+After [`with`](../stage/#transitions-with), these slide characters instead of fading:
+
+```kulisa
+show mila smile at right with move
+show theo at left with moveinleft
+hide mila with moveoutright
+with vpunch
+```
+
+| Transition | Does |
+|---|---|
+| `move` | Slides characters from their old places to their new ones. |
+| `moveinleft`, `moveinright`, `moveintop`, `moveinbottom` | The same, and new characters come in from that side. |
+| `moveoutleft`, `moveoutright`, `moveouttop`, `moveoutbottom` | The same, and characters who leave go out on that side. |
+| `ease`, `easeinleft`, `easeoutright`, … | The same as with `move`, but softer. |
+| `hpunch`, `vpunch` | Shake the picture sideways, or up and down. |
+
+They are in `config.transitions`, in `game/config.luau`. Copy one there to make a slower or stronger
+one of your own.
+
+## Animated pictures
+
+A character can also blink or walk on the spot. Two settings in `game/config.luau` turn several
+drawings into one picture:
+
+```luau title="game/config.luau"
+-- One file with 4 × 2 drawings, 8 of them each second.
+config.sheets["kitty walk"] = { cols = 4, rows = 2, fps = 8 }
+-- One file for each drawing, with the seconds it shows.
+config.frames["kitty blink"] = { { "kitty open", 3 }, { "kitty shut", 0.15 } }
+```
+
+Then `show kitty walk` plays `images/kitty walk.png`, whose drawings run across, then down. And
+`show kitty blink` shows `images/kitty open.png` and `images/kitty shut.png` in turn. Both repeat;
+with `loop = false` they stop at the last drawing.
+
+<Aside type="tip" title="More than this">
+Scripts can move anything, with paths and physics of your own: see [Animation and
+time](../../api/animation/).
+</Aside>

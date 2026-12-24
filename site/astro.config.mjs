@@ -56,6 +56,7 @@ export default defineConfig({
 						{ label: 'Choices and flow', slug: 'story/flow' },
 						{ label: 'Variables and Luau', slug: 'story/variables' },
 						{ label: 'Stage and sound', slug: 'story/stage' },
+						{ label: 'Movement', slug: 'story/movement' },
 						{ label: 'Saves and updates', slug: 'story/saves' },
 						{ label: 'Translations', slug: 'story/translations' },
 						{ label: 'Accessibility', slug: 'story/accessibility' },

@@ -23,6 +23,13 @@ scene black
 In classic-vn, the words name an image file: `scene bg station` shows `images/bg station.png`
 (or `.jpg`, `.webp`), and every character on stage leaves. `black` and `white` need no image.
 
+To change the background and keep the characters, `show` it. A `show` with the first word of the
+scene is about the background:
+
+```kulisa
+show bg station night with dissolve
+```
+
 ## Show
 
 `show` puts an image on stage, usually a character:
@@ -38,13 +45,16 @@ show mila -laughing
 - The first word is the **tag**. Showing an image with a tag that is already on stage
   replaces it, so `show mila surprised` swaps Mila's expression without moving her.
   [Layered characters](#layered-characters) keep the looks the new line does not change.
+- With the tag alone, `show mila at right` moves her and keeps her look. Only when there is a
+  picture called just `mila` does she change to that one.
 - A word with `-` in front takes that look off and leaves the others: after
   `show mila happy hat`, `show mila -hat` shows `mila happy`.
 - `at` places it. Without `at`, a new image goes to the default position and a replaced one
   keeps its place.
 - In classic-vn, images are found by name like scenes (`images/mila smile.png`) and stand on
-  the bottom edge. The positions are `left`, `midleft`, `center`, `midright` and `right`;
-  add your own in `game/config.luau`.
+  the bottom edge. The places are `left`, `midleft`, `center`, `midright`, `right` and
+  [a few more](../movement/#places); add your own in `game/config.luau`.
+- A line that ends with `:` has steps below it that [move the image](../movement/).
 - An image that doesn't exist yet shows as a labelled gray box, so you can write first and
   draw later. When a shorter name exists, that image shows instead: `show mila smile night`
   without its own image shows `mila smile`, and the log says which name was missing.
@@ -90,7 +100,7 @@ show mila smile at left with dissolve
 ```
 
 On a line of its own, `with` transitions everything that changed since the player last
-clicked, so several changes arrive together:
+clicked, or since the transition before, so several changes arrive together:
 
 ```kulisa
 scene bg platform
@@ -99,9 +109,13 @@ show theo at right
 with dissolve
 ```
 
+Transitions play one after another, and the next line of dialogue waits for them. A click skips
+to the end of the one that is playing.
+
 classic-vn has `fade`, `dissolve`, `wipeleft`, `wiperight`, `wipeup`, `wipedown` and
 `swirl`, defined in `game/config.luau`. A transition can also follow any grayscale image as a
-mask, darkest parts first; the config shows how.
+mask, darkest parts first; the config shows how. Others [slide characters or shake the
+picture](../movement/#transitions-that-move).
 
 ## Music and sound: `play` and `stop`
 
@@ -161,42 +175,6 @@ back onto a `movie` plays it again from the start. Skip mode passes over videos 
 
 To play a video on a sprite, see [`kulisa.video`](../../api/sound/#videos).
 
-## Animation
-
-A `transform` describes movement, and `animate` plays it on something shown:
-
-```kulisa
-transform bob:
-    y -20 over 0.5 in_out_sine
-    y 0 over 0.5 in_out_sine
-    repeat
-
-transform pop:
-    scale 1.2 rotation 5 over 0.3 out_back
-
-label start:
-    show kitty happy at left
-    animate kitty bob
-    "Kitty bounces on the spot."
-    animate kitty
-    "Now she stops."
-```
-
-Each line reaches its values together, over the time you give it, with an optional ease. Without
-`over`, they apply at once.
-
-| Line | Meaning |
-|---|---|
-| `x 30`, `y -20` | Moves that far from where it stands. |
-| `scale 1.2`, `scale_x`, `scale_y` | Times its size. |
-| `rotation 15` | Turns it, in degrees. |
-| `opacity 0.5` | How visible it is, from 0 to 1. |
-| `pause 1` | Waits. |
-| `repeat`, `repeat 3` | Last line: loops forever, or that many times. |
-
-[Eases](../../api/animation/#eases) are the same as for tweens, like `out_quad`, `in_out_sine` and `out_bounce`. Animations
-are remembered in saves and rollback: a loop starts again, and a one-shot lands where it ended.
-
 ## Layered characters
 
 Instead of drawing every combination of face and outfit, give a character a folder. In
@@ -240,13 +218,3 @@ Now `show kitty cross` puts on `brows_down` and `mouth_frown`, replacing what th
 showed and keeping the rest. The `default` entry goes on first, so a kitty that just came on
 stage is calm, and `show kitty cross` keeps its open eyes. When two looks fall in the same
 layer, the one named last wins.
-
-## Sprite sheets
-
-An image can hold the frames of an animation. In `classic-vn`, name it in `game/config.luau`:
-
-```luau
-config.sheets = { ["kitty walk"] = { cols = 4, rows = 2, fps = 8 } }
-```
-
-Then `show kitty walk` plays `images/kitty walk.png`. Frames run across, then down.

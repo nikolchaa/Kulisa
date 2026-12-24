@@ -49,7 +49,7 @@ A file has two levels, marked by indentation.
 - `label name:` starts a section of story (see [Choices and flow](flow/)).
 - `define name = value` makes a constant, usually a character (see [Dialogue and text](dialogue/)).
 - `default name = value` makes a story variable that saves keep (see [Variables and Luau](variables/)).
-- `transform name:` describes a movement (see [Stage and sound](stage/#animation)).
+- `transform name:` describes a movement (see [Movement](movement/#movements-with-a-name-transform)).
 - `lua:` starts a block of Luau that runs once when the story loads.
 
 **Inside a label** (indented) go the statements that make up the story: dialogue, choices,
@@ -97,7 +97,8 @@ These words start statements and can't be used as names:
 | `$ code` / `lua:` | runs Luau | [Variables and Luau](variables/) |
 | `input name "Prompt"` | the player types an answer | [Variables and Luau](variables/) |
 | `scene` / `show` / `hide` / `with` | changes what is on stage | [Stage and sound](stage/) |
-| `animate` | moves something on stage | [Stage and sound](stage/#animation) |
+| `show …:` / `scene …:` | moves it with the steps below the line | [Movement](movement/) |
+| `animate` | adds a movement to something on stage | [Movement](movement/#movements-with-a-name-transform) |
 | `play` / `stop` | music, sounds and voice | [Stage and sound](stage/) |
 | `movie "file"` | plays a video | [Stage and sound](stage/#video) |
 

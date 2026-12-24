@@ -58,6 +58,9 @@ end
 `out_quad` and `out_cubic` suit most things that come in, `in_out_sine` suits things that sway, and
 `out_back` gives a small bounce.
 
+`kulisa.ease(name, t)` gives you the curve itself, for movements you calculate: `t` goes from 0 to 1, and so
+does the result, only that some eases go a little past the ends. `kulisa.ease("in_quad", 0.5)` is 0.25.
+
 ## Tasks: code that waits
 
 A handler can't wait: the whole game would stand still. A **task** can. `kulisa.spawn(fn, ...)` runs
@@ -134,6 +137,8 @@ kulisa.animate(cat, {
 ```
 
 - Every step needs a `time`. A step with 0 jumps, and one with empty `props` only waits.
+- A step can also be a list of movements that run at the same time, each with its own `props`, `time` and
+  `ease`. The next step starts when the longest has ended.
 - `x`, `y` and `rotation` count from where the node was when you started. `scale`, `scale_x` and
   `scale_y` multiply what it had. `opacity` is the value itself.
 - `times` is how often to play all the steps: 1 when you leave it out, 0 for forever.
@@ -141,8 +146,43 @@ kulisa.animate(cat, {
 - `kulisa.animate` gives back a handle with `done` and `cancel(reset?)`. Write it with a dot:
   `handle.cancel(true)` stops and puts the node back, `handle.cancel()` leaves it where it is.
 
-Instead of a table, you can name a [`transform` from the story](../../story/stage/#animation):
-`kulisa.animate(cat, "bob")`. `kulisa.story.transform("bob")` gives you its table.
+Instead of a table, you can name a [`transform` from the
+story](../../story/movement/#movements-with-a-name-transform): `kulisa.animate(cat, "bob")`.
+`kulisa.story.transform("bob")` gives you its table.
+
+### Animate your own numbers
+
+In place of a node, `kulisa.animate` takes a table of numbers. It changes them step by step, and you decide what
+they are for. This draws a clock hand and a color from the same animation:
+
+```luau title="main.luau"
+local hand = kulisa.sprite({ x = 960, y = 540, width = 24, height = 360, origin_x = 12, origin_y = 340 })
+local time = { hours = 0, light = 1 }
+
+kulisa.animate(time, {
+    steps = {
+        {
+            { props = { hours = 6 }, time = 2, ease = "in_out_cubic" },
+            { props = { light = 0.2 }, time = 1.2 },
+        },
+        { props = { hours = 12, light = 1 }, time = 2, ease = "in_out_cubic" },
+        { props = { hours = 0 }, time = 0 },
+    },
+    times = 0,
+}, {
+    on_move = function()
+        hand.rotation = math.rad(time.hours * 30)
+        hand.tint = { 1, time.light, time.light }
+    end,
+})
+```
+
+- The values in `props` are the numbers themselves, and do not count from where the table was.
+- `on_move` is called each time the numbers have changed.
+- When a new animation changes a number that an older one is still changing, the new one takes it over. An older
+  one that repeats forever ends then.
+- With the option `place`, a function that takes a name and returns numbers, `props = { at = "left" }` goes to the
+  numbers of `place("left")`. Movements in a story use this, see [Running the story](../story/#movement).
 
 ## Sprite sheets: `frames`
 

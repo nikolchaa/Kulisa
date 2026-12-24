@@ -17,9 +17,17 @@ use it in an older game, copy the change from [`templates/`](templates).
 - Broken tags in the story, like a `{b}` that is never closed, are found before anyone plays: by `kulisa check`, in
   the editor and when `kulisa run` starts the game. They used to show only when the game reached the line. A value
   that does not fit its tag, as in `{color=[mood]}`, still shows then, and now names the line of the story.
+- Story: characters and backgrounds move with steps right under their line, like `at right over 2 in_out_sine`
+  below `show mila at left:`. `show mila at hop` plays the steps of a `transform`, and she stays where they end.
+  The new page [Movement](https://nikolchaa.github.io/Kulisa/story/movement/) shows all of it.
+- Story: `show bg station night` changes the background and keeps the characters, when the scene began with `bg`.
+- Luau: `kulisa.animate` runs several movements of a step at once, and animates tables of numbers. `kulisa.ease`
+  gives you the curves for movements of your own.
 
 ### Changed
 
+- **Check your game** if the first word after `scene` is also the first word of a `show`, `hide` or `animate`: these
+  lines are about the background now. `show` used to put its picture in front of the characters.
 - **Check your game**: `kulisa build` and `kulisa pack` stop at a broken tag, too. A tag of your own, which a script
   takes out of the text, is fine as long as the script has its name in it, like `"{sound=(%w+)}"`.
 - If you keep values of your own in an option table or a widget, start their names with `_`, or `kulisa run` tells
@@ -29,6 +37,21 @@ use it in an older game, copy the change from [`templates/`](templates).
 
 - A transition that the game does not know, as in `show mila with disolve`, could end the game when it stood between
   two others.
+- A mistake in the steps of a `transform` shows the line it is in.
+
+### Templates
+
+New games get these. To bring them into a game you have, compare its `game` folder with the template's.
+
+- `classic-vn`: transitions that slide characters in, out and to new places (`moveinleft`, `move`, `easeoutright`)
+  or shake the picture (`hpunch`, `vpunch`).
+- `classic-vn`: places can be any point of the screen. New ones are `truecenter`, `offscreenleft` and
+  `offscreenright`, and backgrounds have places too, to pan over a wide picture.
+- `classic-vn`: several drawings can make one animated picture (`config.frames`), like a character who blinks.
+- `classic-vn`: transitions that follow each other play one after another. Only the last one used to show.
+- `classic-vn`: a new look no longer starts a running `animate` again, and `show mila at left` without a picture
+  called `mila` keeps the look she has.
+- `text-rpg`: the picture follows when `show` changes the background.
 
 ## [0.3.2] (2026-12-24)
 

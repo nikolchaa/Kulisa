@@ -28,8 +28,9 @@ Since M10 the work goes by releases: story animation, layered characters, sprite
 voice auto-advance, video, translations, accessibility, store packaging, prebuilt players,
 the launcher and the VS Code extension all came after it (§7 to §11 and the decision log).
 0.3.2 is bug fixes and the docs a newcomer needs: the Luau API and a guide for each template
-on the website, `CONTRIBUTING.md`, `CHANGELOG.md` and issue forms. Next: Ren'Py's ATL in the
-importer (0.4). Not yet placed: loading mods (desktop only).
+on the website, `CONTRIBUTING.md`, `CHANGELOG.md` and issue forms. 0.4 is movement: steps
+under `show` and `scene` in the story language, then Ren'Py's ATL in the importer. Not yet
+placed: loading mods (desktop only).
 
 ## 1. Principles
 
@@ -398,8 +399,8 @@ Indentation-based (spaces only), Ren'Py-like. Top level: `label name:`,
 variable), `lua:` (setup code). Inside labels: say lines (`who "text"` or
 narration `"text"`), `menu:` (optional caption line, choices with optional
 `if` guards), `if`/`elif`/`else`, `jump`, `call`/`return`, `$ <luau>`, `lua:`
-blocks, `scene [image...] [with t]`, `show image... [-look...] [at position] [with t]`,
-`hide tag [with t]`, `with t`, `play <channel> "file" [fadein s] [loop|noloop]`,
+blocks, `scene [image...] [at place] [with t]`, `show image... [-look...] [at place] [with t]`
+(both with steps below them after a `:`, see Movement), `hide tag [with t]`, `with t`, `play <channel> "file" [fadein s] [loop|noloop]`,
 `stop <channel> [fadeout s]`, `pause [s]`, `pass` (does nothing).
 
 - Text is the text system's markup (`{b}`, `{wave}`, `{ruby=…}`, …) plus
@@ -461,8 +462,9 @@ live scene, through a shader whose progress goes from 0 to 1
 engine freezes for story `with` the Ren'Py way: before a statement with its own
 `with`, so only that change transitions, and at the last interaction (or
 transition) before a lone `with` line. The VM does not block on `with`; the
-classic-vn template holds the next line until the transition ends, which looks
-the same to the player.
+classic-vn template holds the next line until the transition ends, and plays
+transitions that follow each other one after another, which looks the same to
+the player.
 
 **Seen lines** (M5). `Vm::line_key` hashes the label and statement hash, so a
 line keeps its identity across sessions and edits that keep its text. The game
@@ -470,14 +472,29 @@ keeps a seen set (and chosen menu choices) in persistent storage; `say` events
 carry `seen`, menu items `chosen`. `Vm::block_rollback` drops the history; asked for
 in a `$` line, it happens once the story stops at its next line.
 
-### Transforms
+### Movement
 
-`transform name:` holds steps (`y -20 over 0.5 out_quad`, `pause 1`, `repeat`), checked at compile
-time; `animate tag name` plays one. The VM records the name on `Shown`, so saves and rollback keep
-it, and old saves simply have none. It emits an `animate` stage event; `kulisa.animate` (prelude,
-public API) runs the steps with tweens. Values are offsets from where the node stands, so a saved
-animation stays right on any display profile. Layered sprites and sprite sheets are template
-behaviour over `kulisa.frames` and child sprites.
+Steps are lines like `at left x 30 over 0.5 out_quad, opacity 1 over 1` (`kulisa-story/src/moves.rs`):
+values reached together, more movements at the same time after a comma, `pause 1`, and `repeat` last.
+They stand below a `show` or `scene`, or in a `transform name:`, and are checked at compile time. The
+values are a **pose**: `pos_x`/`pos_y` (a point of the screen, as shares), `anchor_x`/`anchor_y` (the
+point of the picture that is there), `x`/`y` (pixels from there), `rotation`, `scale_x`/`scale_y`,
+`opacity`. What a place name stands for is the game's business.
+
+- **`show` and `scene` with steps** (or `at` a `transform`, whose steps come first) set the pose.
+  `Shown` keeps the end values of all steps so far, and the steps themselves only while they repeat, so
+  a save describes the stage completely, whatever was still moving. The next `at` or steps start from
+  there; `hide` and `scene` forget it.
+- **`animate tag name`** is a layer on top, relative to wherever the image is. `Shown` keeps the name.
+- **The background is shown like anything else** (`Stage.background`): the scene's first word is its
+  tag, so `show`, `hide` and `animate` with that word are about it. Stage events have `background` then.
+
+The VM only emits stage events with `moves`. `kulisa.animate` (prelude, public API) runs steps on a node,
+relative to where it is, or on a table of numbers, which is how a pose moves: a new animation takes
+over the values it names and older ones go on with the others. classic-vn puts nodes where the pose
+says (`game/moves.luau`): a holder at the anchor, in it a group that `animate` moves, in it the
+picture, so a new look leaves both running. Layered sprites, sprite sheets and pictures made of several
+drawings are template behaviour over `kulisa.frames` and child sprites.
 
 ### Translations
 
@@ -1214,3 +1231,8 @@ Screenshots come from the headless tests (`KULISA_SHOTS`) into `docs/media/`.
 | 2026-12-24 | Names that do nothing (options, widget properties, `Character` options, settings) are told in development runs only, and are no errors. As errors they would break games that keep values of their own in such tables, and a typing mistake in a released game would stop its player. The tests play every template, demo and guide example in a development run and fail when it tells anything, so an option that is missing in its list is found by the first test that uses it. |
 | 2026-12-24 | Tags in story texts are checked by `kulisa check`, `build`, `pack` and when a development run loads the story; they used to be read only when their line showed. When it is not certain that a tag is wrong (a value or a script may complete it), the check says nothing: a missed mistake still shows with its line, a false one would stop a build. The tag parser moved from `kulisa-text` to `kulisa-core`, as `kulisa-story` and the command have no text system. |
 | 2026-12-24 | `CHANGELOG.md` is written by hand for people who make games, one section per release, with what may break a game marked. The release pages keep GitHub's own list of pull requests. |
+| 2026-12-24 | Movement in stories uses Kulisa's words (`pos_x`, `align_x`, `anchor_x`, like `scale_x` and `origin_x` in the API) and its order (values, `over`, seconds, ease), not Ren'Py's (`linear 1.0 xpos 0.5`). One language with one style is easier to learn, and `transform` had this order already. Ren'Py's words are errors that name ours. Shares and pixels are separate words, where Ren'Py tells them apart by whether the number has a point. |
+| 2026-12-24 | Steps under a `show` stay (the pose is part of the stage), while `animate` is taken off again. Counted in four Ren'Py games, 97 of 100 ATL blocks put something somewhere or glide or fade it there, and the next `show` starts from where it ended. Playing them as `animate` would have sent characters back. No nested blocks, `choice` or functions: commas cover `parallel`, and anything more is Luau. |
+| 2026-12-24 | The scene's first word is the background's tag. Ren'Py has no backgrounds, only images, and its games change them with `show bg …` (620 times in Katawa Shoujo: Re-Engineered) to keep the characters. As a picture among the characters it would have covered them. |
+| 2026-12-24 | A `show` of the tag alone means what the game decides: the VM passes the words on, and classic-vn keeps the look unless there is a picture with just that name. Deciding it in the VM would have broken stories that go back to a plain picture. |
+| 2026-12-24 | classic-vn plays transitions one after another instead of replacing the running one, since Ren'Py's `with` waits. It holds back the stage events that come after a transition until it has ended; the VM still does not block, so saves, rollback and skipping are unchanged. |

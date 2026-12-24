@@ -168,26 +168,27 @@ label track:
 
 ### Animation
 
-Short movements are a `transform` played with `animate`; longer ones are Luau tweens:
+Steps below a `show` or `scene` line do what an ATL block does there, one step per line:
 
 ```kulisa
-transform bob:
-    y -20 over 0.5 in_out_sine
-    y 0 over 0.5 in_out_sine
-    repeat
-
-label start:
-    show kitty happy at center
-    animate kitty bob
-    "Kitty bounces on the spot."
+show kitty happy at left:
+    pos_x 0.6 over 1.5 in_out_sine
+    y -60 over 0.2 out_quad
+    y 0 over 0.2 in_quad
+"Kitty walks in and jumps."
 ```
+
+The values come first, then `over` with the seconds, then the ease. A comma starts another movement
+at the same time, where ATL has `parallel`. `pos_x`, `align_x` and `anchor_x` are Ren'Py's `xpos`,
+`xalign` and `xanchor`, always as shares of the screen or the picture; `x` and `y` are pixels.
+[Movement](../../story/movement/) has the rest.
 
 ### Positions and transitions
 
 The classic-vn template keeps both in `game/config.luau`. Add the ones the game used:
 
 ```lua
-config.positions.offscreenright = 1.2
+config.positions.balcony = { pos_x = 0.8, pos_y = 0.45 }
 config.transitions.slowdissolve = { shader = "shaders/dissolve.wgsl", time = 1.0 }
 ```
 

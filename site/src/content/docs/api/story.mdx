@@ -161,11 +161,13 @@ is false are not in `items`, so use an item's `index`, not its place in the list
 
 | `kind` | Other fields |
 |---|---|
-| `"scene"` | `image`: the words after `scene`, as a list, or nil for an empty stage. `with`: the transition's name. |
-| `"show"` | `image`: the words, the character's tag first. `earlier`: looks from earlier `show` lines that still count, see below. `at`: the position. `with`. |
-| `"hide"` | `tag`, `with`. |
+| `"scene"` | `image`: the words after `scene`, as a list, or nil for an empty stage. `at`: the place. `moves`: the steps below the line, [ready to play](#movement). `with`: the transition's name. |
+| `"show"` | `image`: the words, the character's tag first. `earlier`: looks from earlier `show` lines that still count, see below. `at`, `moves`, `with`, `background`. |
+| `"hide"` | `tag`, `with`, `background`. |
 | `"with"` | `with`. A `with` line of its own. |
-| `"animate"` | `tag`, and `transform`: the [animation's](../../story/stage/#animation) name, or nil to stop. |
+| `"animate"` | `tag`, and `transform`: the name of the [movement](../../story/movement/#movements-with-a-name-transform) to add, or nil to stop. `background`. |
+
+`background` is true when the line is about the background: `show bg night` after `scene bg kitchen`.
 
 The words are only names. Your script decides which picture belongs to them: the template looks for
 `images/` + the words + `.png`.
@@ -184,11 +186,130 @@ screen from before the change, and [`kulisa.screen:transition`](../shaders/#tran
 
 | Field | Is |
 |---|---|
-| `scene` | The words of the last `scene`, or nil. |
-| `shown` | A list of `{ image, earlier, at, anim }`, one for each character. `anim` is the running animation's name. |
+| `scene` | The words of the background now, or nil. |
+| `shown` | A list of `{ image, earlier, at, pose, moves, anim }`, one for each character. `pose` has the values that steps set, `moves` is there when they repeat, and `anim` is the name of the movement that `animate` added. |
+| `background` | The same for the background, or nil. |
 | `tracks` | The playing music and sounds. The engine has already restored them. |
 | `looks` | `looks[tag]` is the looks that lines gave somebody who is not on the stage. For a portrait beside the text box. |
 | `kept` | What comes back after a line with an `@` look. |
+
+### Movement
+
+`moves` holds the [steps](../../story/movement/) below a `show` or `scene` line, ready for
+[`kulisa.animate`](../animation/#animate-your-own-numbers). They change numbers, with the same names as in the
+story: `pos_x`, `pos_y`, `anchor_x`, `anchor_y`, `x`, `y`, `scale_x`, `scale_y`, `rotation` (in radians) and
+`opacity`. So keep a table of these numbers for each character, let `kulisa.animate` change it, and put the
+character where they say.
+
+A story in which somebody walks:
+
+```kulisa title="story/walk.kulisa"
+label walk:
+    scene bg playroom
+    show kitty happy at left:
+        pos_x 0.6 over 2 in_out_sine
+        y -80 over 0.2 out_quad
+        y 0 over 0.2 in_quad
+    "Kitty walks in and jumps."
+    show kitty neutral at right:
+        pause 1
+        at left over 1.5
+    "She walks back."
+    jump walk
+```
+
+And the script for it, on top of the player from above:
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+require("lib/player")
+
+-- What the places are called, and where they are.
+local places = {
+    left = { pos_x = 0.25 },
+    right = { pos_x = 0.75 },
+}
+-- How a character stands when it comes on stage: in the middle, with its feet on the lower edge.
+local normal = {
+    pos_x = 0.5, pos_y = 1, anchor_x = 0.5, anchor_y = 1, x = 0, y = 0,
+    scale_x = 1, scale_y = 1, rotation = 0, opacity = 1,
+}
+local characters = {}
+
+-- Changes the numbers of a character, and puts it where they say.
+local function play(character, animation)
+    local node, pose = character.node, character.pose
+    kulisa.animate(pose, animation, {
+        place = function(name)
+            return places[name]
+        end,
+        on_move = function()
+            node.origin_x, node.origin_y = node.width * pose.anchor_x, node.height * pose.anchor_y
+            node.x, node.y = 1920 * pose.pos_x + pose.x, 1080 * pose.pos_y + pose.y
+            node.scale_x, node.scale_y = pose.scale_x, pose.scale_y
+            node.rotation, node.opacity = pose.rotation, pose.opacity
+        end,
+    })
+end
+
+-- A step without time, which changes the numbers at once.
+local function set(character, props)
+    play(character, { steps = { { props = props, time = 0 } } })
+end
+
+local function show(words)
+    local tag, picture = words[1], "images/" .. table.concat(words, " ") .. ".png"
+    local character = characters[tag]
+    if not character then
+        character = { node = kulisa.sprite({ image = picture, visible = false }), pose = table.clone(normal) }
+        characters[tag] = character
+    end
+    if not character.node.visible then
+        character.node.visible = true
+        set(character, normal)
+    end
+    character.node.image = picture
+    return character
+end
+
+local function hide_all()
+    for _, character in characters do
+        character.node.visible = false
+    end
+end
+
+kulisa.on("stage", function(change)
+    if change.kind == "show" then
+        local character = show(change.image)
+        if change.at then
+            set(character, { at = change.at })
+        end
+        if change.moves then
+            play(character, change.moves)
+        end
+    elseif change.kind == "hide" then
+        characters[change.tag].node.visible = false
+    elseif change.kind == "scene" then
+        hide_all()
+    end
+end)
+
+-- After a jump, everybody stands where the steps ended. Only those that repeat go on.
+kulisa.on("restore", function(stage)
+    hide_all()
+    for _, shown in stage.shown do
+        local character = show(shown.image)
+        set(character, { at = shown.at })
+        set(character, shown.pose)
+        if shown.moves then
+            play(character, shown.moves)
+        end
+    end
+end)
+
+kulisa.story.load()
+kulisa.story.start("walk")
+```
 
 ## Functions
 
@@ -206,7 +327,7 @@ screen from before the change, and [`kulisa.screen:transition`](../shaders/#tran
 | `kulisa.story.ended()` | → whether the story is over. |
 | `kulisa.story.seen()` | → whether the player had read the current line before. |
 | `kulisa.story.stage()` | → the whole [stage](#the-stage). |
-| `kulisa.story.transform(name)` | → an animation of the story, ready for [`kulisa.animate`](../animation/#longer-animations-animate). |
+| `kulisa.story.transform(name)` | → the steps of a `transform` in the story, ready for [`kulisa.animate`](../animation/#longer-animations-animate). |
 | `kulisa.story.upcoming(opts?)` | → pictures the story may need soon, see [below](#load-pictures-early). |
 
 Read lines, picked choices and the `persistent` table are remembered between runs only after
