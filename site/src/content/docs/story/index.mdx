@@ -44,11 +44,12 @@ one file can be used in all the others. The story begins at the label called `st
 
 A file has two levels, marked by indentation.
 
-**At the top** (no indentation) there are only four kinds of lines:
+**At the top** (no indentation) there are only five kinds of lines:
 
 - `label name:` starts a section of story (see [Choices and flow](flow/)).
 - `define name = value` makes a constant, usually a character (see [Dialogue and text](dialogue/)).
 - `default name = value` makes a story variable that saves keep (see [Variables and Luau](variables/)).
+- `transform name:` describes a movement (see [Stage and sound](stage/#animation)).
 - `lua:` starts a block of Luau that runs once when the story loads.
 
 **Inside a label** (indented) go the statements that make up the story: dialogue, choices,
@@ -96,7 +97,9 @@ These words start statements and can't be used as names:
 | `$ code` / `lua:` | runs Luau | [Variables and Luau](variables/) |
 | `input name "Prompt"` | the player types an answer | [Variables and Luau](variables/) |
 | `scene` / `show` / `hide` / `with` | changes what is on stage | [Stage and sound](stage/) |
+| `animate` | moves something on stage | [Stage and sound](stage/#animation) |
 | `play` / `stop` | music, sounds and voice | [Stage and sound](stage/) |
+| `movie "file"` | plays a video | [Stage and sound](stage/#video) |
 
 <Aside title="The engine does not draw your story">
 A `.kulisa` file says *what* happens. How it looks is up to the game's Luau: the template

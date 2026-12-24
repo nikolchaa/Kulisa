@@ -21,7 +21,7 @@ Title, save id, version and display shape are in `kulisa.toml`.
   pack on the right.
 - **Phones** play in **portrait** (a `phone` display profile with a 1080×1920 design): the
   illustration on top, the log below, and the hero, pack and menu in sheets. Try it on desktop with
-  `KULISA_PROFILE=phone` in a tall window, or `?profile=phone` on the web.
+  `kulisa run --profile phone` in a tall window, or `?profile=phone` on the web.
 
 ## Writing stories
 

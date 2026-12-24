@@ -11,7 +11,8 @@ kulisa run --web        # the same in the browser
 kulisa build android    # or windows, linux, macos, web, ios
 ```
 
-Title, save id, version, display shape and app icon (`icon.png`) are in `kulisa.toml`.
+Title, save id, version and display shape are in `kulisa.toml`. A square `icon.png` next to it becomes
+the app icon.
 
 Coming from Ren'Py? `kulisa import path/to/project` makes a game on this template from a Ren'Py
 project's scripts, art and sounds, and lists what it could not convert in `IMPORT.md`.
@@ -30,7 +31,7 @@ project's scripts, art and sounds, and lists what it could not convert in `IMPOR
   quick saves), preferences, history. **Main menu** (`ui/main_menu.luau`).
 - **Dialogs and overlays** (`ui/overlays.luau`): confirm, notifications, script errors, and a
   "turn your device" hint on the web when the orientation cannot be locked.
-- **Transitions** for `with` (`game/config.luau`, `shaders/`): fade, dissolve, wipes and an
+- **Transitions** for `with` (`game/config.luau`, `shaders/`): fade, dissolve, wipes and a
   swirl computed in the shader; mode 4 of `shaders/wipe.wgsl` dissolves along any grayscale image
   you give a transition as `mask` (example in `game/config.luau`).
 

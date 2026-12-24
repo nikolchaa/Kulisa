@@ -212,10 +212,8 @@ config.looks.annika = {
 ```
 
 As in Ren'Py, a shown character keeps its looks: after `show annika serious`, `show annika`
-stays serious, and `show annika eyes_closed` changes only the eyes. The import drops removed
-attributes (`show annika -blush` becomes `show annika`), so the layer stays on. Where a script
-relies on that, give the layer a see-through picture (`no_blush.png` in its folder) and write
-`show annika no_blush`.
+stays serious, `show annika eyes_closed` changes only the eyes, and `show annika -blush` takes
+the blush off again.
 
 ### The main menu
 

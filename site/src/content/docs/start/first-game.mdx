@@ -27,7 +27,6 @@ This is what you just made, playing in your browser:
 
 <FileTree>
 - kulisa.toml the title, save id, version, screen shape and icon
-- icon.png
 - main.luau runs once at startup and wires everything up
 - story/
   - script.kulisa **the story: start here**
@@ -82,9 +81,9 @@ later.
 
 ## Make it yours
 
-- **`kulisa.toml`** holds the title, version, save id, screen size and orientation, and the
-  icon. Change `id` before you ship, or your saves mix with other games made from the same
-  template.
+- **`kulisa.toml`** holds the title, version, save id, screen size and orientation. Leave `id` as
+  it is once people play your game: it names the folder with their saves.
+- **`icon.png`**, a square picture you put next to `kulisa.toml`, becomes the game's icon.
 - **`game/config.luau`** holds the look: colors, fonts, text size, character positions,
   transitions and preference defaults.
 - **`ui/`** holds the screens. They are ordinary Luau using the [public API](../../api/);
