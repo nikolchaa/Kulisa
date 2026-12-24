@@ -369,6 +369,7 @@ do
     local ui = kulisa.ui
     local active -- { id, value, opts } for the field being edited
     local caret = 0 -- insert position, in characters
+    local composing = "" -- what an input method has not finished yet, shown at the caret
     local active_id = ui.signal(nil)
     local blink = ui.signal(true)
     local revision = ui.signal(0)
@@ -394,6 +395,7 @@ do
     local function stop()
         if active then
             active = nil
+            composing = ""
             active_id:set(nil)
             if blinker then
                 blinker.cancel()
@@ -435,17 +437,25 @@ do
         if not active then
             return
         end
+        composing = ""
         local text = active.value:peek() or ""
         local max = active.opts.max_length
         if max and chars(text) + chars(s) > max then
             s = s:sub(1, offset(s, max - chars(text)))
             if s == "" then
-                return
+                return touch()
             end
         end
         local at = offset(text, caret)
         caret += chars(s)
         replace(text:sub(1, at) .. s .. text:sub(at + 1))
+    end)
+
+    kulisa.on("preedit", function(s: string)
+        if active then
+            composing = s
+            touch()
+        end
     end)
 
     kulisa.on("key", function(key: string)
@@ -518,18 +528,17 @@ do
             end)
         end
         revision() -- rebuild on caret moves
+        local function plain(s: string): string
+            return escape(if opts.password then string.rep("*", chars(s)) else s)
+        end
         local shown
-        if text == "" and not editing then
-            shown = escape(opts.placeholder or "")
+        if editing then
+            local at = offset(text, caret)
+            local new = if composing == "" then "" else "{color=#8a8a96}" .. plain(composing) .. "{/color}"
+            local mark = if blink() then "|" else " "
+            shown = plain(text:sub(1, at)) .. new .. mark .. plain(text:sub(at + 1))
         else
-            local masked = if opts.password then string.rep("*", chars(text)) else text
-            if editing then
-                local at = offset(masked, caret)
-                local mark = if blink() then "|" else " "
-                shown = escape(masked:sub(1, at)) .. mark .. escape(masked:sub(at + 1))
-            else
-                shown = escape(masked)
-            end
+            shown = if text == "" then escape(opts.placeholder or "") else plain(text)
         end
         local field = {
             _kind = "button",

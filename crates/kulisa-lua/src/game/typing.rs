@@ -46,6 +46,12 @@ impl Game {
         self.state.borrow().typing.active
     }
 
+    /// Where the text field with the focus is, in window pixels: an input method opens its
+    /// window by it.
+    pub fn text_rect(&self) -> Option<Rect> {
+        field_rect(&self.state.borrow())
+    }
+
     /// What the platform's text services should do: `Some(true)` to enable the IME and soft
     /// keyboard, `Some(false)` to hide them, once after the change.
     pub fn take_ime_request(&mut self) -> Option<bool> {
@@ -130,8 +136,8 @@ pub(super) fn install(lua: &Lua, input: &Table) -> mlua::Result<()> {
     Ok(())
 }
 
-/// The window-pixel y range `(top, bottom)` of the field the keyboard must not cover.
-fn field_range(st: &State) -> Option<(f32, f32)> {
+/// Where the field that has the focus is in window pixels, before the view lifts.
+fn field_rect(st: &State) -> Option<Rect> {
     let rect = match st.typing.focus.as_ref()? {
         Focus::Rect(r) => *r,
         Focus::Widget(id) => st.ui.ui.screens.iter().find_map(|s| s.root.as_ref()?.find(id))?.rect,
@@ -139,7 +145,7 @@ fn field_range(st: &State) -> Option<(f32, f32)> {
     let mut flat = st.viewport;
     flat.pan = Vec2::ZERO;
     let to_px = flat.layout(st.renderer.size()).to_pixels;
-    Some((to_px.transform_point2(rect.min).y, to_px.transform_point2(rect.max).y))
+    Some(Rect { min: to_px.transform_point2(rect.min), max: to_px.transform_point2(rect.max) })
 }
 
 impl Game {
@@ -165,11 +171,11 @@ impl Game {
             st.typing.ime_request = Some(false);
         }
         let window_h = st.renderer.size().y as f32;
-        let target = match field_range(&st) {
-            Some((top, bottom)) if st.typing.active && st.typing.keyboard_px > 0.0 => {
-                let hidden = bottom + PAN_MARGIN - (window_h - st.typing.keyboard_px);
+        let target = match field_rect(&st) {
+            Some(field) if st.typing.active && st.typing.keyboard_px > 0.0 => {
+                let hidden = field.max.y + PAN_MARGIN - (window_h - st.typing.keyboard_px);
                 // Never lift the field's top out of the window.
-                hidden.clamp(0.0, top.max(0.0))
+                hidden.clamp(0.0, field.min.y.max(0.0))
             }
             _ => 0.0,
         };

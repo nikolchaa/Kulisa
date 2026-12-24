@@ -25,6 +25,8 @@ use kulisa_platform::{Assets, GameConfig};
 use kulisa_render::Renderer;
 use web_time::Instant;
 use winit::application::ApplicationHandler;
+#[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
+use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, Ime, MouseButton, MouseScrollDelta, StartCause, TouchPhase, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::{Key, NamedKey};
@@ -186,6 +188,21 @@ fn key_name(key: &Key) -> Option<String> {
     }
 }
 
+/// Passes on what the browser's hidden text field saw.
+#[cfg(target_arch = "wasm32")]
+fn web_text(game: &mut Game) {
+    for e in kulisa_platform::web_text_events() {
+        match e {
+            kulisa_platform::TextEvent::Text(t) => game.text_input(&t),
+            kulisa_platform::TextEvent::Preedit(t) => game.ime_preedit(&t, None),
+            kulisa_platform::TextEvent::Key(k) => {
+                game.key(k, true);
+                game.key(k, false);
+            }
+        }
+    }
+}
+
 impl App {
     fn new(
         proxy: EventLoopProxy<UserEvent>,
@@ -288,12 +305,24 @@ impl App {
             let _ = (strength, secs);
         }
         let r = game.take_requests();
-        if let Some(on) = game.take_ime_request() {
+        let typing = game.take_ime_request();
+        #[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
+        if typing == Some(true)
+            && let Some(r) = game.text_rect()
+        {
+            let (at, size) = (r.min, r.size());
+            window.set_ime_cursor_area(PhysicalPosition::new(at.x, at.y), PhysicalSize::new(size.x, size.y));
+        }
+        if let Some(on) = typing {
             window.set_ime_allowed(on);
-            // Touch browsers show a soft keyboard only for a focused input element.
-            #[cfg(target_arch = "wasm32")]
-            if kulisa_platform::web_touch() {
-                kulisa_platform::web_text_focus(on);
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            // A click gave the canvas the focus back. Phones put their keyboard away with it.
+            let touch = kulisa_platform::web_touch();
+            if let Some(on) = typing.or((!touch && game.wants_text()).then_some(true)) {
+                let at = game.text_rect().filter(|_| !touch).map(|r| (r.min.x, r.max.y));
+                kulisa_platform::web_text_focus(on, at);
             }
         }
         #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -457,11 +486,15 @@ impl App {
         }
     }
 
-    /// Browsers allow audio only after a user gesture.
+    /// The game, to give it a key, click or tap.
     fn input(&mut self) -> Option<&mut Game> {
         let game = self.game.as_mut()?;
-        if cfg!(target_arch = "wasm32") {
+        #[cfg(target_arch = "wasm32")]
+        {
+            // Browsers allow audio only after a user gesture.
             game.start_audio();
+            // Enter must not overtake the letters typed before it.
+            web_text(game);
         }
         Some(game)
     }
@@ -734,15 +767,7 @@ impl App {
         }
         game.set_keyboard_inset(self.keyboard);
         #[cfg(target_arch = "wasm32")]
-        for e in kulisa_platform::web_text_events() {
-            match e {
-                kulisa_platform::TextEvent::Text(t) => game.text_input(&t),
-                kulisa_platform::TextEvent::Key(k) => {
-                    game.key(k, true);
-                    game.key(k, false);
-                }
-            }
-        }
+        web_text(game);
         let now = Instant::now();
         game.frame((now - self.last_frame).as_secs_f32());
         if game.sensors_wanted() {

@@ -409,9 +409,11 @@ after the player presses a button on it). Android and iOS gamepads are not wired
 
 Text fields are made in Luau on top of a few engine pieces, so games can build their own.
 
-- `kulisa.input.start_text{ id = "widget id" }` (or `{ rect = { x, y, width, height } }` in design units; both optional) tells the platform a field has the focus: the soft keyboard
-  appears (Android, and touch browsers through a hidden input), IMEs turn on, and the `text`
-  event delivers what the player types. `kulisa.input.stop_text()` ends it;
+- `kulisa.input.start_text{ id = "widget id" }` (or `{ rect = { x, y, width, height } }`
+  in design units; both optional) tells the platform a field has the focus: the soft keyboard
+  appears on phones, input methods (Japanese, Chinese) turn on with their window by the field,
+  the `text` event delivers what the player types or, in browsers, pastes, and `preedit` what an
+  input method has not finished yet. `kulisa.input.stop_text()` ends it;
   `kulisa.input.text_active()` asks.
   While an on-screen keyboard covers the named field, the whole view lifts (and settles back when
   the keyboard goes) so the field stays above it, input still hitting what is drawn;
@@ -426,7 +428,8 @@ Text fields are made in Luau on top of a few engine pieces, so games can build t
   edit, size, font, color, placeholder_color, ... }` is a text field widget: a button (it takes any
   button property, `hover_*` included) showing the text with a blinking caret. Clicking it, or
   Enter / A on it, starts editing: typing inserts at the caret, Backspace, Delete, arrows,
-  Home and End edit, Enter calls `on_submit(text)` and stops, Escape stops. `value` is a
+  Home and End edit, Enter calls `on_submit(text)` and stops, Escape stops; an input method's
+  unfinished text shows dimmed at the caret. `value` is a
   signal that always holds the text; `id` is required. The field stops editing after the
   frame's handlers have run, so a game's own `enter` handler can still check
   `kulisa.input.text_active()` to tell Enter was meant for the field.

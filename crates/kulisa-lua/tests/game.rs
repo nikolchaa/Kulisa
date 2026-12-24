@@ -1074,9 +1074,26 @@ fn text_fields_take_text_and_editing_keys() {
     assert!(!g.wants_text());
     assert_eq!(g.eval::<f32>("t", "return #submitted").unwrap(), 1.0);
 
+    // What an input method has not finished shows at the caret; the value takes it when it is.
+    g.eval::<()>("t", "name:set('no')").unwrap();
+    g.key("enter", true);
+    g.key("enter", false);
+    let shown = |g: &Game| -> String { g.eval("t", "return kulisa.ui.focused_text()").unwrap() };
+    g.ime_preedit("に", None);
+    g.frame(0.016);
+    assert_eq!((shown(&g), name(&g)), ("noに|".into(), "no".into()));
+    g.ime_preedit("", None);
+    g.text_input("日");
+    g.frame(0.016);
+    assert_eq!((shown(&g), name(&g)), ("no日|".into(), "no日".into()));
+    assert!(g.text_rect().is_some_and(|r| r.size().x > 0.0));
+    g.key("escape", true);
+    g.key("escape", false);
+    g.frame(0.016);
+
     // Held keys repeat only while a field is active.
     g.key_repeat("backspace");
-    assert_eq!(g.eval::<f32>("t", "return #keys").unwrap(), 6.0, "no repeats outside a field");
+    assert_eq!(g.eval::<f32>("t", "return #keys").unwrap(), 7.0, "no repeats outside a field");
     let err = g.eval::<()>("t", "kulisa.ui.input{ value = name }").unwrap_err();
     assert!(err.contains("needs an `id`"), "{err}");
 }
