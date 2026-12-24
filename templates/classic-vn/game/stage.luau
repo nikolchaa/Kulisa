@@ -221,7 +221,7 @@ local function find_images(words, earlier, quiet: boolean?)
     end
     local frames = config.frames[name]
     local images = { name = name, sheet = config.sheets[name], frames = frames }
-    for _, frame in frames or { { name } } do
+    for _, frame in ipairs(frames or { { name } }) do
         local path = image_path(frame[1])
         if path then
             table.insert(images, path)
@@ -249,7 +249,7 @@ end
 local function play_frames(node, images)
     kulisa.spawn(function()
         repeat
-            for i, frame in images.frames do
+            for i, frame in ipairs(images.frames) do
                 local fade = frame.fade or 0
                 if fade > 0 and node:exists() then
                     local top = kulisa.sprite({ parent = node, image = images[i], opacity = 0 })

@@ -54,6 +54,8 @@ label start:
 
     show mila blink
     "blink"
+    show mila once
+    "once"
     show theo sad at left
     show theo at right
     "keeps the look"
@@ -183,6 +185,7 @@ fn game(dir: &Path) -> Option<DevGame> {
         config.positions.corner = { align_x = 1, align_y = 0 }
         config.sprite_scale = {}
         config.frames['mila blink'] = { { 'mila', 0.5 }, { 'mila happy', 0.5 } }
+        config.frames['mila once'] = { { 'mila', 0.3 }, { 'mila happy', 0.3 }, loop = false }
         config.frames['mila glow'] = { { 'mila', 0.5 }, { 'mila happy', 0.5, fade = 0.4 } }
         config.solids['bg dusk'] = '#204060'
         -- Nothing may cover the pictures.
@@ -316,6 +319,12 @@ fn characters_move() {
     stands(&mut g, HAPPY, 0.5, 1.0);
     wait(&mut g, 0.5);
     stands(&mut g, MILA, 0.5, 1.0);
+    next(&g, "once");
+    stands(&mut g, MILA, 0.5, 1.0);
+    for _ in 0..2 {
+        wait(&mut g, 0.5);
+        stands(&mut g, HAPPY, 0.5, 1.0);
+    }
     next(&g, "keeps the look");
     stands(&mut g, SAD, 0.82, 1.0);
     next(&g, "plain again");
