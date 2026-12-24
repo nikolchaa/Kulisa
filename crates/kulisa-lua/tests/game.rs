@@ -2,9 +2,12 @@
 //!
 //! Without a GPU (or software adapter) the tests skip, unless `KULISA_REQUIRE_GPU` is set.
 
+mod common;
+
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use common::DevGame;
 use kulisa_lua::Game;
 use kulisa_platform::Assets;
 use kulisa_render::Renderer;
@@ -44,15 +47,14 @@ fn renderer() -> Option<Renderer> {
     }
 }
 
-fn start(files: &[(&str, &[u8])]) -> Option<Result<Game, String>> {
-    let r = renderer()?;
-    Some(Game::new(Assets::dir(folder(files)), r))
+fn start(files: &[(&str, &[u8])]) -> Option<DevGame> {
+    Some(DevGame::new(folder(files), renderer()?))
 }
 
 macro_rules! game {
     ($($path:literal => $src:expr),* $(,)?) => {
         match start(&[$(($path, $src.as_ref())),*]) {
-            Some(g) => g.unwrap_or_else(|e| panic!("{e}")),
+            Some(g) => g,
             None => return,
         }
     };
@@ -1104,7 +1106,7 @@ fn sensors_and_haptics_go_through_the_runtime() {
     let Some(r) = renderer() else { return };
     let dir = folder(&[("main.luau", b"kulisa.display(64, 64, 'fit')")]);
     let device = kulisa_lua::Device { sensors: true, haptics: true, ..Default::default() };
-    let mut g = Game::with_device(Assets::dir(dir), r, device).unwrap_or_else(|e| panic!("{e}"));
+    let mut g = DevGame::with_device(dir, r, device);
 
     assert!(g.eval::<bool>("t", "return kulisa.sensors.available() and kulisa.haptics.available()").unwrap());
     // No readings until enabled and fed by the runtime.
@@ -1287,7 +1289,7 @@ fn speech_goes_through_the_runtime_without_markup() {
     let Some(r) = renderer() else { return };
     let dir = folder(&[("main.luau", b"kulisa.display(64, 64, 'fit')")]);
     let device = kulisa_lua::Device { speech: true, ..Default::default() };
-    let mut g = Game::with_device(Assets::dir(dir), r, device).unwrap_or_else(|e| panic!("{e}"));
+    let mut g = DevGame::with_device(dir, r, device);
 
     assert!(g.eval::<bool>("t", "return kulisa.speech.available()").unwrap());
     g.eval::<()>("t", "kulisa.speech.say('{b}Hi{/b} there'); kulisa.speech.say('   ')").unwrap();
@@ -1777,7 +1779,7 @@ fn thumbnails_persistent_data_and_seen_lines() {
 
 #[test]
 fn labels_with_a_broken_tag_have_their_real_size() {
-    let mut g = game!("main.luau" => r##"
+    let main = r##"
         kulisa.display(640, 64)
         kulisa.load_font("Inter.ttf")
         local ui = kulisa.ui
@@ -1788,7 +1790,11 @@ fn labels_with_a_broken_tag_have_their_real_size() {
             }
         end)
         ui.show("names")
-    "##, "Inter.ttf" => FONT);
+    "##;
+    let Some(r) = renderer() else { return };
+    // Development runs would tell about the tag.
+    let mut g =
+        Game::new(Assets::dir(folder(&[("main.luau", main.as_bytes()), ("Inter.ttf", FONT)])), r).unwrap();
     g.frame(0.016);
     let size = |id: &str| -> (f32, f32) {
         g.eval("t", &format!("local _, _, w, h = kulisa.ui.bounds('names', '{id}'); return w, h")).unwrap()
@@ -2040,7 +2046,7 @@ fn display_profiles_pick_the_device_override() {
     "##;
     let Some(r) = renderer() else { return };
     let phone = kulisa_lua::Device { form: kulisa_lua::FormFactor::Phone, touch: true, ..Default::default() };
-    let mut g = Game::with_device(Assets::dir(folder(&[("main.luau", main.as_bytes())])), r, phone).unwrap();
+    let mut g = DevGame::with_device(folder(&[("main.luau", main.as_bytes())]), r, phone);
     let (w, h, p): (f32, f32, String) =
         g.eval("t", "return kulisa.screen.width, kulisa.screen.height, kulisa.screen.profile").unwrap();
     assert_eq!((w, h, p.as_str()), (1080.0, 1920.0, "phone"));

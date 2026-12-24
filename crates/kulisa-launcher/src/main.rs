@@ -62,7 +62,8 @@ mod tests {
         let host: HostApi = Rc::new(crate::host::install);
         let game = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("game");
         let device = Device { can_quit: true, ..Default::default() };
-        let mut g = Game::start_with(Assets::dir(game), r, device, false, Some(&host));
+        // Like a development run, which tells about mistakes in the launcher's own files.
+        let mut g = Game::start_with(Assets::dir(game), r, device, true, Some(&host));
         g.resize(1200, 760);
         g.frame(0.05);
         Some((g, tmp))
@@ -91,6 +92,7 @@ mod tests {
             click(&mut g, "dialog", close);
             assert!(!shown(&g), "{close} closes it");
         }
+        assert_eq!(g.shown_errors(), [""; 0]);
         let _ = std::fs::remove_dir_all(tmp);
     }
 }

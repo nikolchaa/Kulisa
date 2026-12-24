@@ -1,11 +1,13 @@
 //! A main menu `kulisa import` converted, run in `templates/classic-vn` headless: the Luau
 //! must load, stand where Ren'Py had it, and its buttons must call the template's actions.
 
+mod common;
+
 use std::path::{Path, PathBuf};
 
+use common::DevGame;
 use kulisa_core::Vec2;
 use kulisa_lua::Game;
-use kulisa_platform::Assets;
 use kulisa_render::Renderer;
 
 const TEMPLATE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../templates/classic-vn");
@@ -119,7 +121,7 @@ fn a_converted_menu_runs() {
         Err(e) => return eprintln!("skipping: {e}"),
     };
     let dir = imported_game(&root);
-    let mut g = Game::new(Assets::dir(&dir), r).unwrap_or_else(|e| panic!("{e}"));
+    let mut g = DevGame::new(&dir, r);
     g.resize(1280, 720);
     frames(&mut g, 5);
     assert_eq!(g.shown_errors(), Vec::<String>::new());

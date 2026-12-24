@@ -1,12 +1,14 @@
 //! Plays `templates/classic-vn` headless: the template must keep working with the engine.
 //! With `KULISA_SHOTS=<dir>` it saves screenshots along the way.
 
+mod common;
+
+use common::DevGame;
 use kulisa_core::Vec2;
 use kulisa_lua::Game;
-use kulisa_platform::Assets;
 use kulisa_render::Renderer;
 
-fn game() -> Option<Game> {
+fn game() -> Option<DevGame> {
     // Keep the test's saves and seen lines away from a developer's own playthrough. This
     // binary has one test, so setting the variable races with nothing.
     let data = std::env::temp_dir().join(format!("kulisa-template-test-{}", std::process::id()));
@@ -21,7 +23,7 @@ fn game() -> Option<Game> {
         }
     };
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../templates/classic-vn");
-    let mut g = Game::new(Assets::dir(dir), r).unwrap_or_else(|e| panic!("{e}"));
+    let mut g = DevGame::new(dir, r);
     g.resize(1280, 720);
     Some(g)
 }

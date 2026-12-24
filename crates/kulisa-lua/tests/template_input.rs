@@ -1,10 +1,12 @@
 //! The classic-vn template's `input` prompt and a change of language, with a story of its own (a
 //! copy of the template in a temporary folder).
 
+mod common;
+
 use std::path::{Path, PathBuf};
 
+use common::DevGame;
 use kulisa_lua::Game;
-use kulisa_platform::Assets;
 use kulisa_render::Renderer;
 
 const STORY: &str = r#"default name = "Lydia"
@@ -30,7 +32,7 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
-fn game(dir: &Path) -> Option<Game> {
+fn game(dir: &Path) -> Option<DevGame> {
     let r = match pollster::block_on(Renderer::headless(1280, 720)) {
         Ok(r) => r,
         Err(e) if std::env::var_os("KULISA_REQUIRE_GPU").is_some() => panic!("no GPU adapter: {e}"),
@@ -39,7 +41,7 @@ fn game(dir: &Path) -> Option<Game> {
             return None;
         }
     };
-    let mut g = Game::new(Assets::dir(dir), r).unwrap_or_else(|e| panic!("{e}"));
+    let mut g = DevGame::new(dir, r);
     g.resize(1280, 720);
     Some(g)
 }

@@ -3,12 +3,14 @@
 //! protector and squeegee its bubbles out. The demo must keep working with the engine (and not
 //! raise Luau errors on the way). With `KULISA_SHOTS=<dir>` it saves screenshots along the way.
 
+mod common;
+
+use common::DevGame;
 use kulisa_core::Vec2;
 use kulisa_lua::Game;
-use kulisa_platform::Assets;
 use kulisa_render::Renderer;
 
-fn game() -> Option<Game> {
+fn game() -> Option<DevGame> {
     let data = std::env::temp_dir().join(format!("kulisa-pc-unwrap-test-{}", std::process::id()));
     // SAFETY: this binary has one test, so nothing else reads the environment meanwhile.
     unsafe { std::env::set_var("KULISA_DATA_DIR", &data) };
@@ -21,7 +23,7 @@ fn game() -> Option<Game> {
         }
     };
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../demos/pc-unwrap");
-    let mut g = Game::new(Assets::dir(dir), r).unwrap_or_else(|e| panic!("{e}"));
+    let mut g = DevGame::new(dir, r);
     g.resize(1280, 800);
     Some(g)
 }

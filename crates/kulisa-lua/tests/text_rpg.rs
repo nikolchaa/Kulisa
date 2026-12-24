@@ -1,9 +1,11 @@
 //! Plays `templates/text-rpg` headless: the title screen, the story with choices, dice and items,
 //! using an item from the pack, save and load, and the phone (portrait) layout with its sheets.
 
+mod common;
+
+use common::DevGame;
 use kulisa_core::Vec2;
 use kulisa_lua::{Device, FormFactor, Game};
-use kulisa_platform::Assets;
 use kulisa_render::Renderer;
 
 const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../templates/text-rpg");
@@ -94,7 +96,7 @@ fn text_rpg_plays() {
     // SAFETY: this binary sets the variable once, before any game runs.
     unsafe { std::env::set_var("KULISA_DATA_DIR", &data) };
     let Some(r) = renderer(1280, 720) else { return };
-    let mut g = Game::new(Assets::dir(DIR), r).unwrap_or_else(|e| panic!("{e}"));
+    let mut g = DevGame::new(DIR, r);
     g.resize(1280, 720);
     g.eval::<()>("t", "errors = {}; kulisa.on('error', function(m) table.insert(errors, m) end)").unwrap();
     frames(&mut g, 4);
@@ -184,7 +186,7 @@ fn text_rpg_plays() {
     // A phone in portrait: the portrait layout, the hero and pack sheets.
     let Some(r) = renderer(720, 1280) else { return };
     let phone = Device { form: FormFactor::Phone, touch: true, can_lock: true, ..Default::default() };
-    let mut g = Game::with_device(Assets::dir(DIR), r, phone).unwrap_or_else(|e| panic!("{e}"));
+    let mut g = DevGame::with_device(DIR, r, phone);
     // Phones often start games in landscape and turn after. The title picture covers the
     // window it ends up with.
     g.resize(1600, 720);

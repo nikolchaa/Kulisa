@@ -5,10 +5,13 @@
 
 #![cfg(any(windows, target_os = "macos", target_os = "linux"))]
 
+mod common;
+
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
+use common::DevGame;
 use kulisa_lua::Game;
 use kulisa_platform::Assets;
 use kulisa_render::Renderer;
@@ -34,7 +37,7 @@ fn folder(files: &[(&str, &[u8])]) -> PathBuf {
     dir
 }
 
-fn game(main: &str, story: &str) -> Option<Game> {
+fn game(main: &str, story: &str) -> Option<DevGame> {
     let renderer = match pollster::block_on(Renderer::headless(64, 36)) {
         Ok(r) => r,
         Err(e) if std::env::var_os("KULISA_REQUIRE_GPU").is_some() => panic!("no GPU adapter: {e}"),
@@ -50,7 +53,7 @@ fn game(main: &str, story: &str) -> Option<Game> {
         ("movies/clip.ivf", &data("clip.ivf")),
         ("movies/clip.ogg", &data("clip.ogg")),
     ]);
-    Some(Game::new(Assets::dir(dir), renderer).unwrap())
+    Some(DevGame::new(dir, renderer))
 }
 
 /// Runs frames in real time until `done` says so.

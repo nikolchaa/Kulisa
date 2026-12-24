@@ -1,7 +1,10 @@
 //! classic-vn's tilt parallax on a device with motion sensors (headless, fed fake gravity).
 
+mod common;
+
+use common::DevGame;
 use kulisa_lua::{Device, Game};
-use kulisa_platform::{Assets, Motion};
+use kulisa_platform::Motion;
 use kulisa_render::Renderer;
 
 const G: f32 = 9.80665;
@@ -35,7 +38,7 @@ fn tilting_a_phone_moves_the_scene() {
     };
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../templates/classic-vn");
     let device = Device { sensors: true, ..Default::default() };
-    let mut g = Game::with_device(Assets::dir(dir), r, device).unwrap_or_else(|e| panic!("{e}"));
+    let mut g = DevGame::with_device(dir, r, device);
     g.resize(1280, 720);
     frames(&mut g, 2);
     assert!(g.eval::<bool>("t", "return require('game/tilt').on()").unwrap(), "on by default");

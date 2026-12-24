@@ -2,9 +2,11 @@
 //! diorama, every post-processing look, the display lab (scale modes and the aspect clamp
 //! switched at runtime, the overlay) and the phone's portrait profile.
 
+mod common;
+
+use common::DevGame;
 use kulisa_core::Vec2;
 use kulisa_lua::{Device, FormFactor, Game};
-use kulisa_platform::Assets;
 use kulisa_render::Renderer;
 
 const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../demos/parallax");
@@ -54,7 +56,7 @@ fn errors(g: &Game) -> Vec<String> {
 #[test]
 fn parallax_demo_runs() {
     let Some(r) = renderer(1280, 720) else { return };
-    let mut g = Game::new(Assets::dir(DIR), r).unwrap_or_else(|e| panic!("{e}"));
+    let mut g = DevGame::new(DIR, r);
     g.resize(1280, 720);
     eval::<()>(&g, "errors = {}; kulisa.on('error', function(m) table.insert(errors, m) end)");
     frames(&mut g, 20);
@@ -125,7 +127,7 @@ fn parallax_demo_runs() {
     let Some(r) = renderer(540, 1170) else { return };
     let phone =
         Device { form: FormFactor::Phone, touch: true, can_lock: true, sensors: true, ..Default::default() };
-    let mut g = Game::with_device(Assets::dir(DIR), r, phone).unwrap_or_else(|e| panic!("{e}"));
+    let mut g = DevGame::with_device(DIR, r, phone);
     g.resize(540, 1170);
     eval::<()>(&g, "errors = {}; kulisa.on('error', function(m) table.insert(errors, m) end)");
     frames(&mut g, 20);

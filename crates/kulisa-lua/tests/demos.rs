@@ -2,11 +2,13 @@
 //! keep starting with the engine, without Luau errors. With `KULISA_SHOTS=<dir>` it saves a
 //! screenshot of each.
 
+mod common;
+
+use common::DevGame;
 use kulisa_lua::Game;
-use kulisa_platform::Assets;
 use kulisa_render::Renderer;
 
-fn game(name: &str) -> Option<Game> {
+fn game(name: &str) -> Option<DevGame> {
     let r = match pollster::block_on(Renderer::headless(1280, 720)) {
         Ok(r) => r,
         Err(e) if std::env::var_os("KULISA_REQUIRE_GPU").is_some() => panic!("no GPU adapter: {e}"),
@@ -16,7 +18,7 @@ fn game(name: &str) -> Option<Game> {
         }
     };
     let dir = format!("{}/../../demos/{name}", env!("CARGO_MANIFEST_DIR"));
-    let mut g = Game::new(Assets::dir(dir), r).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let mut g = DevGame::new(dir, r);
     g.resize(1280, 720);
     g.eval::<()>("t", "errors = {}; kulisa.on('error', function(m) table.insert(errors, m) end)").unwrap();
     Some(g)

@@ -5,12 +5,14 @@
 //! `templates/classic-vn`, as the pages tell readers to. With `KULISA_SHOTS=<dir>` the tests save
 //! two screenshots of each.
 
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use common::DevGame;
 use kulisa_core::Vec2;
 use kulisa_lua::Game;
-use kulisa_platform::Assets;
 use kulisa_render::Renderer;
 
 macro_rules! pages {
@@ -203,8 +205,9 @@ fn play(page: &str) {
             Err(e) if std::env::var_os("KULISA_REQUIRE_GPU").is_some() => panic!("no GPU adapter: {e}"),
             Err(e) => return eprintln!("skipping: {e}"),
         };
-        let mut g = Game::new(Assets::dir(&dir), renderer)
-            .unwrap_or_else(|e| panic!("{example} does not start: {e}"));
+        // Shows when the test fails.
+        println!("{example}");
+        let mut g = DevGame::new(&dir, renderer);
         wait(&mut g, 1.5);
         look(&mut g, &example, &format!("{page}-{}-a", block.line));
         poke(&mut g);

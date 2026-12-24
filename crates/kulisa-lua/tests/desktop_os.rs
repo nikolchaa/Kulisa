@@ -1,12 +1,14 @@
 //! Plays `templates/desktop-os` headless: sign in, read and answer chats, browse the fake web
 //! (typing an address, searching, following links), drag a window, save and load, to the end.
 
+mod common;
+
+use common::DevGame;
 use kulisa_core::Vec2;
 use kulisa_lua::{Device, FormFactor, Game};
-use kulisa_platform::Assets;
 use kulisa_render::Renderer;
 
-fn game(w: u32, h: u32, device: Device) -> Option<Game> {
+fn game(w: u32, h: u32, device: Device) -> Option<DevGame> {
     let data = std::env::temp_dir().join(format!("kulisa-desktop-os-test-{}", std::process::id()));
     // SAFETY: this binary has one test, so nothing else reads the environment meanwhile.
     unsafe { std::env::set_var("KULISA_DATA_DIR", &data) };
@@ -19,7 +21,7 @@ fn game(w: u32, h: u32, device: Device) -> Option<Game> {
         }
     };
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../templates/desktop-os");
-    let mut g = Game::with_device(Assets::dir(dir), r, device).unwrap_or_else(|e| panic!("{e}"));
+    let mut g = DevGame::with_device(dir, r, device);
     g.resize(w, h);
     g.eval::<()>("t", "errors = {}; kulisa.on('error', function(m) table.insert(errors, m) end)").unwrap();
     Some(g)
