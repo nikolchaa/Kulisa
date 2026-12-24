@@ -42,6 +42,22 @@ impl std::error::Error for Diagnostic {}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Diagnostics(pub Vec<Diagnostic>);
 
+impl Diagnostics {
+    /// Shows each error's whole line, from `read` (a file's text). An error in Luau code only
+    /// has that code, without what stands before it on the line.
+    pub fn with_lines(mut self, read: impl Fn(&str) -> Option<String>) -> Self {
+        for d in &mut self.0 {
+            let text = read(&d.loc.file).unwrap_or_default();
+            if let Some(line) = text.lines().nth(d.loc.line - 1) {
+                let indent = line.chars().take_while(|c| *c == ' ').count();
+                d.loc.col = d.loc.col.max(indent + 1);
+                d.line_text = line.to_string();
+            }
+        }
+        self
+    }
+}
+
 impl fmt::Display for Diagnostics {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for (i, d) in self.0.iter().enumerate() {
@@ -95,6 +111,21 @@ mod tests {
             text,
             "intro.kulisa:12:10: error: unknown label `cafe_tak`; did you mean `cafe_talk`?\n   |\n12 |     jump cafe_tak\n   |          ^"
         );
+    }
+
+    #[test]
+    fn shows_the_line_of_the_file() {
+        let at = |file: &str, line, col| Loc { file: file.into(), line, col };
+        let errors = Diagnostics(vec![
+            Diagnostic::new(at("a.kulisa", 2, 7), "Luau: no", "x = = 1"),
+            // Deeper in a block than its first line, whose column the error has.
+            Diagnostic::new(at("a.kulisa", 5, 9), "Luau: no", "    y ="),
+            Diagnostic::new(at("gone.kulisa", 1, 1), "Luau: no", "z ="),
+        ]);
+        let src = "label start:\n    $ x = = 1\n    lua:\n        if a then\n            y =\n        end\n";
+        let errors = errors.with_lines(|f| (f == "a.kulisa").then(|| src.to_string()));
+        let shown: Vec<_> = errors.0.iter().map(|d| (d.loc.col, d.line_text.as_str())).collect();
+        assert_eq!(shown, [(7, "    $ x = = 1"), (13, "            y ="), (1, "z =")]);
     }
 
     #[test]

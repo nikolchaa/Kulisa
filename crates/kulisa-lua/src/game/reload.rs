@@ -9,7 +9,7 @@ use kulisa_core::{UVec2, Value};
 use kulisa_render::Image;
 use kulisa_story::Vm;
 
-use super::api::{compile_story, write_save};
+use super::api::{compile_story, prepare_story, write_save};
 use super::{Game, Waiting, emit, report, story_restored, with_story};
 
 /// The save slot the story goes to across a restart (hidden from `kulisa.save.list`).
@@ -140,7 +140,7 @@ impl Game {
                 Waiting::Nothing | Waiting::Ended => None,
                 _ => s.vm.save().ok(),
             };
-            s.host.prepare(&program).map_err(|e| e.to_string())?;
+            prepare_story(&self.state, s, &program)?;
             s.vm = Vm::new(Arc::new(program));
             let Some(at) = at else {
                 s.waiting = Waiting::Nothing;

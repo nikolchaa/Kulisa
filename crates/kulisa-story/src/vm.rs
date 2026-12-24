@@ -421,7 +421,8 @@ impl Vm {
     }
 
     fn host_err(&self, id: ChunkId, message: String) -> RuntimeError {
-        RuntimeError { loc: Some(self.chunk(id).loc.clone()), message }
+        let (loc, message) = self.chunk(id).locate(&message);
+        RuntimeError { loc: Some(loc), message }
     }
 
     fn eval(&self, host: &mut dyn Host, id: ChunkId) -> Result<Value, RuntimeError> {

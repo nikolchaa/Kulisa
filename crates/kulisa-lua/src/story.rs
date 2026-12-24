@@ -10,7 +10,7 @@
 
 use kulisa_core::Value;
 use kulisa_story::ast::PERSISTENT;
-use kulisa_story::{Chunk, ChunkKind, Diagnostic, Diagnostics, Host, Loc, Program};
+use kulisa_story::{Chunk, Diagnostics, Host, Program};
 use mlua::{Function, Lua, Table, Value as LuaValue};
 
 pub struct StoryHost {
@@ -20,7 +20,7 @@ pub struct StoryHost {
     /// `persistent`: data kept across playthroughs and saves. A constant, so snapshots,
     /// saves and rollback never touch it; the game stores it (see `kulisa.save.setup`).
     persistent: Table,
-    compiled: Vec<Option<Function>>,
+    compiled: Vec<Function>,
     /// Registered script state: name -> { save = fn, load = fn }.
     registry: Table,
 }
@@ -130,28 +130,13 @@ pub(crate) fn from_value(lua: &Lua, v: &Value) -> mlua::Result<LuaValue> {
     })
 }
 
-/// Rewrites Luau's `file:N:` prefix (N counted within the chunk) into a story location.
-fn locate(message: &str, chunk: &Chunk) -> (Loc, String) {
-    let first = message.lines().next().unwrap_or(message);
-    let prefix = format!("{}:", chunk.loc.file);
-    if let Some(rest) = first.strip_prefix(&prefix)
-        && let Some((n, msg)) = rest.split_once(':')
-        && let Ok(n) = n.parse::<usize>()
-    {
-        let line = chunk.loc.line + n.saturating_sub(1);
-        let col = if n <= 1 { chunk.loc.col } else { 1 };
-        return (Loc { line, col, ..chunk.loc.clone() }, msg.trim().to_string());
-    }
-    (chunk.loc.clone(), first.trim().to_string())
-}
-
-fn message(e: &mlua::Error, chunk: &Chunk) -> String {
-    let text = match e {
+/// The text of a Luau error, which starts with where it happened (see [`Chunk::locate`]).
+fn message(e: &mlua::Error) -> String {
+    match e {
         mlua::Error::CallbackError { cause, .. } => cause.to_string(),
-        mlua::Error::RuntimeError(m) => m.clone(),
+        mlua::Error::RuntimeError(message) | mlua::Error::SyntaxError { message, .. } => message.clone(),
         e => e.to_string(),
-    };
-    locate(&text, chunk).1
+    }
 }
 
 impl StoryHost {
@@ -192,54 +177,35 @@ impl StoryHost {
         })
     }
 
-    /// Compiles every chunk of `program`; Luau syntax errors come back as story diagnostics.
+    /// Compiles every chunk of `program`; Luau syntax errors come back as story diagnostics,
+    /// and a story that is already running keeps its code.
     pub fn prepare(&mut self, program: &Program) -> Result<(), Diagnostics> {
-        let mut errors = Vec::new();
         let init: std::collections::HashSet<_> = program.init.iter().copied().collect();
-        self.compiled = program
-            .chunks
-            .iter()
-            .map(|chunk| {
-                let src = match chunk.kind {
-                    ChunkKind::Expr => format!("return ({})", chunk.source),
-                    ChunkKind::Stmt => chunk.source.clone(),
-                };
-                let compiled =
-                    self.lua.load(&src).set_name(format!("@{}", chunk.loc.file)).into_function().and_then(
-                        |f| {
-                            let env = if init.contains(&chunk.id) { &self.consts } else { &self.vars };
-                            f.set_environment(env.clone()).map(|_| f)
-                        },
-                    );
-                match compiled {
-                    Ok(f) => Some(f),
-                    Err(e) => {
-                        let text = match &e {
-                            mlua::Error::SyntaxError { message, .. } => message.clone(),
-                            e => e.to_string(),
-                        };
-                        let (loc, msg) = locate(&text, chunk);
-                        let line_no = loc.line - chunk.loc.line;
-                        let line_text =
-                            chunk.source.lines().nth(line_no).unwrap_or(&chunk.source).to_string();
-                        errors.push(Diagnostic::new(loc, format!("Luau: {msg}"), &line_text));
-                        None
-                    }
-                }
-            })
-            .collect();
-        if errors.is_empty() { Ok(()) } else { Err(Diagnostics(errors)) }
+        let mut compiled = Vec::with_capacity(program.chunks.len());
+        let mut errors = Vec::new();
+        for chunk in &program.chunks {
+            let env = if init.contains(&chunk.id) { &self.consts } else { &self.vars };
+            let code = self.lua.load(chunk.luau()).set_name(chunk.name()).set_environment(env.clone());
+            match code.into_function() {
+                Ok(f) => compiled.push(f),
+                Err(e) => errors.push(chunk.syntax_error(&message(&e))),
+            }
+        }
+        if !errors.is_empty() {
+            return Err(Diagnostics(errors));
+        }
+        self.compiled = compiled;
+        Ok(())
     }
 
     fn function(&self, chunk: &Chunk) -> Result<&Function, String> {
         self.compiled
             .get(chunk.id as usize)
-            .and_then(Option::as_ref)
             .ok_or_else(|| "chunk was not compiled; call `prepare` with this program first".to_string())
     }
 
     fn call(&self, chunk: &Chunk) -> Result<LuaValue, String> {
-        self.function(chunk)?.call::<LuaValue>(()).map_err(|e| message(&e, chunk))
+        self.function(chunk)?.call::<LuaValue>(()).map_err(|e| message(&e))
     }
 
     /// A story variable, for tests and debugging.
@@ -525,5 +491,25 @@ label start:
         let (mut vm, mut h) = setup("label start:\n    $ missing_function()\n");
         let err = vm.next(&mut h).unwrap_err().to_string();
         assert_eq!(err, "t.kulisa:2:7: error: attempt to call a nil value");
+    }
+
+    #[test]
+    fn errors_in_blocks_and_helpers_name_their_lines() {
+        // A block's error is on its own line, not the block's first.
+        let (mut vm, mut h) =
+            setup("label start:\n    lua:\n        local a = 1\n        missing_function()\n    \"x\"\n");
+        let err = vm.next(&mut h).unwrap_err().to_string();
+        assert_eq!(err, "t.kulisa:4:9: error: attempt to call a nil value");
+
+        // A helper's error shows where the story called it, with the helper's place.
+        let helpers = "# Helpers.\n\nlua:\n    function pay(n)\n        return n + nil\n    end\n";
+        let story = "label start:\n    $ gold = pay(1)\n    \"x\"\n";
+        let program = compile(&[("helpers.kulisa", helpers), ("t.kulisa", story)]).unwrap();
+        let mut host = StoryHost::new(&Lua::new()).unwrap();
+        host.prepare(&program).unwrap();
+        let mut vm = Vm::new(std::sync::Arc::new(program));
+        vm.start(&mut host, "start").unwrap();
+        let err = vm.next(&mut host).unwrap_err().to_string();
+        assert!(err.starts_with("t.kulisa:2:7: error: helpers.kulisa:5: attempt to perform"), "{err}");
     }
 }

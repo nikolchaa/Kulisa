@@ -9,7 +9,7 @@ use kulisa_core::{
 };
 use kulisa_platform::Storage;
 use kulisa_render::Image;
-use kulisa_story::{Vm, compile_translated};
+use kulisa_story::{Program, Vm, compile_translated};
 use kulisa_text::{Align, TextBox, TextStyle, Typewriter};
 use mlua::{
     AnyUserData, Function, IntoLua, Lua, MetaMethod, Table, UserData, UserDataMethods, Value as LuaValue,
@@ -22,8 +22,8 @@ use super::media::{self, TransitionSpec};
 use super::mesh;
 use super::particles;
 use super::{
-    ImageInfo, Shared, State, TextNode, Waiting, choice_key, report, story_advance, story_restored,
-    with_story,
+    ImageInfo, Shared, State, StoryState, TextNode, Waiting, choice_key, report, story_advance,
+    story_restored, with_story,
 };
 use crate::story::{from_value, to_value};
 
@@ -1285,10 +1285,16 @@ fn story_files(st: &State, files: Option<Vec<String>>) -> Result<Vec<(String, St
 }
 
 /// Compiles the story `files` (every `.kulisa` file when `None`).
-pub(crate) fn compile_story(st: &State, files: Option<Vec<String>>) -> Result<kulisa_story::Program, String> {
+pub(crate) fn compile_story(st: &State, files: Option<Vec<String>>) -> Result<Program, String> {
     let sources = story_files(st, files)?;
     let refs: Vec<(&str, &str)> = sources.iter().map(|(f, s)| (f.as_str(), s.as_str())).collect();
     compile_translated(&refs, &st.lang.languages).map_err(|e| e.to_string())
+}
+
+/// Compiles the Luau of a compiled story.
+pub(crate) fn prepare_story(sh: &Shared, s: &mut StoryState, program: &Program) -> Result<(), String> {
+    let read = |file: &str| sh.borrow().assets.read_string(file).ok();
+    s.host.prepare(program).map_err(|e| e.with_lines(read).to_string())
 }
 
 fn story_api(lua: &Lua) -> mlua::Result<Table> {
@@ -1297,8 +1303,9 @@ fn story_api(lua: &Lua) -> mlua::Result<Table> {
         "load",
         lua.create_function(|lua, files: Option<Vec<String>>| {
             let program = rt(with(lua, |st| Ok(compile_story(st, files.clone())))?)?;
-            rt(with_story(&shared(lua), false, |s| {
-                s.host.prepare(&program).map_err(|e| e.to_string())?;
+            let sh = shared(lua);
+            rt(with_story(&sh, false, |s| {
+                prepare_story(&sh, s, &program)?;
                 s.vm = Vm::new(Arc::new(program));
                 s.files = files;
                 s.loaded = true;

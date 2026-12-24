@@ -168,6 +168,26 @@ fn reloads_stories_in_place() {
 }
 
 #[test]
+fn a_luau_mistake_in_an_edit_keeps_the_running_story() {
+    let story = |line: &str| format!("label start:\n    \"One.\"\n    {line}\n    \"Gold: [gold].\"\n");
+    let dir = folder(&[("main.luau", STORY_MAIN), ("story.kulisa", story("$ gold = 5").as_bytes())]);
+    let Some(mut g) = dev_game(&dir) else { return };
+    // The broken version has more code before the line the story runs next.
+    let broken = format!("define a = 1\ndefine b = 2\n\n{}", story("$ gold = 5 +"));
+    write(&dir, "story.kulisa", broken.as_bytes());
+    assert!(!g.reload(&["story.kulisa".into()]));
+    let shown = &g.shown_errors()[0];
+    assert!(shown.contains("story.kulisa:6:7: error: Luau:"), "{shown}");
+    assert!(
+        shown.ends_with("\n6 |     $ gold = 5 +\n  |       ^"),
+        "the story's line, not just its code: {shown}"
+    );
+    g.eval::<()>("t", "kulisa.story.next()").unwrap();
+    let said: Vec<String> = g.eval("t", "return said").unwrap();
+    assert_eq!(said, ["One.", "Gold: 5."]);
+}
+
+#[test]
 fn reloads_images_and_shaders_in_place() {
     let dir = folder(&[
         ("main.luau", b"img = kulisa.load_image('a.png'); sh = kulisa.load_shader('s.wgsl')"),

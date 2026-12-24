@@ -27,6 +27,49 @@ pub struct Chunk {
     pub loc: Loc,
 }
 
+impl Chunk {
+    /// The Luau to compile. A block of several lines starts at its line in the story, so the
+    /// lines Luau counts are the story's.
+    pub fn luau(&self) -> String {
+        match self.kind {
+            ChunkKind::Expr => format!("return ({})", self.source),
+            ChunkKind::Stmt if self.source.contains('\n') => "\n".repeat(self.loc.line - 1) + &self.source,
+            ChunkKind::Stmt => self.source.clone(),
+        }
+    }
+
+    /// The chunk name for Luau, which starts errors with `name:line:`. Code on one line is
+    /// always Luau's line 1, so its name has the story's: `story/a.kulisa:20:1:`.
+    pub fn name(&self) -> String {
+        let block = self.source.contains('\n');
+        if block { format!("@{}", self.loc.file) } else { format!("@{}:{}", self.loc.file, self.loc.line) }
+    }
+
+    /// Where a Luau error in this code is, and its text. An error in a helper defined
+    /// elsewhere is reported here, with its own place left in the text.
+    pub fn locate(&self, error: &str) -> (Loc, String) {
+        let first = error.lines().next().unwrap_or(error).trim();
+        let own = || {
+            let rest = first.strip_prefix(self.loc.file.as_str())?.strip_prefix(':')?;
+            let (line, text) = rest.split_once(':')?;
+            let line: usize = line.parse().ok()?;
+            let last = self.loc.line + self.source.matches('\n').count();
+            let text = text.strip_prefix("1:").unwrap_or(text).trim();
+            (self.loc.line..=last).contains(&line).then(|| (line, text.to_string()))
+        };
+        match own() {
+            Some((line, text)) => (Loc { line, ..self.loc.clone() }, text),
+            None => (self.loc.clone(), first.to_string()),
+        }
+    }
+
+    /// A Luau syntax error in this code. [`Diagnostics::with_lines`] adds the story's line.
+    pub fn syntax_error(&self, error: &str) -> Diagnostic {
+        let (loc, text) = self.locate(error);
+        Diagnostic::new(loc, format!("Luau: {text}"), &self.source)
+    }
+}
+
 /// Dialogue text: literal parts and `[expression]` parts.
 #[derive(Clone, Debug, PartialEq)]
 pub enum TextPart {
@@ -677,6 +720,27 @@ mod tests {
         assert_eq!(p.chunk(id).source, "a.b");
         let TextPart::Expr(id) = s.text[5] else { panic!() };
         assert_eq!(p.chunk(id).source, "bag[2]", "brackets nest");
+    }
+
+    #[test]
+    fn luau_errors_name_story_lines() {
+        let src = "label start:\n    $ x = 1\n    lua:\n        a = 1\n\n        b = 2\n    if x > 0:\n        pass\n";
+        let p = compile_one(src);
+        let [line, block, test] = &p.chunks[..] else { panic!("{:?}", p.chunks) };
+        assert_eq!((line.name(), line.luau()), ("@t.kulisa:2".into(), "x = 1".into()));
+        assert_eq!((block.name(), block.luau()), ("@t.kulisa".into(), "\n\n\na = 1\n\nb = 2".into()));
+        assert_eq!((test.name(), test.luau()), ("@t.kulisa:7".into(), "return (x > 0)".into()));
+
+        let at = |c: &Chunk, error: &str| {
+            let (loc, text) = c.locate(error);
+            (loc.line, loc.col, text)
+        };
+        assert_eq!(at(line, "t.kulisa:2:1: no\nstack traceback:"), (2, 7, "no".into()));
+        assert_eq!(at(block, "t.kulisa:6: no"), (6, 9, "no".into()));
+        // A helper's error shows at the line that called it, and keeps its own place.
+        assert_eq!(at(line, "t.kulisa:6: no"), (2, 7, "t.kulisa:6: no".into()));
+        assert_eq!(at(line, "a.kulisa:2:1: no"), (2, 7, "a.kulisa:2:1: no".into()));
+        assert_eq!(at(line, "no sound `x`"), (2, 7, "no sound `x`".into()));
     }
 
     #[test]
