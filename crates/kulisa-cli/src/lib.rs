@@ -8,7 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use kulisa_platform::{CONFIG_FILE, GameConfig};
+use kulisa_platform::{Assets, CONFIG_FILE, GameConfig};
 
 /// Where cargo puts what it builds for the engine tree `root`: `CARGO_TARGET_DIR` when set
 /// (relative to `root` unless absolute), else `root/target`.
@@ -99,7 +99,8 @@ impl Game {
         if !dir.join("main.luau").is_file() {
             return Err(format!("{} is not a Kulisa game (it has no main.luau)", dir.display()));
         }
-        let source = fs::read_to_string(dir.join(CONFIG_FILE)).ok();
+        let assets = Assets::dir(dir);
+        let source = assets.exists(CONFIG_FILE).then(|| assets.read_string(CONFIG_FILE)).transpose()?;
         let config = GameConfig::parse(source.as_deref()).map_err(|e| format!("{}: {e}", dir.display()))?;
         Ok(Game { dir: dir.to_path_buf(), config })
     }

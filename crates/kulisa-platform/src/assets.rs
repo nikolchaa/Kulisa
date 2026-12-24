@@ -305,8 +305,11 @@ impl Assets {
         }
     }
 
+    /// A text file, without the byte order mark some Windows editors start files with.
     pub fn read_string(&self, path: &str) -> Result<String, String> {
-        String::from_utf8(self.read(path)?).map_err(|_| format!("`{path}` is not UTF-8 text"))
+        let text = String::from_utf8(self.read(path)?)
+            .map_err(|_| format!("`{path}` is not UTF-8 text; save it with UTF-8 encoding"))?;
+        Ok(text.strip_prefix('\u{feff}').map(str::to_string).unwrap_or(text))
     }
 
     pub fn exists(&self, path: &str) -> bool {
@@ -318,7 +321,7 @@ impl Assets {
         }
     }
 
-    /// Files under `dir` (recursively), as game paths, sorted.
+    /// Game files ([`is_game_file`]) under `dir` (recursively), as game paths, sorted.
     pub fn list(&self, dir: &str) -> Vec<String> {
         let prefix = normalize(dir).map(|d| format!("{d}/")).unwrap_or_default();
         match self {
@@ -329,11 +332,12 @@ impl Assets {
                 while let Some(d) = stack.pop() {
                     for entry in std::fs::read_dir(&d).into_iter().flatten().flatten() {
                         let path = entry.path();
-                        if path.is_dir() {
-                            stack.push(path);
-                        } else if let Ok(rel) = path.strip_prefix(root) {
-                            out.push(rel.to_string_lossy().replace('\\', "/"));
+                        let Ok(rel) = path.strip_prefix(root) else { continue };
+                        let rel = rel.to_string_lossy().replace('\\', "/");
+                        if !is_game_file(&rel) {
+                            continue;
                         }
+                        if path.is_dir() { stack.push(path) } else { out.push(rel) }
                     }
                 }
                 out.sort();
@@ -384,8 +388,24 @@ mod tests {
     }
 
     #[test]
+    fn text_files_are_utf8_with_or_without_a_byte_order_mark() {
+        let dir = game();
+        std::fs::write(dir.join("bom.txt"), "\u{feff}hi").unwrap();
+        std::fs::write(dir.join("latin.txt"), b"caf\xe9").unwrap();
+        let assets = Assets::dir(&dir);
+        assert_eq!(assets.read_string("bom.txt").unwrap(), "hi");
+        assert!(assets.read_string("latin.txt").unwrap_err().contains("`latin.txt` is not UTF-8 text"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn folder_and_pack_agree() {
         let dir = game();
+        // Neither has these: an editor's copies of a story would define its labels twice.
+        for (folder, file) in [(".history/story", "a.kulisa"), ("dist/web", "old.kulisa")] {
+            std::fs::create_dir_all(dir.join(folder)).unwrap();
+            std::fs::write(dir.join(folder).join(file), "label start:\n").unwrap();
+        }
         let folder = Assets::dir(&dir);
         let pack = Assets::pack(build_pack(&dir).unwrap()).unwrap();
         for a in [&folder, &pack] {
@@ -395,6 +415,7 @@ mod tests {
             assert!(a.exists("story/extra/b.kulisa"));
             assert!(!a.exists("nope"));
             assert_eq!(a.list("story"), ["story/a.kulisa", "story/extra/b.kulisa"]);
+            assert_eq!(a.list(""), ["logo.bin", "main.luau", "story/a.kulisa", "story/extra/b.kulisa"]);
             assert!(a.read("missing.png").unwrap_err().contains("no asset `missing.png`"));
         }
         let _ = std::fs::remove_dir_all(dir);
