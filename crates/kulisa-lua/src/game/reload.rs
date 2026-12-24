@@ -1,6 +1,7 @@
 //! Live reload. Shaders, images, sounds and stories change in place while the game runs;
-//! anything else (Luau, `kulisa.toml`, fonts, data files) needs a restart, after which the
-//! game gets a `reload` event with a save of where the story was.
+//! anything else (Luau, `kulisa.toml`, fonts, data files, an image of another size, which
+//! layouts follow from) needs a restart, after which the game gets a `reload` event with a save
+//! of where the story was.
 
 use std::sync::Arc;
 
@@ -63,7 +64,7 @@ impl Game {
             self.state.borrow_mut().files = Default::default();
         }
         let mut errors = Vec::new();
-        let mut story = false;
+        let (mut story, mut resized) = (false, false);
         {
             let mut st = self.state.borrow_mut();
             let st = &mut *st;
@@ -79,15 +80,17 @@ impl Game {
                     }
                     Change::Image => {
                         st.preload.forget(path);
-                        let Some(info) = st.images.get_mut(path) else { continue };
+                        let Some(info) = st.images.get(path) else { continue };
                         let decoded = st
                             .assets
                             .read(path)
                             .and_then(|b| Image::decode(&b).map_err(|e| format!("{path}: {e}")));
                         match decoded {
+                            Ok(image) if info.size != UVec2::new(image.width, image.height) => {
+                                resized = true;
+                            }
                             Ok(image) => {
                                 st.renderer.replace_texture(info.id, &image);
-                                info.size = UVec2::new(image.width, image.height);
                                 st.alpha_masks.forget(info.id);
                             }
                             Err(e) => errors.push(e),
@@ -109,6 +112,9 @@ impl Game {
                     Change::Restart => unreachable!(),
                 }
             }
+        }
+        if resized {
+            return true;
         }
         if story && let Err(e) = self.reload_story() {
             errors.push(e);

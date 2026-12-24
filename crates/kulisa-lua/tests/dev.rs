@@ -195,18 +195,20 @@ fn reloads_images_and_shaders_in_place() {
         ("s.wgsl", b"fn fragment(in: VertexOut) -> vec4<f32> { return in.color; }"),
     ]);
     let Some(mut g) = dev_game(&dir) else { return };
-    write(&dir, "a.png", &png(8, 2, [0, 255, 0, 255]));
+    write(&dir, "a.png", &png(4, 4, [0, 255, 0, 255]));
     write(&dir, "s.wgsl", b"fn fragment(in: VertexOut) -> vec4<f32> { return vec4(1.0); }");
     assert!(!g.reload(&["a.png".into(), "s.wgsl".into()]));
-    assert_eq!(g.eval::<(u32, u32)>("t", "return img.width, img.height").unwrap(), (8, 2));
     assert!(g.shown_errors().is_empty());
 
     write(&dir, "s.wgsl", b"fn fragment(in: VertexOut) -> vec4<f32> { return nope; }");
     assert!(!g.reload(&["s.wgsl".into()]));
     assert!(g.shown_errors()[0].contains("s.wgsl"), "{:?}", g.shown_errors());
-    // Files the game never loaded change nothing; Luau needs a restart.
+    // Files the game never loaded change nothing. Luau needs a restart, and so does an image
+    // of another size: scripts laid the game out around the old one.
     assert!(!g.reload(&["other.png".into()]));
     assert!(g.reload(&["main.luau".into()]));
+    write(&dir, "a.png", &png(8, 2, [0, 255, 0, 255]));
+    assert!(g.reload(&["a.png".into()]));
 }
 
 #[test]
