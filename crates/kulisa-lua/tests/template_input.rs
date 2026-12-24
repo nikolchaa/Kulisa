@@ -1,5 +1,5 @@
-//! The classic-vn template's `input` prompt, with a story of its own (a copy of the template
-//! in a temporary folder).
+//! The classic-vn template's `input` prompt and a change of language, with a story of its own (a
+//! copy of the template in a temporary folder).
 
 use std::path::{Path, PathBuf};
 
@@ -64,6 +64,19 @@ fn line(g: &Game) -> String {
     eval(g, "require('game/state').line and require('game/state').line.text or ''")
 }
 
+/// Whether the game menu shows `text` anywhere.
+fn menu_shows(g: &Game, text: &str) -> bool {
+    let find = format!(
+        "local function has(n)
+            if n.kind == 'text' and n.text:find('{text}', 1, true) then return true end
+            for _, child in n:children() do if has(child) then return true end end
+            return false
+        end
+        return has(kulisa.ui.layer('game_menu'))"
+    );
+    g.eval("t", &find).unwrap()
+}
+
 /// Finishes the line and moves on, as Space does twice.
 fn advance(g: &mut Game) {
     frames(g, 30);
@@ -81,8 +94,13 @@ fn prompts_take_typing_and_survive_rollback() {
         std::fs::remove_file(e.path()).unwrap();
     }
     std::fs::write(dir.join("story/s.kulisa"), STORY).unwrap();
+    std::fs::create_dir_all(dir.join("lang")).unwrap();
+    std::fs::write(dir.join("lang/de.txt"), "language = Deutsch\n\nHistory\n= Verlauf\n").unwrap();
     // SAFETY: this binary has one test; nothing else reads the environment.
-    unsafe { std::env::set_var("KULISA_DATA_DIR", dir.join("data")) };
+    unsafe {
+        std::env::set_var("KULISA_DATA_DIR", dir.join("data"));
+        std::env::set_var("KULISA_LANG", "de");
+    }
     let Some(mut g) = game(&dir) else { return };
     g.eval::<()>("t", "errors = {}; kulisa.on('error', function(m) table.insert(errors, m) end)").unwrap();
     frames(&mut g, 2);
@@ -120,6 +138,14 @@ fn prompts_take_typing_and_survive_rollback() {
     g.render();
     advance(&mut g);
     assert_eq!(line(&g), "After.");
+
+    // Every text of an open menu follows the language.
+    g.eval::<()>("t", "require('game/actions').open_menu('history')").unwrap();
+    frames(&mut g, 2);
+    assert!(menu_shows(&g, "Verlauf") && !menu_shows(&g, "History"));
+    g.eval::<()>("t", "kulisa.lang.set('en')").unwrap();
+    frames(&mut g, 2);
+    assert!(menu_shows(&g, "History") && !menu_shows(&g, "Verlauf"));
     let errors: Vec<String> = eval(&g, "errors");
     assert!(errors.is_empty(), "{errors:?}");
     drop(g);

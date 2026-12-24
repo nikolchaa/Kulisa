@@ -215,7 +215,7 @@ local function backlog()
     return ui.scroll({ width = "fill", height = "fill", start = "end", items })
 end
 
-local TITLES = { save = "Save", load = "Load", prefs = "Preferences", history = t("History") }
+local TITLES = { save = "Save", load = "Load", prefs = "Preferences", history = "History" }
 
 ui.screen("game_menu", function()
     local section = state.menu() or "save"
