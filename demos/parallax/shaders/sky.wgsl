@@ -3,8 +3,11 @@
 // 0.25 sunrise, 0.5 noon, 0.75 sunset), p[0].y aspect (width / height), p[0].z cloud drift,
 // p[0].w cloud cover (0..1).
 
+// A random number per whole cell. With `fract(sin(x) * 43758.5)` some drivers give two cells
+// different values for the corner they share, and the noise gets steps.
 fn hash(p: vec2<f32>) -> f32 {
-    return fract(sin(dot(p, vec2<f32>(127.1, 311.7))) * 43758.5453);
+    let q = vec2<u32>(vec2<i32>(floor(p))) * vec2<u32>(1597334673u, 3812015801u);
+    return f32((q.x ^ q.y) * 1597334673u) / 4294967295.0;
 }
 
 fn noise(p: vec2<f32>) -> f32 {

@@ -2,8 +2,11 @@
 // the horizon and a little grain. Params: p[0].xyz deep color, p[1].xyz middle color, p[2].xyz
 // glow color (all linear), p[0].w flow speed, p[1].w aspect (width / height), p[2].w seed.
 
+// A random number per whole cell. With `fract(sin(x) * 43758.5)` some drivers give two cells
+// different values for the corner they share, and the noise gets steps.
 fn hash(p: vec2<f32>) -> f32 {
-    return fract(sin(dot(p, vec2<f32>(127.1, 311.7))) * 43758.5453);
+    let q = vec2<u32>(vec2<i32>(floor(p))) * vec2<u32>(1597334673u, 3812015801u);
+    return f32((q.x ^ q.y) * 1597334673u) / 4294967295.0;
 }
 
 fn noise(p: vec2<f32>) -> f32 {
@@ -42,7 +45,7 @@ fn fragment(in: VertexOut) -> vec4<f32> {
 
     // Stars: one sub-pixel point per 4x4-pixel cell at most, twinkling, fading lower down.
     let cell = floor(in.pixel / 4.0);
-    let sp = (vec2<f32>(hash(cell + 3.1), hash(cell + 9.7)) * 3.0 + 0.5) - (in.pixel - cell * 4.0);
+    let sp = (vec2<f32>(hash(cell + 3.0), hash(cell + 9.0)) * 3.0 + 0.5) - (in.pixel - cell * 4.0);
     let star = step(0.985, hash(cell)) * exp(-dot(sp, sp) * 1.6)
         * (0.55 + 0.45 * sin(globals.time * 1.7 + hash(cell + 7.0) * 40.0));
     col += vec3<f32>(star) * (1.0 - smoothstep(0.05, 0.55, uv.y)) * 0.9;
@@ -73,6 +76,7 @@ fn fragment(in: VertexOut) -> vec4<f32> {
     col *= 1.0 - 0.7 * dot(v, v);
     // Soft filmic curve and grain.
     col = col / (1.0 + col * 0.35);
-    col += (hash(in.pixel + fract(globals.time) * 61.0) - 0.5) * 0.008;
+    let frame = floor(fract(globals.time) * 60.0);
+    col += (hash(in.pixel + frame * vec2<f32>(37.0, 17.0)) - 0.5) * 0.008;
     return vec4<f32>(max(col, vec3<f32>(0.0)), 1.0) * in.color.a;
 }
