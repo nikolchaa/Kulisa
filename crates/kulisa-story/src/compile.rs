@@ -369,6 +369,31 @@ impl Compiler<'_> {
         }
         self.labels = label_locs.into_keys().collect();
         self.order_defines();
+        self.own_places(files);
+    }
+
+    /// Steps can go to a `transform` that only sets values, like to a place.
+    fn own_places(&mut self, files: &[File]) {
+        for (name, loc) in files.iter().flat_map(|f| &f.places) {
+            if self.program.transforms.get(name).is_some_and(|t| !t.moves.still()) {
+                self.error(loc, format!("`{name}` moves, and a step can only go to a place, or to a `transform` that sets values at once"));
+            }
+        }
+        // One may go to another.
+        let mut names: Vec<String> = self.program.transforms.keys().cloned().collect();
+        names.sort();
+        for name in &names {
+            for round in 0.. {
+                let transforms = &self.program.transforms;
+                let Some(moves) = transforms[name].moves.with_places(transforms) else { break };
+                if round == names.len() {
+                    let loc = transforms[name].loc.clone();
+                    self.error(&loc, format!("`{name}` goes to itself"));
+                    break;
+                }
+                self.program.transforms.get_mut(name).unwrap().moves = Arc::new(moves);
+            }
+        }
     }
 
     /// Puts each `define` after the defines it uses, so they may refer to each other whatever
@@ -531,9 +556,11 @@ impl Compiler<'_> {
         at: &Option<(String, Loc)>,
         moves: &Option<Arc<Moves>>,
     ) -> (Option<String>, Option<Arc<Moves>>) {
-        let Some((name, loc)) = at else { return (None, moves.clone()) };
-        let Some(transform) = self.program.transforms.get(name).map(|t| t.moves.clone()) else {
-            return (Some(name.clone()), moves.clone());
+        let transforms = &self.program.transforms;
+        let moves = moves.as_ref().map(|m| m.with_places(transforms).map_or_else(|| m.clone(), Arc::new));
+        let Some((name, loc)) = at else { return (None, moves) };
+        let Some(transform) = transforms.get(name).map(|t| t.moves.clone()) else {
+            return (Some(name.clone()), moves);
         };
         let Some(moves) = moves else { return (None, Some(transform)) };
         if transform.times != 1 {

@@ -1,10 +1,11 @@
 //! Movement: the lines of a `transform`, and those under a `show` or `scene`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use kulisa_core::{Ease, Value};
 
-use crate::diag::{Diagnostic, suggest};
+use crate::ast::Transform;
+use crate::diag::{Diagnostic, Loc, suggest};
 use crate::lex::Cursor;
 
 /// Where something stands and how it looks there, by name: `pos_x` and `pos_y` (the point of the
@@ -88,6 +89,46 @@ impl Moves {
         self.steps.iter().flatten().any(|m| m.changes().any(|v| PLACE.contains(&v)))
     }
 
+    /// Whether they only set values at once, so that steps can go to them like to a place.
+    pub(crate) fn still(&self) -> bool {
+        self.times == 1 && self.steps.iter().flatten().all(|m| m.time == 0.0)
+    }
+
+    /// Where they end: the last place, and the values on top of it.
+    pub(crate) fn end(&self) -> Movement {
+        let mut end = Movement::default();
+        for m in self.steps.iter().flatten() {
+            if m.at.is_some() {
+                end.at = m.at.clone();
+                end.values.retain(|value, _| !PLACE.contains(&value.as_str()));
+            }
+            end.values.extend(m.values.clone());
+        }
+        end
+    }
+
+    /// The same with the values of `transforms` that stand after `at`, one level deep. None when
+    /// there are none.
+    pub(crate) fn with_places(&self, transforms: &HashMap<String, Transform>) -> Option<Moves> {
+        let own = |m: &Movement| m.at.as_ref().and_then(|at| transforms.get(at)).map(|t| t.moves.end());
+        self.steps.iter().flatten().find_map(own)?;
+        let step = |step: &Vec<Movement>| {
+            let mut out = step.clone();
+            for (i, m) in out.iter_mut().enumerate() {
+                let Some(mut place) = own(m) else { continue };
+                // What the line says itself counts more.
+                let others = step.iter().enumerate().filter(|(j, _)| *j != i).flat_map(|(_, m)| m.changes());
+                for value in others {
+                    place.values.remove(value);
+                }
+                place.values.append(&mut m.values);
+                (m.at, m.values) = (place.at, place.values);
+            }
+            out
+        };
+        Some(Moves { steps: self.steps.iter().map(step).collect(), times: self.times })
+    }
+
     /// As `kulisa.animate` takes them: `{ steps, times }`, where a step is `{ props, time, ease }`
     /// or a list of those.
     pub fn to_value(&self) -> Value {
@@ -134,13 +175,14 @@ pub(crate) fn pose(v: &Value) -> Pose {
     }
 }
 
-/// Reads one line, like `at left x 30 over 0.5 out_quad, opacity 1 over 0.2`.
-pub(crate) fn step(c: &mut Cursor) -> Result<Vec<Movement>, Diagnostic> {
+/// Reads one line, like `at left x 30 over 0.5 out_quad, opacity 1 over 0.2`. The names after `at`
+/// go into `places`.
+pub(crate) fn step(c: &mut Cursor, places: &mut Vec<(String, Loc)>) -> Result<Vec<Movement>, Diagnostic> {
     let mut step: Vec<Movement> = Vec::new();
     loop {
         c.skip_ws();
         let start = c.loc();
-        let m = movement(c)?;
+        let m = movement(c, places)?;
         if let Some(value) = m.changes().find(|v| step.iter().any(|other| other.changes().any(|o| o == *v))) {
             return Err(c.error_at(start, format!("`{value}` is in two movements of this line")));
         }
@@ -151,7 +193,7 @@ pub(crate) fn step(c: &mut Cursor) -> Result<Vec<Movement>, Diagnostic> {
     }
 }
 
-fn movement(c: &mut Cursor) -> Result<Movement, Diagnostic> {
+fn movement(c: &mut Cursor, places: &mut Vec<(String, Loc)>) -> Result<Movement, Diagnostic> {
     let mut m = Movement::default();
     let mut words = Vec::new();
     while !c.keyword("over") {
@@ -168,8 +210,12 @@ fn movement(c: &mut Cursor) -> Result<Movement, Diagnostic> {
             return Err(c.error_at(start, format!("`{word}` is in this movement twice")));
         }
         if word == "at" {
+            c.skip_ws();
+            let loc = c.loc();
             let place = c.ident(false).filter(|name| name != "over");
-            m.at = Some(place.ok_or_else(|| c.error("expected a place after `at`, like `at left`"))?);
+            let place = place.ok_or_else(|| c.error("expected a place after `at`, like `at left`"))?;
+            places.push((place.clone(), loc));
+            m.at = Some(place);
         } else if let Some((_, values)) = WORDS.iter().find(|(w, _)| *w == word) {
             let sign = if c.eat('-') { -1.0 } else { 1.0 };
             let number: f64 =

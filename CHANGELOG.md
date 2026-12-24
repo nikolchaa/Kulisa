@@ -18,7 +18,8 @@ use it in an older game, copy the change from [`templates/`](templates).
   the editor and when `kulisa run` starts the game. They used to show only when the game reached the line. A value
   that does not fit its tag, as in `{color=[mood]}`, still shows then, and now names the line of the story.
 - Story: characters and backgrounds move with steps right under their line, like `at right over 2 in_out_sine`
-  below `show mila at left:`. `show mila at hop` plays the steps of a `transform`, and she stays where they end.
+  below `show mila at left:`. `show mila at hop` plays the steps of a `transform`, and she stays where they end. A
+  `transform` that only sets values is a place of your own, for `show` and for steps.
   The new page [Movement](https://nikolchaa.github.io/Kulisa/story/movement/) shows all of it.
 - Story: `show bg station night` changes the background and keeps the characters, when the scene began with `bg`.
 - Luau: `kulisa.animate` runs several movements of a step at once, and animates tables of numbers. `kulisa.ease`

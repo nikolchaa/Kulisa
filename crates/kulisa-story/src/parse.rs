@@ -13,13 +13,15 @@ struct Parser<'a> {
     lines: Vec<Line>,
     i: usize,
     errors: Vec<Diagnostic>,
+    /// The names after `at` in steps.
+    places: Vec<(String, Loc)>,
 }
 
 /// Parses one file. On failure returns every error found.
 pub fn parse(file: &str, src: &str) -> Result<File, Vec<Diagnostic>> {
     let mut errors = Vec::new();
     let lines = lines(file, src, &mut errors);
-    let mut p = Parser { file, lines, i: 0, errors };
+    let mut p = Parser { file, lines, i: 0, errors, places: vec![] };
     let ast = p.file();
     if p.errors.is_empty() { Ok(ast) } else { Err(p.errors) }
 }
@@ -53,6 +55,7 @@ impl<'a> Parser<'a> {
             defaults: vec![],
             init: vec![],
             transforms: vec![],
+            places: vec![],
             labels: vec![],
         };
         while let Some(j) = self.next_code() {
@@ -82,6 +85,7 @@ impl<'a> Parser<'a> {
                 self.skip_block(j);
             }
         }
+        f.places = std::mem::take(&mut self.places);
         f
     }
 
@@ -133,7 +137,7 @@ impl<'a> Parser<'a> {
                 let time = c.number().ok_or_else(|| c.error("expected seconds after `pause`"))?;
                 moves.steps.push(vec![Movement { time, ..Default::default() }]);
             } else {
-                moves.steps.push(step(&mut c)?);
+                moves.steps.push(step(&mut c, &mut self.places)?);
             }
             if !c.at_end() {
                 let rest = c.rest_str().trim().to_string();

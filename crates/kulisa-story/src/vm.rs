@@ -227,8 +227,8 @@ impl Shown {
             self.pose.extend(values.clone());
         };
         go(at, &Pose::new());
-        for m in moves.iter().flat_map(|m| m.steps.iter().flatten()) {
-            go(m.at.as_ref(), &m.values);
+        if let Some(end) = moves.map(|m| m.end()) {
+            go(end.at.as_ref(), &end.values);
         }
     }
 
@@ -1156,6 +1156,11 @@ mod animate_tests {
             "transform a:\n    y 1\n    repeat\nlabel s:\n    show m at a:\n        x 1\n",
             "s.kulisa:5:15: error: `a` ends with `repeat`, so there can be no lines below it here",
         );
+        check(
+            "transform hop:\n    y 1 over 1\nlabel s:\n    show m:\n        at hop over 1\n",
+            "s.kulisa:5:12: error: `hop` moves, and a step can only go to a place, or to a `transform` that sets values at once",
+        );
+        check("transform a:\n    at b\ntransform b:\n    at a\n", "s.kulisa:1:1: error: `a` goes to itself");
         check("label s:\n    show m:\n    \"Hi.\"\n", "expected an indented block after `show m:`");
         check("label s:\n    show m: x 1\n", "expected the movement on the lines below the `:`");
         check("label s:\n    scene at left\n", "expected an image after `scene`");
@@ -1635,6 +1640,21 @@ label leave:
         assert_eq!(pose(&loaded), is("right", "opacity 1 pos_x 0.7 x 0 y 0", true));
         let sway = &loaded.program().transforms["sway"].moves;
         assert_eq!(loaded.stage().shown[0].moves.as_ref(), Some(sway));
+    }
+
+    #[test]
+    fn steps_go_to_places_of_the_story() {
+        let src = "transform far:\n    at window scale 0.5\n\ntransform window:\n    pos_x 0.7 opacity 1\n\nlabel start:\n    show a at left:\n        at window y 5 over 1, opacity 0 over 2\n    \"1\"\n    show a:\n        at far over 1\n    \"2\"\n";
+        let (mut vm, mut h) = vm(src);
+        let mut pose = || {
+            next_line(&mut vm, &mut h);
+            let a = &vm.stage().shown[0];
+            let values: Vec<String> = a.pose.iter().map(|(name, v)| format!("{name} {v}")).collect();
+            (a.at.clone().unwrap_or_default(), values.join(" "))
+        };
+        // The place is not one of the template's, and the line's own values count more.
+        assert_eq!(pose(), ("left".into(), "opacity 0 pos_x 0.7 y 5".into()));
+        assert_eq!(pose(), ("left".into(), "opacity 1 pos_x 0.7 scale_x 0.5 scale_y 0.5 y 5".into()));
     }
 
     #[test]

@@ -485,6 +485,8 @@ point of the picture that is there), `x`/`y` (pixels from there), `rotation`, `s
   `Shown` keeps the end values of all steps so far, and the steps themselves only while they repeat, so
   a save describes the stage completely, whatever was still moving. The next `at` or steps start from
   there; `hide` and `scene` forget it.
+- **`at` in a step** is one of the template's places, or a `transform` that only sets values. The compiler
+  puts the values of the latter in, so the VM and saves never see its name.
 - **`animate tag name`** is a layer on top, relative to wherever the image is. `Shown` keeps the name.
 - **The background is shown like anything else** (`Stage.background`): the scene's first word is its
   tag, so `show`, `hide` and `animate` with that word are about it. Stage events have `background` then.

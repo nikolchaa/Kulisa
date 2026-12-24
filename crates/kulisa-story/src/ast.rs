@@ -45,6 +45,8 @@ pub struct File {
     /// Top-level `lua:` blocks, run once at start.
     pub init: Vec<Code>,
     pub transforms: Vec<Transform>,
+    /// The names after `at` in steps.
+    pub places: Vec<(String, Loc)>,
     pub labels: Vec<Label>,
 }
 

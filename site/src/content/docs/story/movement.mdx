@@ -76,6 +76,19 @@ config.positions.corner = { align_x = 1, align_y = 0 }
 A number is where the middle of a character is, with the feet on the lower edge. A table uses the
 words from above. Here, `balcony` is where the feet stand, and `corner` is the upper right corner.
 
+Or stay in the story: a [`transform`](#movements-with-a-name-transform) that only sets values is a
+place, too. `show mila at sofa` puts her there, and in a step she goes there:
+
+```kulisa
+transform sofa:
+    pos_x 0.7 pos_y 1.1
+
+label start:
+    show mila smile at left:
+        at sofa over 1.5 in_out_sine
+    "Mila sits down."
+```
+
 ## Backgrounds
 
 Backgrounds move the same way. This looks over a wide picture, from its left end to the right one:
