@@ -24,9 +24,11 @@ tests passing and this document updated.
 | M9 | CLI, live reload, quality tiers | `kulisa-cli` (`new --template`, `run`, `build <target>`), live reload of stories, Luau, shaders and assets, on-screen error view, game config (`kulisa.toml`), quality tiers with render scale (§11, M9 section) | Done |
 | M10 | Ren'Py importer | `kulisa import`: `.rpy` labels, dialogue, menus, conditions, jumps and calls, scene/show/hide/with, audio, simple Python; images and sounds; app icons on every platform (M10 section) | Done |
 
-Not yet placed: story-language animation (an ATL equivalent over tweens and
-timelines), layered sprites, sprite sheets, voice auto-advance. Assign them when
-the milestone that needs them starts.
+Since M10 the work goes by releases: story animation, layered characters, sprite sheets,
+voice auto-advance, video, translations, accessibility, store packaging, prebuilt players,
+the launcher and the VS Code extension all came after it (§7 to §11 and the decision log).
+Next: docs for newcomers (0.3.2), then Ren'Py's ATL in the importer (0.4). Not yet placed:
+loading mods (desktop only).
 
 ## 1. Principles
 
@@ -393,7 +395,7 @@ Indentation-based (spaces only), Ren'Py-like. Top level: `label name:`,
 variable), `lua:` (setup code). Inside labels: say lines (`who "text"` or
 narration `"text"`), `menu:` (optional caption line, choices with optional
 `if` guards), `if`/`elif`/`else`, `jump`, `call`/`return`, `$ <luau>`, `lua:`
-blocks, `scene [image...] [with t]`, `show image... [at position] [with t]`,
+blocks, `scene [image...] [with t]`, `show image... [-look...] [at position] [with t]`,
 `hide tag [with t]`, `with t`, `play <channel> "file" [fadein s] [loop|noloop]`,
 `stop <channel> [fadeout s]`, `pause [s]`, `pass` (does nothing).
 
@@ -643,12 +645,14 @@ Implemented in M5 (`kulisa-ui`, bound in `kulisa-lua/src/game/ui.rs`; API in
 - **Text input.** Platform text (key `text`, IME commits and preedit) is delivered as `text`
   and `preedit` events only while a script has called `start_text`; while active, characters
   are not `key`s and navigation gives its keys back. Fields are Luau (`ui.input` in the
-  prelude: caret, editing keys, `max_length`, `password`, a `value` signal). The runtime
-  turns the IME on (`set_ime_allowed`: the soft keyboard on Android) and, on touch browsers,
-  focuses a hidden `<input>` whose events are queued for the runtime
-  (`kulisa-platform/src/web_text.rs`). Known gaps: IME composition inside NativeActivity is
-  not delivered (Latin keyboards work), winit's web backend does not receive synthetic `insertText` on desktop browsers, no
-  clipboard.
+  prelude: caret, editing keys, `max_length`, `password`, a `value` signal, an IME's unfinished
+  text at the caret). The runtime turns the IME on (`set_ime_allowed`: the soft keyboard on
+  Android) with its window by the field and, in browsers, focuses a hidden `<input>`
+  (`kulisa-platform/src/web_text.rs`): a canvas gets key presses but no text, so accents typed
+  with two keys, Japanese and Chinese, paste and soft keyboards all need one. Its text is queued
+  for the runtime, which takes it ahead of any later key or click (Enter must not overtake the
+  last letters); its other keys go on to the canvas. Known gaps: IME composition inside
+  NativeActivity is not delivered (Latin keyboards work), no clipboard outside browsers.
   The view lifts above an on-screen keyboard (`Viewport::pan`, set from the keyboard height the
   runtime reports: Android window insets, the web visual viewport, iOS keyboard notifications),
   so a field is never hidden; this replaced the idea of a native text box, which would not match
@@ -656,10 +660,12 @@ Implemented in M5 (`kulisa-ui`, bound in `kulisa-lua/src/game/ui.rs`; API in
 - **Haptics and sensors.** `kulisa.haptics.pulse` queues pulses the runtime plays while
   handling input (browsers need a user gesture): Android `VibrationEffect` through JNI,
   `navigator.vibrate`, UIKit impact feedback, and gilrs rumble on desktop pads.
-  `kulisa.sensors` reads gyro and gravity in the device frame (`tilt` derives from gravity,
-  in the natural orientation): the NDK sensor manager on its own looper thread on Android,
-  CoreMotion on iOS, `devicemotion`/`deviceorientation` events in browsers (with iOS's
-  permission prompt, which needs a tap). iOS haptics and motion are compiled in CI only.
+  `kulisa.sensors` reads gyro and gravity (`tilt` derives from gravity): the NDK sensor manager
+  on its own looper thread on Android, CoreMotion on iOS, `devicemotion`/`deviceorientation`
+  events in browsers (with iOS's permission prompt, which needs a tap). All of them report in
+  the device's natural orientation, so the runtime turns each reading the way the system has
+  turned the screen (`Motion::turned`), and games get x to the right of what the player sees.
+  iOS haptics and motion are compiled in CI only.
 
 ### The PC unwrap demo (M7)
 
@@ -805,12 +811,12 @@ body:   the VM's save: frames, stage, story variables
 |---|---|---|---|---|
 | Windows | `x86_64-pc-windows-msvc` | Vulkan (DX12 fallback) | `main` | local + CI |
 | Linux | `x86_64-unknown-linux-gnu` | Vulkan (GLES fallback) | `main` | CI (no WSL on dev host) |
-| macOS | `aarch64-apple-darwin` | Metal | `main`, `.app` later | CI |
+| macOS | `aarch64-apple-darwin` (+ `x86_64`) | Metal | `main` in a `.app`, signed and notarized with the game's identity | CI |
 | Web | `wasm32-unknown-unknown` (see §12 risk 1) | WebGPU, WebGL2 fallback | `cdylib` + wasm-bindgen + `index.html` | local + CI |
 | Android | `aarch64-linux-android` (+ `x86_64`, `armv7`) | Vulkan (GLES fallback) | `cdylib` with `android-activity` NativeActivity; APK built with `aapt2`/`aapt`/`zipalign`/`apksigner` (no Gradle) | local + CI |
 | iOS | `aarch64-apple-ios` (+ `aarch64-apple-ios-sim`) | Metal | `main` in a `.app` bundle (Info.plist + ad-hoc signature, no Xcode project); logs via `os_log` | CI (simulator run) |
 
-- CI (GitHub Actions) builds all six on every push; it is the source of truth.
+- CI (GitHub Actions) builds all six for every pull request; it is the source of truth.
 - Game-creator builds go through `kulisa build <target>` (`kulisa-cli`); engine-developer
   builds through `cargo xtask` (`web`, `apk`, `ios-app`, `pack`), a shim over the same code
   with the smoke demo and `dist/` as defaults, so CI and local builds run the same steps.
@@ -870,7 +876,8 @@ page polls the dev server's `__kulisa/version` every second, and the server repa
 folder when its stamp changes, so the runtime gets a new pack and diffs it. `Game::reload`
 swaps shaders (renderer `reload_shader`), images (`replace_texture`, same id) and sounds in
 place, and recompiles stories, continuing at the current line through the update-safe save
-path. Anything else restarts: the story is saved to a hidden slot, the game and renderer are
+path. Anything else (Luau, fonts, an image of another size, since scripts lay things out around
+the old one) restarts: the story is saved to a hidden slot, the game and renderer are
 dropped and recreated (simpler than resetting every engine table), and the new game gets a
 `reload` event with the slot to load. Errors go to the error view and leave the old version
 running.
@@ -885,9 +892,8 @@ development runs show every error.
 desktop windows; `kulisa build` turns it into a Windows `.ico` (PNG entries 16 to 256 px)
 that the player's build script compiles into a resource with `llvm-rc` or the SDK's `rc`
 (no new crate), an adaptive Android icon (the art as the 432 px background layer, plus a
-192 px legacy icon, compiled with `aapt2`), iOS `AppIcon*` PNGs listed in the plist (no
-asset catalog: enough for devices and the simulator, not for the App Store) and the web
-page's icon links. macOS gets no icon until there is a `.app`.
+192 px legacy icon, compiled with `aapt2`), an asset catalog for iOS (`actool`), an `.icns` in
+the macOS `.app` and the web page's icon links.
 
 **Quality tiers.** The tier (low, medium, high) comes from the adapter (software and GL low,
 discrete and Apple silicon high, phones and browsers medium) unless the config, an env var or
@@ -913,8 +919,10 @@ strings joined, comments stripped) and converts block by block, re-indenting to 
   blocks of simple assignments, `define`/`default` (hoisted out of labels).
 - **Python to Luau**: literals, `and`/`or`/`not`, `!=`, `**`, string `+`, lists, dicts,
   calls with keyword arguments as a trailing table (`Character("Eileen", { color = ... })`),
-  a few builtins. Indexing (0- vs 1-based), methods, comprehensions, `in`, formatting and
-  f-strings are reported instead of guessed.
+  a few builtins, chained comparisons. What Python does differently goes through helpers written
+  into `story/renpy.kulisa` when a game needs them: `renpy_in` for `in`, and `renpy_true` for
+  conditions on anything but flags, since `0`, `""` and `[]` are false in Python. Indexing (0- vs
+  1-based), methods, comprehensions, formatting and f-strings are reported instead of guessed.
 - **Text**: shared tags stay; `{w}`, `{p}`, `{size}`, `{cps=*n}` map; the rest are dropped
   with their closing tags. `[name!t]` keeps the expression.
 - **Left out, with a note**: screens, transforms (ATL), styles, translations, `while`,
@@ -946,8 +954,9 @@ authored); classic-vn scales its interface with the design height so it looks th
 `lang/*.txt` the way the runtime does when the story starts, prints every error and exits 1
 when there are any. `--json` prints one line, `{"stories","languages","errors":[{"file",
 "line","col","message"}]}`, with paths relative to the game and 1-based columns counted in
-characters. It does not run Luau, so Luau syntax errors and unknown text tags are still only
-found by the running game.
+characters. The story's Luau and every `.luau` file are compiled too but not run, so unknown
+text tags and mistakes only running shows are still found by the game. `kulisa build` and
+`pack` check first and stop at errors.
 
 `editors/vscode` is the VS Code extension, plain JavaScript with no runtime dependencies and
 no build step. The TextMate grammar is shared with the website. It embeds `source.luau`, then
@@ -1157,3 +1166,11 @@ Screenshots come from the headless tests (`KULISA_SHOTS`) into `docs/media/`.
 | 2026-12-09 | `kulisa.save.write` with a thumbnail no longer waits for the GPU on native platforms: the save stays in memory until the capture's pixels come back (a frame or two) and is then written once, with its thumbnail. Reading saves (`load`, `list`) writes it first (waiting then), `exists` counts it, `delete` drops it, and quitting, suspending or closing writes it. Waiting cost the frame of every classic-vn autosave (each menu) 5 to 15 ms on a discrete GPU, the frames queued before it. Browsers keep writing at once and adding the thumbnail after (they cannot wait). Instant text (`cps` 0) no longer fades in: it was complete at once by `duration()` but kept redrawing for the fade, so skipping, which replaces a line every 50 ms, drew every frame (165 a second instead of a few). |
 | 2026-12-09 | Desktops open the audio device on a thread of their own and the game takes it on a later frame (`Game::poll_audio`); what plays before then starts with it, as in browsers before the first tap. Opening it took 80 to 540 ms of the main thread at startup. Android, iOS and the web keep opening it where they did. Undrawn frames wake one refresh after the previous wake was due, not after the frame started, so they keep the display's rate (6.06 ms at 165 Hz) instead of adding the timer's lateness (6.3 to 6.4 ms). Preloaded images upload about one full HD image a frame. |
 | 2026-12-10 | A frame whose timer fires (the frame before drew nothing) runs at once from `new_events` instead of asking the system to repaint, and the monitor's refresh rate is kept until the window moves, resizes or changes scale. Measured on the idle main menu: the repaint message and the monitor query cost about as much main-thread time as the game's own frame; idle CPU went from 5 to 7% of a core to 3 to 5%. Browsers keep requesting animation frames. |
+| 2026-12-24 | `kulisa check` compiles Luau (the story's chunks and every `.luau` file, never running it), and `build` and `pack` run it first and stop at errors: a broken `$` line used to pass both and stop the player's game. Errors in a `lua:` block or helper name the story line, not the generated chunk's. A story reload compiles everything before it replaces anything, so a mistake leaves the old story running whole. Files that are not UTF-8 are errors; they were skipped. |
+| 2026-12-24 | Imported conditions branch as in Python: `0`, `""` and empty lists are false there, so operands that are not known flags go through `renpy_true`, a helper in the game like `renpy_in`. Names only ever set to `True`, `False`, `None` or a comparison are flags and stay plain, which keeps most conditions readable. Chosen over changing Luau's truth in stories, which would surprise everyone who knows Luau. |
+| 2026-12-24 | `show mila -hat` takes a look off, as say lines and Ren'Py do. `Shown` keeps the words that are left, so the `stage` event never carries a `-word` and templates need no change. |
+| 2026-12-24 | Motion readings are in the screen's frame: the runtime asks the system how the screen is turned (every 200 ms while sensors are on) and turns each reading. Games used to get the device's natural frame, so a landscape game on a phone had its axes swapped. This changes what `gyro`, `gravity` and `tilt` return on a turned screen; nobody could use the old values without knowing the rotation, which the API never gave. |
+| 2026-12-24 | An image saved at another size restarts the game in live reload instead of swapping in place: sprites and screens took their sizes from the old one. The restart goes back to the same story line. |
+| 2026-12-24 | Browsers type through the hidden `<input>` on desktops too, not only on touch devices: a canvas gets no composed text, so accents typed with two keys, Japanese and Chinese could not be entered. Keys that are not text are dispatched to the canvas again, so games see them as before. |
+| 2026-12-24 | Showing text without a font is an error that names `load_font`. The text library panics there, which ended the program. |
+| 2026-12-24 | Noise in the template and demo shaders hashes cells with integer arithmetic. `fract(sin(x) * 43758.5)` depends on how a driver rounds, and some gave two cells different values for the corner they share: steps in the hills, clouds with hard edges. |
