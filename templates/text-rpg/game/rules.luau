@@ -4,6 +4,8 @@
 --   $ give("herb")            $ take("bread", 1)          if has("key"):
 --   $ hurt(3)  $ heal(2)      $ pay(4)  (negative earns)  $ passed = roll("wit", 12)
 
+local mark = kulisa.lang.mark
+local config = require("game/config")
 local items = require("game/items")
 local log = require("game/log")
 
@@ -45,7 +47,7 @@ end
 function rules.hurt(n: number)
     local v = vars()
     v.hp = math.max(0, v.hp - n)
-    log.add({ kind = "note", text = `You lose {n} health.`, color = "bad" })
+    log.add({ kind = "note", text = kulisa.t("You lose {n} health.", { n = n }), color = "bad" })
 end
 
 -- Spends gold (negative amounts earn it). Returns false if there is not enough.
@@ -76,11 +78,19 @@ function rules.roll(key: string, target: number): boolean
     local bonus = rules.stat(key)
     local total = die + bonus
     local ok = die == 20 or (die ~= 1 and total >= target)
-    local label = key:sub(1, 1):upper() .. key:sub(2)
+    local stat = key:sub(1, 1):upper() .. key:sub(2)
+    for _, a in config.attributes do
+        if a.key == key then
+            stat = kulisa.t(a.label)
+        end
+    end
+    local text = if ok
+        then mark("{stat} check: rolled {die} + {bonus} = {total} against {target}: success")
+        else mark("{stat} check: rolled {die} + {bonus} = {total} against {target}: failure")
     log.add({
         kind = "roll",
         icon = "items/die.png",
-        text = `{label} check: rolled {die} + {bonus} = {total} against {target}: ` .. (if ok then "success" else "failure"),
+        text = kulisa.t(text, { stat = stat, die = die, bonus = bonus, total = total, target = target }),
         color = if ok then "good" else "bad",
     })
     return ok

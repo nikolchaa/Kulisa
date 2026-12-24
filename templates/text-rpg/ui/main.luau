@@ -151,7 +151,7 @@ local function log_panel()
             padding = { S(20), 0 },
             style.divider(),
             style.heading(mark("The end"), { size = S(26) }),
-            ui.row({ gap = S(14), style.button("Play again", play.start, { id = "again" }), style.button("Title", function()
+            ui.row({ gap = S(14), style.button(mark("Play again"), play.start, { id = "again" }), style.button(mark("Title"), function()
                 main.open_menu("title")
             end) }),
         }))
@@ -292,9 +292,9 @@ local function landscape()
             ui.row({
                 width = "fill",
                 gap = S(10),
-                style.button("Save", function() main.open_menu("save") end, { width = "fill", id = "save" }),
-                style.button("Load", function() main.open_menu("load") end, { width = "fill", id = "load" }),
-                style.button("Settings", function() main.open_menu("settings") end, { width = "fill", id = "settings" }),
+                style.button(mark("Save"), function() main.open_menu("save") end, { width = "fill", id = "save" }),
+                style.button(mark("Load"), function() main.open_menu("load") end, { width = "fill", id = "load" }),
+                style.button(mark("Settings"), function() main.open_menu("settings") end, { width = "fill", id = "settings" }),
             }),
         }),
     })
@@ -315,9 +315,9 @@ local function portrait()
             gap = S(12),
             align = "center",
             ui.box({ width = "fill", style.bar(mark("Health"), v.hp or 0, v.max_hp or 0, c.blood, { height = S(14) }) }),
-            style.button("Hero", function() main.open_menu("hero") end, { id = "hero_tab", size = S(20) }),
-            style.button("Pack", function() main.open_menu("pack") end, { id = "pack_tab", size = S(20) }),
-            style.button("Menu", function() main.open_menu("menu") end, { id = "menu_tab", size = S(20) }),
+            style.button(mark("Hero"), function() main.open_menu("hero") end, { id = "hero_tab", size = S(20) }),
+            style.button(mark("Pack"), function() main.open_menu("pack") end, { id = "pack_tab", size = S(20) }),
+            style.button(mark("Menu"), function() main.open_menu("menu") end, { id = "menu_tab", size = S(20) }),
         }),
         illustration(w, w * 9 / 16),
         log_panel(),

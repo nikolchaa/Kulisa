@@ -182,14 +182,14 @@ local function search(q: string)
     table.sort(results, function(a, b)
         return a.score > b.score
     end)
-    local blocks = { { "search" }, { "meta", `About {#results} results` }, { "space", 4 } }
+    local blocks = { { "search" }, { "meta", kulisa.t("About {n} results", { n = #results }) }, { "space", 4 } }
     for _, r in results do
         table.insert(blocks, { "link", r.e.title, r.e.url, r.e.text })
     end
     if #results == 0 then
         table.insert(blocks, { "p", kulisa.t("No results for \"{q}\". Try fewer words.", { q = q }) })
     end
-    return { title = `{q} — Searchly`, theme = LIGHT, blocks = blocks }
+    return { title = kulisa.t("{q} — Searchly", { q = q }), theme = LIGHT, blocks = blocks }
 end
 
 -- The page for `url` (never nil: unknown addresses get the 404 page).

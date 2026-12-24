@@ -49,6 +49,29 @@ fn json_output_and_exit_status() {
     assert!(!ok && stderr.contains("not a Kulisa game"), "{stderr}");
 }
 
+/// `kulisa translate` lists the buttons and labels of the templates, and no colors.
+#[test]
+fn templates_mark_their_texts_for_translators() {
+    let shows_text: Vec<String> = ["style", "theme"]
+        .iter()
+        .flat_map(|module| ["label", "button", "heading", "bold"].map(|f| format!("{module}.{f}(\"")))
+        .collect();
+    for e in fs::read_dir(repo().join("templates")).unwrap().flatten() {
+        if !e.path().join("main.luau").is_file() {
+            continue;
+        }
+        for (file, src) in kulisa_cli::check::game_sources(&e.path(), "luau").unwrap() {
+            for s in kulisa_story::script_strings(&file, &src) {
+                assert!(!s.text.starts_with('#'), "{}: `{}` is no text", s.place, s.text);
+            }
+            for (i, line) in src.lines().enumerate() {
+                let bare = shows_text.iter().any(|call| line.contains(call));
+                assert!(!bare, "{file}:{}: needs `t` or `mark`: {}", i + 1, line.trim());
+            }
+        }
+    }
+}
+
 #[test]
 fn every_template_and_demo_checks_clean() {
     for group in ["templates", "demos"] {

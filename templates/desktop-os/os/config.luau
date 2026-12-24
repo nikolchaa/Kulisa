@@ -15,7 +15,7 @@ config.font = "Inter"
 config.user = { name = mark("Alex Rowan"), avatar = "avatars/me.png" }
 
 config.colors = {
-    text = mark("#e9ebf3"),
+    text = "#e9ebf3",
     dim = "#a3a9bc",
     faint = "#6d748b",
     accent = "#8ea2ff",
@@ -46,9 +46,9 @@ config.desktop = { "chat", "browser", "notes", "settings" }
 -- Wallpapers are one shader with different params (shaders/wallpaper.wgsl): three colors and a
 -- flow speed. Add your own here.
 config.wallpapers = {
-    dusk = { name = "Dusk", colors = { "#1b1440", "#7a3b78", "#ff8a6b" }, speed = 0.05 },
-    tide = { name = "Tide", colors = { "#04121f", "#0f4c6a", "#3ad0c0" }, speed = 0.04 },
-    ember = { name = "Ember", colors = { "#120808", "#5a1f2a", "#ffb35c" }, speed = 0.06 },
+    dusk = { name = mark("Dusk"), colors = { "#1b1440", "#7a3b78", "#ff8a6b" }, speed = 0.05 },
+    tide = { name = mark("Tide"), colors = { "#04121f", "#0f4c6a", "#3ad0c0" }, speed = 0.04 },
+    ember = { name = mark("Ember"), colors = { "#120808", "#5a1f2a", "#ffb35c" }, speed = 0.06 },
 }
 config.wallpaper_order = { "dusk", "tide", "ember" }
 config.wallpaper = "dusk"

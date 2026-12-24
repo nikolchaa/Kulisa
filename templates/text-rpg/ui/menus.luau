@@ -223,9 +223,9 @@ ui.screen("menu", function()
             width = "fill",
             gap = S(14),
             style.heading(mark("Menu"), { size = S(26) }),
-            style.button("Save", function() menus.show("save") end, { width = "fill", id = "m_save" }),
-            style.button("Load", function() menus.show("load") end, { width = "fill", id = "m_load" }),
-            style.button("Settings", function() menus.show("settings") end, { width = "fill", id = "m_settings" }),
+            style.button(mark("Save"), function() menus.show("save") end, { width = "fill", id = "m_save" }),
+            style.button(mark("Load"), function() menus.show("load") end, { width = "fill", id = "m_load" }),
+            style.button(mark("Settings"), function() menus.show("settings") end, { width = "fill", id = "m_settings" }),
             style.button(mark("Title screen"), function()
                 play.started = false
                 log.clear()

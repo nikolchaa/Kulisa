@@ -280,7 +280,7 @@ function desk.note(title: string, text: string)
     data.changed()
     shell.notify({
         title = mark("Notes"),
-        text = `New note: {title}`,
+        text = kulisa.t("New note: {title}", { title = kulisa.t(title) }),
         app = "notes",
         on_click = function()
             wm.open("notes")
