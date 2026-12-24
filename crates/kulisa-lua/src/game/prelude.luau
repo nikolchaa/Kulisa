@@ -163,6 +163,18 @@ function kulisa.animate(node, t, opts)
     if type(t) == "string" then
         t = kulisa.story.transform(t)
     end
+    -- Checked here, so a mistake names the game's line and not one of these.
+    if type(node) ~= "userdata" or type(t) ~= "table" or type(t.steps) ~= "table" then
+        error("kulisa.animate needs a node and an animation with `steps`, like { steps = { { props = { x = 100 }, time = 0.5 } } }", 2)
+    end
+    for i, step in t.steps do
+        local wrong = if type(step) == "table" and type(step.props) == "table" and type(step.time) == "number"
+            then kulisa._check_tween(step.props, step)
+            else "it needs `props` (a table) and `time` (in seconds)"
+        if wrong then
+            error(`step {i} of the animation: {wrong}`, 2)
+        end
+    end
     opts = opts or {}
     local times = t.times or 1
     local base = {

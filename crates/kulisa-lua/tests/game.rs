@@ -1415,6 +1415,35 @@ fn transforms_animate_nodes_from_where_they_stand() {
     assert!(g.eval::<bool>("t", "return l2.done").unwrap());
     let err = g.eval::<()>("t", "kulisa.animate(node, 'nope')").unwrap_err();
     assert!(err.contains("no transform `nope`"), "{err}");
+    // A mistake in a table names the line that called, here line 2.
+    for (args, message) in [
+        (
+            "node, { { props = { x = 1 }, time = 1 } }",
+            "kulisa.animate needs a node and an animation with `steps`",
+        ),
+        ("node", "kulisa.animate needs a node and an animation with `steps`"),
+        ("{ steps = {} }", "kulisa.animate needs a node and an animation with `steps`"),
+        (
+            "node, { steps = { { props = {}, time = 1 }, { props = { x = 1 } } } }",
+            "step 2 of the animation: it needs",
+        ),
+        ("node, { steps = { { x = 1, time = 1 } } }", "step 1 of the animation: it needs"),
+        (
+            "node, { steps = { { props = { w = 1 }, time = 1 } } }",
+            "step 1 of the animation: cannot tween `w`",
+        ),
+        (
+            "node, { steps = { { props = { x = 'far' }, time = 1 } } }",
+            "step 1 of the animation: `x` must be a number",
+        ),
+        (
+            "node, { steps = { { props = {}, time = 1, ease = 'boing' } } }",
+            "step 1 of the animation: unknown ease",
+        ),
+    ] {
+        let err = g.eval::<()>("t", &format!("\nkulisa.animate({args})")).unwrap_err();
+        assert!(err.contains(&format!("t:2: {message}")), "{err}");
+    }
     assert!(g.shown_errors().is_empty(), "{:?}", g.shown_errors());
 }
 

@@ -131,7 +131,7 @@ pub(crate) fn from_value(lua: &Lua, v: &Value) -> mlua::Result<LuaValue> {
 }
 
 /// The text of a Luau error, which starts with where it happened (see [`Chunk::locate`]).
-fn message(e: &mlua::Error) -> String {
+pub(crate) fn message(e: &mlua::Error) -> String {
     match e {
         mlua::Error::CallbackError { cause, .. } => cause.to_string(),
         mlua::Error::RuntimeError(message) | mlua::Error::SyntaxError { message, .. } => message.clone(),

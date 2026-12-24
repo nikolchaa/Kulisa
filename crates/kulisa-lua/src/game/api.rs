@@ -916,7 +916,8 @@ impl UserData for NodeRef {
 // ---------------------------------------------------------------------------------------
 // Tweens
 
-fn tween(lua: &Lua, node: NodeId, camera: bool, props: Table, opts: LuaValue) -> mlua::Result<TweenRef> {
+/// Reads what `tween(props, opts)` was given.
+fn read_tween(node: NodeId, camera: bool, props: Table, opts: LuaValue) -> mlua::Result<Tween> {
     let mut targets = Vec::new();
     for pair in props.pairs::<String, LuaValue>() {
         let (key, v) = pair?;
@@ -969,7 +970,12 @@ fn tween(lua: &Lua, node: NodeId, camera: bool, props: Table, opts: LuaValue) ->
         }
         v => t.duration = number(v, "time")?.max(0.0),
     }
-    t.props = targets.iter().map(|(p, to)| (*p, 0.0, *to)).collect();
+    t.props = targets.into_iter().map(|(p, to)| (p, 0.0, to)).collect();
+    Ok(t)
+}
+
+fn tween(lua: &Lua, node: NodeId, camera: bool, props: Table, opts: LuaValue) -> mlua::Result<TweenRef> {
+    let t = read_tween(node, camera, props, opts)?;
     with(lua, |st| {
         if !camera {
             node_of(st, node)?;
@@ -977,7 +983,7 @@ fn tween(lua: &Lua, node: NodeId, camera: bool, props: Table, opts: LuaValue) ->
         // A new tween takes over the properties it animates.
         for (_, other) in &mut st.tweens {
             if other.node == node {
-                other.props.retain(|(p, ..)| !targets.iter().any(|(q, _)| q == p));
+                other.props.retain(|(p, ..)| !t.props.iter().any(|(q, ..)| q == p));
             }
         }
         st.tweens.retain(|(_, other)| !other.props.is_empty());
@@ -1906,6 +1912,14 @@ pub(super) fn install(lua: &Lua) -> mlua::Result<()> {
         lua.create_function(|lua, msg: String| {
             report(&shared(lua), &msg);
             Ok(())
+        })?,
+    )?;
+    // For `kulisa.animate`: what is wrong with the `props` and `ease` of a step, if anything.
+    k.set(
+        "_check_tween",
+        lua.create_function(|lua, (props, opts): (Table, LuaValue)| {
+            let node = with(lua, |st| Ok(st.scene.root()))?;
+            Ok(read_tween(node, false, props, opts).err().map(|e| crate::story::message(&e)))
         })?,
     )?;
     lua.globals().set("require", lua.create_function(require)?)?;
