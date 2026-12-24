@@ -32,11 +32,14 @@ show mila smile
 show mila smile at left
 show mila surprised
 show mila laughing at right with dissolve
+show mila -laughing
 ```
 
 - The first word is the **tag**. Showing an image with a tag that is already on stage
   replaces it, so `show mila surprised` swaps Mila's expression without moving her.
   [Layered characters](#layered-characters) keep the looks the new line does not change.
+- A word with `-` in front takes that look off and leaves the others: after
+  `show mila happy hat`, `show mila -hat` shows `mila happy`.
 - `at` places it. Without `at`, a new image goes to the default position and a replaced one
   keeps its place.
 - In classic-vn, images are found by name like scenes (`images/mila smile.png`) and stand on
@@ -218,11 +221,14 @@ show kitty happy
 show kitty crown
 # The same look, moved.
 show kitty at left
+# The crown comes off. Still happy.
+show kitty -crown
 ```
 
-`hide` and `scene` forget the looks, so the next `show` starts from the defaults. To take one
-layer off while the others stay, give it a see-through picture, like `hat/bare.png`, and ask for
-it by a name no other layer uses.
+A look taken off leaves its layer's `default.png`, or nothing when the layer has none. `hide`
+and `scene` forget the looks, so the next `show` starts from the defaults. To hide a layer that
+has a `default.png`, give it a see-through picture, like `hat/bare.png`, and ask for it by a
+name no other layer uses.
 
 One look can stand for several. In `game/config.luau`:
 

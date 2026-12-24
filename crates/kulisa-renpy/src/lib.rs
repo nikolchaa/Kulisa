@@ -1283,8 +1283,10 @@ impl Converter {
         }
         let stops = ["at", "with", "behind", "onlayer", "zorder", "as"];
         let (image, mut tail) = words_until(rest, &stops);
-        let image: Vec<&str> = image.into_iter().filter(|w| !w.starts_with('-')).collect();
-        if let Some(bad) = image.iter().find(|w| !is_ident(w)) {
+        // `show eileen -blush` takes a look off here too; `scene` and `hide` have none to take.
+        let off = |w: &str| w.starts_with('-');
+        let image: Vec<&str> = image.into_iter().filter(|w| kw == "show" || !off(w)).collect();
+        if let Some(bad) = image.iter().find(|w| !is_ident(w.strip_prefix('-').unwrap_or(w))) {
             self.comment_out(indent, line, &format!("image word `{bad}` is not a Kulisa name"));
             return false;
         }

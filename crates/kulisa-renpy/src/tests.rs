@@ -546,6 +546,17 @@ fn persistent_data_converts() {
 }
 
 #[test]
+fn shows_take_looks_off() {
+    let src = "label start:\n    show eileen -blush at left with dissolve\n    show eileen happy -hat\n    scene bg park -night\n    hide eileen -happy\n";
+    let out = converter().convert("script.rpy", src);
+    assert_eq!(
+        out,
+        "label start:\n    show eileen -blush at left with dissolve\n    show eileen happy -hat\n    scene bg park\n    hide eileen\n"
+    );
+    kulisa_story::compile(&[("t.kulisa", &out)]).unwrap();
+}
+
+#[test]
 fn images_made_from_files_keep_their_first_file() {
     let mut c = converter();
     let src = "image goro_eyes_narrowblink = DynamicBlink(\"images/goro_narrow.png\", \"images/goro_shut.png\")\n\

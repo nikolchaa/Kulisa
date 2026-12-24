@@ -336,9 +336,17 @@ impl<'a> Parser<'a> {
             return Ok(stmt(StmtKind::Scene { image, with }));
         }
         if c.keyword("show") {
-            let image = self.idents(&mut c);
+            let mut image = self.idents(&mut c);
             if image.is_empty() {
                 return Err(c.error("expected an image after `show`, like `show mila smile`"));
+            }
+            // `-look` takes a look off, as on say lines.
+            while c.eat('-') {
+                let look = c
+                    .ident(false)
+                    .ok_or_else(|| c.error("expected a look after `-`, like `show mila -tears`"))?;
+                image.push(format!("-{look}"));
+                image.append(&mut self.idents(&mut c));
             }
             let at = if c.keyword("at") {
                 Some(

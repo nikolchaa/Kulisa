@@ -177,16 +177,30 @@ fn list(items: &[String]) -> Value {
 }
 
 impl Shown {
-    /// Takes the words of a new `show` of the same tag.
-    fn replace(&mut self, image: Vec<String>) {
-        for word in self.image.drain(..).skip(1) {
-            // A word asked for again moves to the end: the later one wins.
-            self.earlier.retain(|w| *w != word);
-            self.earlier.push(word);
+    /// Takes new words after the tag, from a `show` or a say line. `-word` takes one off, and
+    /// with nothing but those the others stay.
+    fn change(&mut self, words: Vec<String>) {
+        let (off, on) = split_off(words);
+        if on.is_empty() && !off.is_empty() {
+            let looks = self.image.split_off(1);
+            self.image.extend(looks.into_iter().filter(|w| !off.contains(w)));
+        } else {
+            for word in self.image.drain(1..) {
+                // A word asked for again moves to the end: the later one wins.
+                self.earlier.retain(|w| *w != word);
+                self.earlier.push(word);
+            }
+            self.earlier.retain(|w| !on.contains(w));
+            self.image.extend(on);
         }
-        self.earlier.retain(|w| !image[1..].contains(w));
-        self.image = image;
+        self.earlier.retain(|w| !off.contains(w));
     }
+}
+
+/// The words with a `-` (here without it) and the others.
+fn split_off(words: Vec<String>) -> (Vec<String>, Vec<String>) {
+    let (off, on): (Vec<String>, Vec<String>) = words.into_iter().partition(|w| w.starts_with('-'));
+    (off.iter().map(|w| w[1..].to_string()).collect(), on)
 }
 
 impl Stage {
@@ -499,8 +513,11 @@ impl Vm {
                 pc += 1;
                 match op {
                     Op::Scene { image, .. } | Op::Show { image, .. } => {
-                        if !image.is_empty() && !images.contains(image) {
-                            images.push(image.clone());
+                        // What `show mila -tears` leaves depends on what shows by then.
+                        let image: Vec<String> =
+                            image.iter().filter(|w| !w.starts_with('-')).cloned().collect();
+                        if !image.is_empty() && !images.contains(&image) {
+                            images.push(image);
                         }
                     }
                     Op::Goto(t) => pc = *t,
@@ -567,24 +584,16 @@ impl Vm {
         if looks.is_empty() {
             return None;
         }
-        let (off, on): (Vec<String>, Vec<String>) = looks.into_iter().partition(|l| l.starts_with('-'));
-        let off: Vec<String> = off.into_iter().map(|l| l[1..].to_string()).collect();
         let Some(existing) = self.stage.shown.iter_mut().find(|s| s.image[0] == tag) else {
+            let (off, on) = split_off(looks);
             let kept = self.stage.looks.entry(tag.to_string()).or_default();
             kept.retain(|w| !off.contains(w) && !on.contains(w));
             kept.extend(on);
             return None;
         };
-        let mut image = vec![tag.to_string()];
-        if on.is_empty() {
-            image.extend(existing.image[1..].iter().filter(|w| !off.contains(w)).cloned());
-            existing.image.clone_from(&image);
-        } else {
-            image.extend(on);
-            existing.replace(image.clone());
-        }
-        existing.earlier.retain(|w| !off.contains(w));
-        Some(Event::Show { image, earlier: existing.earlier.clone(), at: None, with: None })
+        existing.change(looks);
+        let (image, earlier) = (existing.image.clone(), existing.earlier.clone());
+        Some(Event::Show { image, earlier, at: None, with: None })
     }
 
     fn line(&self, host: &mut dyn Host, say: &SayOp) -> Result<Line, RuntimeError> {
@@ -755,26 +764,20 @@ impl Vm {
                     self.stage.shown.clear();
                     return Ok(Event::Scene { image, with });
                 }
-                Op::Show { image, at, with } => {
-                    let mut earlier = Vec::new();
-                    match self.stage.shown.iter_mut().find(|s| s.image[0] == image[0]) {
-                        // A new look for a shown tag keeps its place unless `at` gives a new one,
-                        // and the words shown before, as in Ren'Py (saves and rollback must
-                        // remember both).
-                        Some(existing) => {
-                            existing.replace(image.clone());
-                            earlier.clone_from(&existing.earlier);
-                            if at.is_some() {
-                                existing.at = at.clone();
-                            }
-                        }
-                        None => self.stage.shown.push(Shown {
-                            image: image.clone(),
-                            earlier: Vec::new(),
-                            at: at.clone(),
-                            anim: None,
-                        }),
+                Op::Show { mut image, at, with } => {
+                    let looks = image.split_off(1);
+                    let shown = &mut self.stage.shown;
+                    let i = shown.iter().position(|s| s.image[0] == image[0]).unwrap_or_else(|| {
+                        shown.push(Shown { image, earlier: Vec::new(), at: None, anim: None });
+                        shown.len() - 1
+                    });
+                    // A new look for a shown tag keeps its place unless `at` gives a new one, and
+                    // the words shown before, as in Ren'Py (saves and rollback must remember both).
+                    shown[i].change(looks);
+                    if at.is_some() {
+                        shown[i].at.clone_from(&at);
                     }
+                    let (image, earlier) = (shown[i].image.clone(), shown[i].earlier.clone());
                     return Ok(Event::Show { image, earlier, at, with });
                 }
                 Op::Hide { tag, with } => {
@@ -1714,6 +1717,39 @@ label start:
         let old = Value::map()
             .with("shown", Value::List(vec![Value::map().with("image", Value::List(vec!["a".into()]))]));
         assert!(Stage::from_value(&old).shown[0].earlier.is_empty());
+    }
+
+    #[test]
+    fn shows_take_looks_off() {
+        let src = "label start:\n    show a happy hat\n    show a -hat\n    show a sad\n    show a -happy at left\n    show a hat -sad\n    show b -hat smile\n    show b -b\n    \"1\"\n    \"2\"\n";
+        let (mut vm, mut h) = vm(src);
+        let words = |s: &str| s.split_whitespace().map(str::to_string).collect::<Vec<_>>();
+        for (image, earlier) in [
+            ("a happy hat", ""),
+            // The others stay as they are.
+            ("a happy", ""),
+            ("a sad", "happy"),
+            // Looks from before come off too, and the image keeps its place unless told.
+            ("a sad", ""),
+            ("a hat", ""),
+            // Nothing to take off: it just shows. The tag itself is not a look.
+            ("b smile", ""),
+            ("b smile", ""),
+        ] {
+            let Event::Show { image: i, earlier: e, .. } = vm.next(&mut h).unwrap() else { panic!() };
+            assert_eq!((i, e), (words(image), words(earlier)));
+        }
+        assert_eq!(next_line(&mut vm, &mut h), "1");
+        assert_eq!(vm.stage().shown[0].at.as_deref(), Some("left"));
+        let before = vm.stage().clone();
+        assert_eq!(next_line(&mut vm, &mut h), "2");
+        assert!(vm.rollback(&mut h).unwrap());
+        assert_eq!(vm.stage(), &before);
+        // Images to load ahead have no `-word` in their names.
+        let images = vm.upcoming(Some("start"), 100);
+        assert_eq!(images, ["a happy hat", "a", "a sad", "a hat", "b smile", "b"].map(words));
+        let err = compile(&[("t.kulisa", "label start:\n    show a -\n")]).unwrap_err().to_string();
+        assert!(err.contains("expected a look after `-`, like `show mila -tears`"), "{err}");
     }
 
     #[test]
