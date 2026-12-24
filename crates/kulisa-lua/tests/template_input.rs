@@ -114,9 +114,9 @@ fn prompts_take_typing_and_survive_rollback() {
     g.text_input("{b}Sam[x");
     press(&mut g, "enter");
     frames(&mut g, 30);
-    assert_eq!(line(&g), "I am {b}Sam[x.");
+    assert_eq!(line(&g), "I am {{b}}Sam[x.", "shows as typed");
     let who: String = eval(&g, "require('game/state').line.who.name");
-    assert_eq!(who, "{b}Sam[x");
+    assert_eq!(who, "{{b}}Sam[x");
     g.render();
     advance(&mut g);
     assert_eq!(line(&g), "After.");

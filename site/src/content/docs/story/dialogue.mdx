@@ -98,6 +98,10 @@ label shop:
 Write `[[` for a literal `[`. The value is worked out when the line is shown, so it is always
 current.
 
+A value can have tags, too: after `$ mood = "{i}warm{/i}"`, the line `"She sounded [mood]."` shows
+*warm* in italics. If its tags are incomplete, as in a name the player typed as `{Sam`, the value
+shows the way it is written.
+
 <Aside type="tip">
 Interpolation is for short values. For anything that needs logic, compute it on a `$` line
 first: `$ mood = if trust > 2 then "warm" else "cold"`, then `"She sounded [mood]."`

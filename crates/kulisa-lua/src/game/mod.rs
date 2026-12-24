@@ -361,13 +361,13 @@ fn line_table(lua: &Lua, line: &kulisa_story::Line, seen: bool, vars: Option<&Ta
 /// Fills `[expression]`s in `s` from the story's variables (`[[` is a literal bracket). An
 /// expression that fails stays as written.
 fn interpolate(lua: &Lua, vars: &Table, s: &str) -> String {
-    let mut out = String::new();
+    let mut parts = Vec::new();
     let mut rest = s;
     while let Some(p) = rest.find('[') {
-        out.push_str(&rest[..p]);
+        parts.push((rest[..p].to_string(), false));
         let after = &rest[p + 1..];
         if let Some(r) = after.strip_prefix('[') {
-            out.push('[');
+            parts.push(("[".into(), false));
             rest = r;
             continue;
         }
@@ -385,14 +385,14 @@ fn interpolate(lua: &Lua, vars: &Table, s: &str) -> String {
             .load(format!("return tostring({})", &after[..end]))
             .set_environment(vars.clone())
             .eval::<String>();
-        match value {
-            Ok(v) => out.push_str(&v),
-            Err(_) => out.push_str(&rest[p..p + end + 2]),
-        }
+        parts.push(match value {
+            Ok(v) => (v, true),
+            Err(_) => (rest[p..p + end + 2].to_string(), false),
+        });
         rest = &after[end + 1..];
     }
-    out.push_str(rest);
-    out
+    parts.push((rest.to_string(), false));
+    kulisa_text::fill(&parts)
 }
 
 /// Runs `f` on the story with the state borrow released (story chunks may call the API).

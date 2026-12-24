@@ -283,6 +283,10 @@ impl Host for StoryHost {
         self.call(chunk).map(|_| ())
     }
 
+    fn fill(&self, parts: &[(String, bool)]) -> String {
+        kulisa_text::fill(parts)
+    }
+
     /// `{ vars = <story variables>, state = { <registered name> = <its save()> } }`.
     fn snapshot(&mut self) -> Result<Value, String> {
         if !self.vars.raw_get::<LuaValue>(PERSISTENT).map_err(|e| e.to_string())?.is_nil() {

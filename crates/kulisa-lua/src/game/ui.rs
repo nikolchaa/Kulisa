@@ -534,10 +534,10 @@ impl Measure for Meter<'_> {
         if let Some(s) = self.cache.get(&key) {
             return *s;
         }
-        let rich = match kulisa_text::parse(&t.markup) {
-            Ok(r) => r,
-            Err(_) => return Vec2::ZERO,
-        };
+        // A text with a broken tag shows as written (see `sync_text`) and takes the room for that.
+        let rich = kulisa_text::parse(&t.markup)
+            .or_else(|_| kulisa_text::parse(&kulisa_text::escape(&t.markup)))
+            .unwrap_or_default();
         // Wrapping at exactly a text's own width can break it on rounding: allow a hair more.
         let style = text_style(t, Color::WHITE, max_width.map(|w| w + 1.0));
         let mut s = self.text.layout(self.renderer, &rich, &style, self.scale).size;
@@ -850,7 +850,7 @@ fn sync_text(st: &mut State, w: &mut Widget<UiNodes>, group: NodeId, inner: Rect
     if let Err(e) = layout_text(st, id, restart) {
         log::warn!("{e}");
         if let Some(node) = st.texts.get_mut(&id) {
-            node.markup = t.markup.replace('{', "{{").replace('}', "}}");
+            node.markup = kulisa_text::escape(&t.markup);
         }
         let _ = layout_text(st, id, restart);
     }

@@ -150,7 +150,7 @@ is false are not in `items`, so use an item's `index`, not its place in the list
 
 | Field | Is |
 |---|---|
-| `text` | The text, with its [markup](../nodes/#markup). `[coins]` and the like are already filled in. |
+| `text` | The text, with its [markup](../nodes/#markup). `[coins]` and the like are already filled in. When a value would break the markup, like a name typed as `{Sam`, its braces are doubled, so it shows as typed. |
 | `who` | A copy of the speaker's `Character` options, like `name` and `color`, plus `id`, its name in the story. Nil for the narrator. |
 | `seen` | Whether the player has read this line before, in any playthrough. For "skip what I have read". |
 | `replay` | True when the same line comes again because the [language](../languages/) changed. |

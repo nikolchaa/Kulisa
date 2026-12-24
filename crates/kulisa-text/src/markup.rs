@@ -107,6 +107,25 @@ fn number(value: Option<&str>, tag: &str, offset: usize) -> Result<f32, MarkupEr
     })
 }
 
+/// `text` as markup that shows it exactly like that, braces included.
+pub fn escape(text: &str) -> String {
+    text.replace('{', "{{").replace('}', "}}")
+}
+
+/// Joins a text's own parts and the values filled into it (marked `true`). Tags in a value work
+/// like any other. Only when they break the text, as when a player types `A{b` as a name, does
+/// the value show as typed.
+pub fn fill(parts: &[(String, bool)]) -> String {
+    let text: String = parts.iter().map(|(part, _)| part.as_str()).collect();
+    if !parts.iter().any(|(part, value)| *value && part.contains('{')) || parse(&text).is_ok() {
+        return text;
+    }
+    let shown = |(part, value): &(String, bool)| {
+        if *value && parse(part).is_err() { escape(part) } else { part.clone() }
+    };
+    parts.iter().map(shown).collect()
+}
+
 /// Parses `source` into plain text and styles.
 pub fn parse(source: &str) -> Result<Rich, MarkupError> {
     let mut rich = Rich::default();
@@ -278,6 +297,27 @@ mod tests {
         assert_eq!(r.text, "漢字を読む {x}");
         assert_eq!(r.ruby, vec![Ruby { base: 0.."漢字".len(), text: "かんじ".into() }]);
         assert_eq!(r.pauses, vec![("漢字を".len(), 0.5)]);
+    }
+
+    #[test]
+    fn values_that_break_a_text_show_as_typed() {
+        let fill = |parts: &[(&str, bool)]| {
+            let parts: Vec<_> = parts.iter().map(|(p, value)| (p.to_string(), *value)).collect();
+            super::fill(&parts)
+        };
+        let shown = |s: &str| parse(s).unwrap().text;
+        // What a player may type as a name.
+        for typed in ["A{b", "{b}Sam", "Sam{/b}", "{", "{oops}", "a } b {"] {
+            let line = fill(&[("{i}I am ", false), (typed, true), (".{/i}", false)]);
+            assert_eq!(shown(&line), format!("I am {typed}."), "{line}");
+            assert_eq!(shown(&fill(&[(typed, true)])), typed);
+        }
+        // Tags in a value work, also over several values, next to a value that is broken.
+        assert_eq!(fill(&[("[", false), ("{b}x{/b}", true)]), "[{b}x{/b}");
+        assert_eq!(fill(&[("{b}", true), ("x", false), ("{/b}", true)]), "{b}x{/b}");
+        assert_eq!(fill(&[("{b}x{/b}", true), (" ", false), ("A{b", true)]), "{b}x{/b} A{{b");
+        // A mistake in the text itself stays one.
+        assert_eq!(fill(&[("{b}x ", false), ("{i}y{/i}", true)]), "{b}x {i}y{/i}");
     }
 
     #[test]

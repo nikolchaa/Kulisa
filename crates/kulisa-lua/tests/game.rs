@@ -1725,6 +1725,28 @@ fn thumbnails_persistent_data_and_seen_lines() {
 }
 
 #[test]
+fn labels_with_a_broken_tag_have_their_real_size() {
+    let mut g = game!("main.luau" => r##"
+        kulisa.display(640, 64)
+        kulisa.load_font("Inter.ttf")
+        local ui = kulisa.ui
+        ui.screen("names", function()
+            return ui.column{
+                ui.text{ id = "broken", text = "{b}Samantha", size = 20 },
+                ui.text{ id = "typed", text = "{{b}}Samantha", size = 20 },
+            }
+        end)
+        ui.show("names")
+    "##, "Inter.ttf" => FONT);
+    g.frame(0.016);
+    let size = |id: &str| -> (f32, f32) {
+        g.eval("t", &format!("local _, _, w, h = kulisa.ui.bounds('names', '{id}'); return w, h")).unwrap()
+    };
+    assert_eq!(size("broken"), size("typed"));
+    assert!(size("broken").0 > 80.0, "on one line: {:?}", size("broken"));
+}
+
+#[test]
 fn story_persistent_data_outlives_playthroughs() {
     let id = format!("kulisa_test_{}_story_persistent", std::process::id());
     let src = format!(
@@ -2044,7 +2066,7 @@ fn input_prompts_store_what_the_player_types() {
     // What the player types is text, even when it looks like markup or Luau.
     g.eval::<()>("t", "events = {}; kulisa.story.answer('{b}[x] \") os.exit()')").unwrap();
     g.frame(0.016);
-    assert_eq!(events(&g), ["{b}[x] \") os.exit(): I am {b}[x] \") os.exit()."]);
+    assert_eq!(events(&g), ["{{b}}[x] \") os.exit(): I am {{b}}[x] \") os.exit()."]);
 }
 
 #[test]

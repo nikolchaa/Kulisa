@@ -24,6 +24,10 @@ pub trait Host {
     fn restore(&mut self, vars: &Value) -> Result<(), String>;
     /// Sets story variable `name` (what the player typed at an `input`).
     fn set(&mut self, name: &str, value: Value) -> Result<(), String>;
+    /// Joins a line's own parts and the values filled into it (marked `true`).
+    fn fill(&self, parts: &[(String, bool)]) -> String {
+        parts.iter().map(|(part, _)| part.as_str()).collect()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -563,14 +567,14 @@ impl Vm {
     }
 
     fn text(&self, host: &mut dyn Host, parts: &[TextPart]) -> Result<String, RuntimeError> {
-        let mut out = String::new();
+        let mut filled = Vec::with_capacity(parts.len());
         for p in parts {
-            match p {
-                TextPart::Lit(s) => out.push_str(s),
-                TextPart::Expr(id) => out.push_str(&display(&self.eval(host, *id)?)),
-            }
+            filled.push(match p {
+                TextPart::Lit(s) => (s.clone(), false),
+                TextPart::Expr(id) => (display(&self.eval(host, *id)?), true),
+            });
         }
-        Ok(out)
+        Ok(host.fill(&filled))
     }
 
     /// The image tag of a say line's speaker: its `image` option, or the character's name.
