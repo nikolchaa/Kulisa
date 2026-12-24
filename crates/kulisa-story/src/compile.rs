@@ -4,8 +4,11 @@
 
 use std::collections::{HashMap, HashSet};
 
+use kulisa_core::markup;
+
 use crate::ast::*;
 use crate::diag::{Diagnostic, Diagnostics, Loc, suggest};
+use crate::tags::{Tagged, split};
 use crate::{Language, lang_key};
 
 pub type ChunkId = u32;
@@ -210,6 +213,8 @@ pub struct Program {
     pub transforms: HashMap<String, Transform>,
     /// Translated text by language code, then by [`crate::lang_key`].
     pub translations: HashMap<String, HashMap<String, Vec<TextPart>>>,
+    /// The texts with `{tags}`, for [`Program::tag_errors`].
+    pub(crate) tagged: Vec<Tagged>,
 }
 
 impl Program {
@@ -272,13 +277,26 @@ pub fn compile_translated(files: &[(&str, &str)], languages: &[Language]) -> Res
         }
     }
     for language in languages {
-        // Interface text has no `[expressions]`, and brackets in it are just brackets.
-        let story = language.entries.iter().filter(|(key, _)| c.shown.contains(*key));
-        let story: Vec<_> = story.collect();
-        let table = story.into_iter().map(|(key, e)| (key.clone(), c.text(&e.text, &e.loc))).collect();
+        let mut table = HashMap::new();
+        for (key, e) in &language.entries {
+            if c.shown.contains(key) {
+                table.insert(key.clone(), c.text(&e.text, &e.loc, false));
+            } else if markup::parse(&e.source).is_ok() {
+                // Interface text has no `[expressions]`, and brackets in it are just brackets.
+                // With `{name}` for `kulisa.t` to fill in, it is no markup yet.
+                c.tagged(&e.text.replace('[', "[["), &e.loc, false);
+            }
+        }
         c.program.translations.insert(language.code.clone(), table);
     }
-    if c.errors.is_empty() { Ok(c.program) } else { Err(Diagnostics(c.errors)) }
+    if c.errors.is_empty() {
+        return Ok(c.program);
+    }
+    for mut e in c.program.tag_errors(None) {
+        e.line_text = c.line(&e.loc).to_string();
+        c.errors.push(e);
+    }
+    Err(Diagnostics(c.errors))
 }
 
 impl Compiler<'_> {
@@ -438,51 +456,35 @@ impl Compiler<'_> {
         }
     }
 
-    fn text(&mut self, text: &str, loc: &Loc) -> Vec<TextPart> {
+    /// `quoted`: the text is a string in the story that starts at `loc`.
+    fn text(&mut self, text: &str, loc: &Loc, quoted: bool) -> Vec<TextPart> {
+        self.tagged(text, loc, quoted);
         let mut parts = Vec::new();
-        let mut lit = String::new();
-        let mut rest = text;
-        while let Some(i) = rest.find('[') {
-            lit.push_str(&rest[..i]);
-            rest = &rest[i + 1..];
-            if let Some(r) = rest.strip_prefix('[') {
-                lit.push('[');
-                rest = r;
-                continue;
-            }
-            // The matching `]`, so indexing like `[bag[2]]` works.
-            let mut depth = 0usize;
-            let end = rest.char_indices().find_map(|(i, c)| match c {
-                '[' => {
-                    depth += 1;
-                    None
+        for (_, part, value) in split(text).unwrap_or_else(|e| {
+            self.error(loc, e);
+            Vec::new()
+        }) {
+            if value {
+                if part.is_empty() {
+                    self.error(loc, "empty `[]` in text; put an expression inside, like `[trust]`");
                 }
-                ']' if depth == 0 => Some(i),
-                ']' => {
-                    depth -= 1;
-                    None
-                }
-                _ => None,
-            });
-            let Some(end) = end else {
-                self.error(loc, "`[` starts an interpolation that is never closed with `]` (write `[[` for a literal bracket)");
-                return parts;
-            };
-            let expr = rest[..end].trim();
-            if expr.is_empty() {
-                self.error(loc, "empty `[]` in text; put an expression inside, like `[trust]`");
+                parts.push(TextPart::Expr(self.chunk(ChunkKind::Expr, part, loc)));
+            } else if let Some(TextPart::Lit(lit)) = parts.last_mut() {
+                lit.push_str(part);
+            } else if !part.is_empty() {
+                parts.push(TextPart::Lit(part.to_string()));
             }
-            if !lit.is_empty() {
-                parts.push(TextPart::Lit(std::mem::take(&mut lit)));
-            }
-            parts.push(TextPart::Expr(self.chunk(ChunkKind::Expr, expr, loc)));
-            rest = &rest[end + 1..];
         }
-        lit.push_str(rest);
-        if !lit.is_empty() || parts.is_empty() {
-            parts.push(TextPart::Lit(lit));
+        if parts.is_empty() {
+            parts.push(TextPart::Lit(String::new()));
         }
         parts
+    }
+
+    fn tagged(&mut self, text: &str, loc: &Loc, quoted: bool) {
+        if text.contains(['{', '}']) {
+            self.program.tagged.push(Tagged { text: text.to_string(), loc: loc.clone(), quoted });
+        }
     }
 
     fn say(&mut self, s: &Say) -> SayOp {
@@ -500,7 +502,7 @@ impl Compiler<'_> {
         let speaker = s.who.as_ref().map(|(name, _)| name.as_str());
         self.shown.insert(lang_key(speaker, &s.text));
         self.shown.insert(lang_key(None, &s.text));
-        SayOp { who, text: self.text(&s.text, &s.text_loc), source: s.text.clone() }
+        SayOp { who, text: self.text(&s.text, &s.text_loc, true), source: s.text.clone() }
     }
 
     /// A say line's looks, as their own op before the line.
@@ -539,7 +541,7 @@ impl Compiler<'_> {
                 let ops: Vec<ChoiceOp> = choices
                     .iter()
                     .map(|c| ChoiceOp {
-                        text: self.text(&c.text, &c.text_loc),
+                        text: self.text(&c.text, &c.text_loc, true),
                         source: c.text.clone(),
                         guard: c.guard.as_ref().map(|(g, loc)| self.chunk(ChunkKind::Expr, g, loc)),
                         target: 0,

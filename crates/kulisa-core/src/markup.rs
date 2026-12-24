@@ -73,6 +73,12 @@ pub struct Rich {
 pub struct MarkupError {
     pub offset: usize,
     pub message: String,
+    /// Only the tag's partner is missing: `{b}` is never closed, or `{/b}` closes nothing.
+    pub unpaired: bool,
+}
+
+fn error(offset: usize, message: impl Into<String>) -> MarkupError {
+    MarkupError { offset, message: message.into(), unpaired: false }
 }
 
 impl std::fmt::Display for MarkupError {
@@ -94,17 +100,16 @@ struct OpenTag {
     ruby: Option<(usize, String)>,
 }
 
-const TAGS: &str = "b, i, color, size, font, wave, shake, speed, ruby, w";
+/// Every tag there is.
+pub const TAGS: &[&str] = &["b", "i", "color", "size", "font", "wave", "shake", "speed", "ruby", "w"];
 
 fn number(value: Option<&str>, tag: &str, offset: usize) -> Result<f32, MarkupError> {
-    let v = value.ok_or_else(|| MarkupError {
-        offset,
-        message: format!("`{{{tag}}}` needs a value, e.g. `{{{tag}=1.5}}`"),
-    })?;
-    v.trim().parse::<f32>().ok().filter(|n| n.is_finite() && *n >= 0.0).ok_or_else(|| MarkupError {
-        offset,
-        message: format!("`{v}` is not a valid number for `{{{tag}}}`"),
-    })
+    let v = value.ok_or_else(|| error(offset, format!("`{{{tag}}}` needs a value, e.g. `{{{tag}=1.5}}`")))?;
+    v.trim()
+        .parse::<f32>()
+        .ok()
+        .filter(|n| n.is_finite() && *n >= 0.0)
+        .ok_or_else(|| error(offset, format!("`{v}` is not a valid number for `{{{tag}}}`")))
 }
 
 /// `text` as markup that shows it exactly like that, braces included.
@@ -152,10 +157,9 @@ pub fn parse(source: &str) -> Result<Rich, MarkupError> {
                 rich.text.push('}');
             }
             '{' => {
-                let end = source[i..].find('}').ok_or_else(|| MarkupError {
-                    offset: i,
-                    message: "unclosed `{` (write `{{` for a literal brace)".into(),
-                })?;
+                let end = source[i..]
+                    .find('}')
+                    .ok_or_else(|| error(i, "unclosed `{` (write `{{` for a literal brace)"))?;
                 let tag = &source[i + 1..i + end];
                 while chars.peek().is_some_and(|&(j, _)| j <= i + end) {
                     chars.next();
@@ -166,17 +170,15 @@ pub fn parse(source: &str) -> Result<Rich, MarkupError> {
                 };
 
                 if let Some(closing) = name.strip_prefix('/') {
-                    let Some(OpenTag { name: open, .. }) = stack.last() else {
-                        return Err(MarkupError {
-                            offset: i,
-                            message: format!("`{{/{closing}}}` closes nothing"),
-                        });
+                    let wrong = match stack.last() {
+                        None => Some(format!("`{{/{closing}}}` closes nothing")),
+                        Some(OpenTag { name: open, .. }) if open != closing => {
+                            Some(format!("`{{/{closing}}}` does not match the open `{{{open}}}`"))
+                        }
+                        _ => None,
                     };
-                    if open != closing {
-                        return Err(MarkupError {
-                            offset: i,
-                            message: format!("`{{/{closing}}}` does not match the open `{{{open}}}`"),
-                        });
+                    if let Some(message) = wrong {
+                        return Err(MarkupError { unpaired: true, ..error(i, message) });
                     }
                     close_span(&mut rich, &style, &mut span_start);
                     let OpenTag { previous, ruby, .. } = stack.pop().unwrap();
@@ -201,9 +203,8 @@ pub fn parse(source: &str) -> Result<Rich, MarkupError> {
                     "i" => style.italic = true,
                     "color" => {
                         let v = value.unwrap_or_default();
-                        style.color = Some(Color::hex(v).ok_or_else(|| MarkupError {
-                            offset: i,
-                            message: format!("`{v}` is not a color; use `#rgb`, `#rrggbb` or `#rrggbbaa`"),
+                        style.color = Some(Color::hex(v).ok_or_else(|| {
+                            error(i, format!("`{v}` is not a color; use `#rgb`, `#rrggbb` or `#rrggbbaa`"))
                         })?);
                     }
                     "size" => {
@@ -213,32 +214,29 @@ pub fn parse(source: &str) -> Result<Rich, MarkupError> {
                         }
                     }
                     "font" => {
+                        let font = value.filter(|v| !v.is_empty()).map(str::to_string);
                         style.font =
-                            Some(value.filter(|v| !v.is_empty()).map(str::to_string).ok_or_else(|| {
-                                MarkupError {
-                                    offset: i,
-                                    message: "`{font}` needs a family name, e.g. `{font=Inter}`".into(),
-                                }
+                            Some(font.ok_or_else(|| {
+                                error(i, "`{font}` needs a family name, e.g. `{font=Inter}`")
                             })?)
                     }
                     "wave" => style.wave = Some(value.map_or(Ok(0.12), |_| number(value, "wave", i))?),
                     "shake" => style.shake = Some(value.map_or(Ok(0.04), |_| number(value, "shake", i))?),
                     "speed" => style.speed = number(value, "speed", i)?.max(0.01),
                     "ruby" => {
-                        let text = value.filter(|v| !v.is_empty()).ok_or_else(|| MarkupError {
-                            offset: i,
-                            message: "`{ruby}` needs its reading, e.g. `{ruby=かんじ}漢字{/ruby}`".into(),
+                        let text = value.filter(|v| !v.is_empty()).ok_or_else(|| {
+                            error(i, "`{ruby}` needs its reading, e.g. `{ruby=かんじ}漢字{/ruby}`")
                         })?;
                         if stack.iter().any(|t| t.name == "ruby") {
-                            return Err(MarkupError { offset: i, message: "ruby cannot be nested".into() });
+                            return Err(error(i, "ruby cannot be nested"));
                         }
                         ruby = Some((rich.text.len(), text.to_string()));
                     }
                     _ => {
-                        return Err(MarkupError {
-                            offset: i,
-                            message: format!("unknown tag `{{{name}}}` (known: {TAGS})"),
-                        });
+                        return Err(error(
+                            i,
+                            format!("unknown tag `{{{name}}}` (known: {})", TAGS.join(", ")),
+                        ));
                     }
                 }
                 stack.push(OpenTag { name: name.to_string(), offset: i, previous, ruby });
@@ -247,10 +245,8 @@ pub fn parse(source: &str) -> Result<Rich, MarkupError> {
         }
     }
     if let Some(OpenTag { name, offset, .. }) = stack.last() {
-        return Err(MarkupError {
-            offset: *offset,
-            message: format!("`{{{name}}}` is never closed with `{{/{name}}}`"),
-        });
+        let message = format!("`{{{name}}}` is never closed with `{{/{name}}}`");
+        return Err(MarkupError { unpaired: true, ..error(*offset, message) });
     }
     close_span(&mut rich, &style, &mut span_start);
     Ok(rich)
@@ -333,5 +329,8 @@ mod tests {
         assert!(err("{w}").message.contains("needs a value"));
         assert!(err("oops {").message.contains("unclosed"));
         assert!(err("{ruby=a}{ruby=b}x{/ruby}{/ruby}").message.contains("nested"));
+        // Only these could be right with more text around them.
+        assert!(["ab{b}c", "x{/b}", "{b}x{/i}"].iter().all(|s| err(s).unpaired));
+        assert!(["{w}", "{blink}x{/blink}", "oops {"].iter().all(|s| !err(s).unpaired));
     }
 }

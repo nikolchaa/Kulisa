@@ -6,6 +6,7 @@ mod diag;
 mod lang;
 mod lex;
 mod parse;
+mod tags;
 mod vm;
 
 pub use compile::{
