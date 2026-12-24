@@ -920,6 +920,15 @@ impl UserData for NodeRef {
 // ---------------------------------------------------------------------------------------
 // Tweens
 
+/// The easing curve called `name`; linear without one.
+fn ease(name: Option<String>) -> mlua::Result<Ease> {
+    let Some(name) = name else { return Ok(Ease::Linear) };
+    Ease::from_name(&name).ok_or_else(|| {
+        let names: Vec<&str> = Ease::NAMES.iter().map(|(n, _)| *n).collect();
+        mlua::Error::runtime(format!("unknown ease `{name}`; use one of: {}", names.join(", ")))
+    })
+}
+
 /// Reads what `tween(props, opts)` was given.
 fn read_tween(node: NodeId, camera: bool, props: Table, opts: LuaValue) -> mlua::Result<Tween> {
     let mut targets = Vec::new();
@@ -965,12 +974,7 @@ fn read_tween(node: NodeId, camera: bool, props: Table, opts: LuaValue) -> mlua:
                 Some(n) => Some(n as u32),
                 None => Some(0),
             };
-            if let Some(name) = o.get::<Option<String>>("ease")? {
-                t.ease = Ease::from_name(&name).ok_or_else(|| {
-                    let names: Vec<&str> = Ease::NAMES.iter().map(|(n, _)| *n).collect();
-                    mlua::Error::runtime(format!("unknown ease `{name}`; use one of: {}", names.join(", ")))
-                })?;
-            }
+            t.ease = ease(o.get("ease")?)?;
         }
         v => t.duration = number(v, "time")?.max(0.0),
     }
@@ -1483,7 +1487,7 @@ fn story_api(lua: &Lua) -> mlua::Result<Table> {
             }))
         })?,
     )?;
-    // transform(name) -> { steps = { { props, time, ease }, ... }, times } for kulisa.animate.
+    // transform(name) -> { steps, times } for kulisa.animate.
     s.set(
         "transform",
         lua.create_function(|lua, name: String| {
@@ -1491,24 +1495,7 @@ fn story_api(lua: &Lua) -> mlua::Result<Table> {
                 rt(with_story(&shared(lua), true, |s| Ok(s.vm.program().transforms.get(&name).cloned())))?;
             let t =
                 found.ok_or_else(|| mlua::Error::runtime(format!("no transform `{name}` in the story")))?;
-            let steps = lua.create_table()?;
-            for step in &t.steps {
-                let props = lua.create_table()?;
-                for (prop, value) in &step.props {
-                    // Stories write degrees, nodes take radians.
-                    let value = if prop == "rotation" { value.to_radians() } else { *value };
-                    props.set(prop.as_str(), value)?;
-                }
-                let item = lua.create_table()?;
-                item.set("props", props)?;
-                item.set("time", step.time)?;
-                item.set("ease", step.ease.clone())?;
-                steps.raw_push(item)?;
-            }
-            let out = lua.create_table()?;
-            out.set("steps", steps)?;
-            out.set("times", t.times)?;
-            Ok(out)
+            super::moves_table(lua, Some(&t.moves))
         })?,
     )?;
     s.set(
@@ -1970,6 +1957,8 @@ pub(super) fn install(lua: &Lua) -> mlua::Result<()> {
     lua.globals().set("require", lua.create_function(require)?)?;
 
     k.set("now", lua.create_function(|lua, ()| with(lua, |st| Ok(st.time)))?)?;
+    // ease(name, t) -> how far along a movement is at `t` (0 to 1) of its time.
+    k.set("ease", lua.create_function(|_, (name, t): (Option<String>, f32)| Ok(ease(name)?.apply(t)))?)?;
     k.set(
         "display",
         lua.create_function(|lua, (first, h, mode): (LuaValue, Option<f32>, Option<LuaValue>)| {

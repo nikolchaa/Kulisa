@@ -1420,10 +1420,10 @@ fn transforms_animate_nodes_from_where_they_stand() {
     for (args, message) in [
         (
             "node, { { props = { x = 1 }, time = 1 } }",
-            "kulisa.animate needs a node and an animation with `steps`",
+            "kulisa.animate needs a node (or a table of numbers) and an animation with `steps`",
         ),
-        ("node", "kulisa.animate needs a node and an animation with `steps`"),
-        ("{ steps = {} }", "kulisa.animate needs a node and an animation with `steps`"),
+        ("node", "kulisa.animate needs a node (or a table of numbers) and an animation with `steps`"),
+        ("{ steps = {} }", "kulisa.animate needs a node (or a table of numbers) and an animation"),
         (
             "node, { steps = { { props = {}, time = 1 }, { props = { x = 1 } } } }",
             "step 2 of the animation: it needs",
@@ -1441,11 +1441,178 @@ fn transforms_animate_nodes_from_where_they_stand() {
             "node, { steps = { { props = {}, time = 1, ease = 'boing' } } }",
             "step 1 of the animation: unknown ease",
         ),
+        (
+            "node, { steps = { { { props = { x = 1 }, time = 1 }, { props = { pos_x = 1 }, time = 1 } } } }",
+            "step 1 of the animation: cannot tween `pos_x` of a node",
+        ),
+        (
+            "{}, { steps = { { props = { x = 1 }, time = 1 } } }",
+            "step 1 of the animation: the table has no number `x`",
+        ),
+        (
+            "{ x = 1 }, { steps = { { props = { x = '1' }, time = 1 } } }",
+            "step 1 of the animation: `x` must be a number",
+        ),
+        (
+            "{ x = 1 }, { steps = { { props = {}, time = 1, ease = 'boing' } } }",
+            "step 1 of the animation: unknown ease",
+        ),
+        (
+            "{ x = 1 }, { steps = { { props = { at = 'left' }, time = 1 } } }",
+            "step 1 of the animation: `at` needs the option `place`",
+        ),
     ] {
         let err = g.eval::<()>("t", &format!("\nkulisa.animate({args})")).unwrap_err();
         assert!(err.contains(&format!("t:2: {message}")), "{err}");
     }
     assert!(g.shown_errors().is_empty(), "{:?}", g.shown_errors());
+}
+
+#[test]
+fn movements_of_a_step_run_at_the_same_time() {
+    let main = r#"
+        kulisa.display(64, 64, "fit")
+        node = kulisa.sprite({ x = 10 })
+        kulisa.animate(node, { steps = {
+            { { props = { x = 100 }, time = 1 }, { props = { opacity = 0.5 }, time = 0.5 }, { props = { y = 7 }, time = 0 } },
+            { props = { x = 0 }, time = 1 },
+        } })
+    "#;
+    let mut g = game!("main.luau" => main);
+    let mut after = |frames: usize| -> (f32, f32, f32) {
+        for _ in 0..frames {
+            g.frame(0.125);
+        }
+        g.eval("t", "return node.x, node.y, node.opacity").unwrap()
+    };
+    assert_eq!(after(0), (10.0, 7.0, 1.0), "what takes no time happens right away");
+    assert_eq!(after(2), (35.0, 7.0, 0.75));
+    assert_eq!(after(4), (85.0, 7.0, 0.5));
+    // The next step waits for the longest movement, and begins on time.
+    assert_eq!(after(2), (110.0, 7.0, 0.5));
+    assert_eq!(after(4), (60.0, 7.0, 0.5));
+    assert_eq!(after(4), (10.0, 7.0, 0.5));
+}
+
+#[test]
+fn tables_of_numbers_animate_too() {
+    let main = r#"
+        kulisa.display(64, 64, "fit")
+        pose = { pos = 0.5, x = 0, opacity = 1, name = "mila" }
+        moves = 0
+        local places = { left = { pos = 0 }, right = { pos = 1 } }
+        options = { place = function(name) return places[name] end, on_move = function() moves += 1 end }
+        function play(steps, times, instant)
+            local opts = { place = options.place, on_move = options.on_move, instant = instant }
+            return kulisa.animate(pose, { steps = steps, times = times }, opts)
+        end
+        function now() return pose.pos, pose.x, pose.opacity end
+    "#;
+    let mut g = game!("main.luau" => main);
+    let run = |g: &Game, code: &str| g.eval::<()>("t", code).unwrap();
+    let now = |g: &Game| -> (f32, f32, f32) { g.eval("t", "return now()").unwrap() };
+    let frames = |g: &mut Game, n: usize| (0..n).for_each(|_| g.frame(0.125));
+
+    // Values are the ones to reach, and `at` stands for the values of a place.
+    run(
+        &g,
+        "h = play({ { props = { at = 'left', x = 8 }, time = 1, ease = 'in_quad' }, { props = {}, time = 1 } })",
+    );
+    frames(&mut g, 4);
+    assert_eq!(now(&g), (0.375, 2.0, 1.0));
+    frames(&mut g, 4);
+    assert_eq!(now(&g), (0.0, 8.0, 1.0));
+    let moves: i32 = g.eval("t", "return moves").unwrap();
+    frames(&mut g, 4);
+    assert_eq!(
+        g.eval::<(i32, bool)>("t", "return moves, h.done").unwrap(),
+        (moves, false),
+        "a pause moves nothing"
+    );
+    frames(&mut g, 4);
+    assert!(g.eval::<bool>("t", "return h.done").unwrap());
+
+    // A newer animation takes the values it names; the older one goes on with its others.
+    run(
+        &g,
+        "old = play({ { props = { x = 0, opacity = 0 }, time = 1 }, { props = { x = 5, opacity = 1 }, time = 1 } })",
+    );
+    frames(&mut g, 4);
+    run(&g, "play({ { props = { x = 24 }, time = 0.5 } })");
+    frames(&mut g, 2);
+    assert_eq!(now(&g), (0.0, 14.0, 0.25));
+    frames(&mut g, 10);
+    assert_eq!(now(&g), (0.0, 24.0, 1.0), "x stays where the newer one left it");
+    assert!(g.eval::<bool>("t", "return old.done").unwrap());
+
+    // It ends a loop after the round that plays.
+    run(
+        &g,
+        "loop = play({ { props = { opacity = 0 }, time = 0.25 }, { props = { opacity = 1 }, time = 0.25 } }, 0)",
+    );
+    frames(&mut g, 9);
+    assert_eq!(now(&g).2, 0.5);
+    run(&g, "play({ { props = { at = 'right' }, time = 0 } })");
+    assert_eq!(now(&g), (1.0, 24.0, 0.5));
+    frames(&mut g, 3);
+    assert_eq!(now(&g).2, 1.0);
+    assert!(g.eval::<bool>("t", "return loop.done").unwrap());
+    frames(&mut g, 3);
+    assert_eq!(now(&g).2, 1.0);
+
+    // Instant, and canceled with everything back.
+    run(&g, "play({ { props = { x = 1 }, time = 9 }, { props = { at = 'left' }, time = 9 } }, 1, true)");
+    assert_eq!(now(&g), (0.0, 1.0, 1.0));
+    run(&g, "c = play({ { props = { x = 100, opacity = 0 }, time = 1 } })");
+    frames(&mut g, 4);
+    run(&g, "play({ { props = { opacity = 0.75 }, time = 0 } }); c.cancel(true)");
+    assert_eq!(now(&g), (0.0, 1.0, 0.75), "back where it is still in charge");
+    frames(&mut g, 4);
+    assert_eq!(now(&g), (0.0, 1.0, 0.75));
+
+    assert_eq!(
+        g.eval::<(f32, f32)>("t", "return kulisa.ease('in_quad', 0.5), kulisa.ease(nil, 0.3)").unwrap(),
+        (0.25, 0.3)
+    );
+    assert!(g.eval::<()>("t", "kulisa.ease('boing', 0)").unwrap_err().contains("unknown ease `boing`"));
+    assert!(g.shown_errors().is_empty(), "{:?}", g.shown_errors());
+}
+
+#[test]
+fn stage_events_carry_the_steps() {
+    let story = "transform sway:\n    rotation 180 over 1\n    repeat\n\nlabel start:\n    scene bg park at left:\n        at right over 9 linear\n    show mila at sway\n    show bg night:\n        x 5\n        x 6, y 7 over 1\n    animate bg sway\n    hide bg\n    \"Hi.\"\n";
+    let main = r#"
+        kulisa.display(64, 64, "fit")
+        function flat(v)
+            if type(v) ~= "table" then return tostring(v) end
+            local names, out = {}, {}
+            for k in v do table.insert(names, k) end
+            table.sort(names, function(a, b) return tostring(a) < tostring(b) end)
+            for _, k in names do table.insert(out, if type(k) == "number" then flat(v[k]) else k .. "=" .. flat(v[k])) end
+            return "{" .. table.concat(out, " ") .. "}"
+        end
+        events = {}
+        kulisa.on("stage", function(e) table.insert(events, flat(e)) end)
+        kulisa.story.load()
+        kulisa.story.start()
+    "#;
+    let g = game!("main.luau" => main, "story/s.kulisa" => story);
+    let events: Vec<String> = g.eval("t", "return events").unwrap();
+    let turn = std::f64::consts::PI;
+    let sway = format!("{{steps={{{{props={{rotation={turn}}} time=1}}}} times=0}}");
+    assert_eq!(
+        events,
+        [
+            "{at=left image={bg park} kind=scene moves={steps={{ease=linear props={at=right} time=9}} times=1}}".to_string(),
+            format!("{{background=false earlier={{}} image={{mila}} kind=show moves={sway}}}"),
+            "{background=true earlier={park} image={bg night} kind=show moves={steps={{props={x=5} time=0} {{props={x=6} time=0} {props={y=7} time=1}}} times=1}}".to_string(),
+            "{background=true kind=animate tag=bg transform=sway}".to_string(),
+            "{background=true kind=hide tag=bg}".to_string(),
+        ]
+    );
+    let stage: String = g.eval("t", "return flat(kulisa.story.stage())").unwrap();
+    let mila = format!("{{earlier={{}} image={{mila}} moves={sway} pose={{rotation={turn}}}}}");
+    assert_eq!(stage, format!("{{kept={{}} looks={{}} shown={{{mila}}} tracks={{}}}}"));
 }
 
 #[test]

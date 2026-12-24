@@ -163,98 +163,253 @@ function kulisa.video.in_cutscene()
     return cutscene ~= nil
 end
 
--- Plays an animation on a node: a story `transform` by name, or { steps, times }. `x` and `y`
--- are offsets from where the node is, `scale` multiplies, `rotation` adds, `opacity` is
--- absolute. `opts.instant` jumps to the end (a loop just stays put). The handle has `done` and
--- `cancel(reset)`, where `reset` puts the node back.
-function kulisa.animate(node, t, opts)
-    if type(t) == "string" then
-        t = kulisa.story.transform(t)
-    end
-    -- Checked here, so a mistake names the game's line and not one of these.
-    if type(node) ~= "userdata" or type(t) ~= "table" or type(t.steps) ~= "table" then
-        error("kulisa.animate needs a node and an animation with `steps`, like { steps = { { props = { x = 100 }, time = 0.5 } } }", 2)
-    end
-    for i, step in t.steps do
-        local wrong = if type(step) == "table" and type(step.props) == "table" and type(step.time) == "number"
-            then kulisa._check_tween(step.props, step)
-            else "it needs `props` (a table) and `time` (in seconds)"
-        if wrong then
-            error(`step {i} of the animation: {wrong}`, 2)
-        end
-        if check then
-            check(`step {i} of the animation`, step, { "props", "time", "ease" })
-        end
-    end
-    opts = opts or {}
-    if check then
-        check("the animation", t, { "steps", "times" })
-        check("kulisa.animate", opts, { "instant" })
-    end
-    local times = t.times or 1
+-- What moves a node for `kulisa.animate`: `x`, `y` and `rotation` are offsets from where it is,
+-- `scale` multiplies, the others are the values to reach.
+local function node_mover(node)
     local base = {
         x = node.x, y = node.y, rotation = node.rotation, opacity = node.opacity,
         scale_x = node.scale_x, scale_y = node.scale_y,
     }
-    local handle = { done = false }
-    local current = nil
-    local function target(props)
-        local out = {}
+    local tweens = {}
+    local mover = {}
+    function mover.alive()
+        return node:exists()
+    end
+    function mover.last_round()
+        return false
+    end
+    -- Starts a movement of `time` seconds.
+    function mover.start(props, time, ease)
+        if next(props) == nil then
+            return
+        end
+        local to = {}
         for k, v in props do
             if k == "x" or k == "y" or k == "rotation" then
-                out[k] = base[k] + v
+                to[k] = base[k] + v
             elseif k == "scale" then
-                out.scale_x, out.scale_y = base.scale_x * v, base.scale_y * v
+                to.scale_x, to.scale_y = base.scale_x * v, base.scale_y * v
             elseif k == "scale_x" or k == "scale_y" then
-                out[k] = base[k] * v
+                to[k] = base[k] * v
             else
-                out[k] = v
+                to[k] = v
             end
         end
-        return out
-    end
-    local function put(values)
-        for k, v in values do
-            node[k] = v
+        if time > 0 then
+            table.insert(tweens, node:tween(to, { time = time, ease = ease }))
+        else
+            for k, v in to do
+                node[k] = v
+            end
         end
     end
-    function handle.cancel(reset)
-        handle.done = true
-        if current then
-            current:cancel()
+    function mover.step()
+        for i = #tweens, 1, -1 do
+            if tweens[i].done then
+                table.remove(tweens, i)
+            end
+        end
+    end
+    function mover.cancel(reset)
+        for _, tween in tweens do
+            tween:cancel()
         end
         if reset and node:exists() then
-            put(base)
+            for k, v in base do
+                node[k] = v
+            end
         end
+    end
+    return mover
+end
+
+-- The animations of each table: how many there were, and the latest one that moves each value.
+local animated = setmetatable({}, { __mode = "k" })
+
+-- What moves the numbers of a table for `kulisa.animate`. An animation takes the values it names
+-- from older ones, which go on with their others.
+local function table_mover(values, opts)
+    local all = animated[values] or { count = 0, owner = {} }
+    animated[values] = all
+    all.count += 1
+    local me = all.count
+    local base, running = {}, {}
+    local mover = {}
+    function mover.alive()
+        return true
+    end
+    -- A newer animation ends a loop after the round it plays.
+    function mover.last_round()
+        return all.count > me
+    end
+    function mover.start(props, time, ease)
+        local to = {}
+        if props.at then
+            for name, v in opts.place(props.at) do
+                to[name] = v
+            end
+        end
+        for name, v in props do
+            if name ~= "at" then
+                to[name] = v
+            end
+        end
+        local from = {}
+        for name in to do
+            if (all.owner[name] or 0) <= me then
+                all.owner[name] = me
+                from[name] = values[name]
+                base[name] = base[name] or values[name]
+            end
+        end
+        table.insert(running, { from = from, to = to, began = kulisa.now(), time = time, ease = ease })
+    end
+    function mover.step()
+        local moved = false
+        for i = #running, 1, -1 do
+            local m = running[i]
+            local t = kulisa.now() - m.began
+            local k = if t < m.time then kulisa.ease(m.ease, t / m.time) else nil
+            for name, from in m.from do
+                if all.owner[name] == me then
+                    values[name] = if k then from + (m.to[name] - from) * k else m.to[name]
+                    moved = true
+                end
+            end
+            if not k then
+                table.remove(running, i)
+            end
+        end
+        if moved and opts.on_move then
+            opts.on_move()
+        end
+    end
+    function mover.cancel(reset)
+        if reset then
+            for name, v in base do
+                if all.owner[name] == me then
+                    values[name] = v
+                end
+            end
+            if opts.on_move then
+                opts.on_move()
+            end
+        end
+    end
+    return mover
+end
+
+-- Plays an animation: a story `transform` by name, or { steps, times }. A step is { props, time,
+-- ease }, or a list of those to play at the same time. It moves a node from where it is, or the
+-- numbers of a table to the values given (see the movers above). For a table, `opts.place(name)`
+-- returns the values that `at` stands for, and `opts.on_move()` runs when values have changed.
+-- `opts.instant` jumps to the end (a loop just stays put). The handle has `done` and
+-- `cancel(reset)`, where `reset` puts everything back.
+function kulisa.animate(target, t, opts)
+    if type(t) == "string" then
+        t = kulisa.story.transform(t)
+    end
+    opts = opts or {}
+    local is_node = type(target) == "userdata"
+    -- Checked here, so a mistake names the game's line and not one of these.
+    if not is_node and type(target) ~= "table" or type(t) ~= "table" or type(t.steps) ~= "table" then
+        error("kulisa.animate needs a node (or a table of numbers) and an animation with `steps`, like { steps = { { props = { x = 100 }, time = 0.5 } } }", 2)
+    end
+    local function mistake(part)
+        if type(part) ~= "table" or type(part.props) ~= "table" or type(part.time) ~= "number" then
+            return "it needs `props` (a table) and `time` (in seconds)"
+        elseif is_node then
+            return kulisa._check_tween(part.props, part)
+        end
+        for name, v in part.props do
+            if name == "at" then
+                if not opts.place then
+                    return "`at` needs the option `place`, a function that returns the values of a place"
+                end
+            elseif type(target[name]) ~= "number" then
+                return `the table has no number \`{name}\``
+            elseif type(v) ~= "number" then
+                return `\`{name}\` must be a number`
+            end
+        end
+        return kulisa._check_tween({}, part)
+    end
+    local steps = {}
+    for i, step in t.steps do
+        local parts = if type(step) == "table" and type(step[1]) == "table" then step else { step }
+        for _, part in parts do
+            local wrong = mistake(part)
+            if wrong then
+                error(`step {i} of the animation: {wrong}`, 2)
+            end
+            if check then
+                check(`step {i} of the animation`, part, { "props", "time", "ease" })
+            end
+        end
+        table.insert(steps, parts)
+    end
+    if check then
+        check("the animation", t, { "steps", "times" })
+        check("kulisa.animate", opts, if is_node then { "instant" } else { "instant", "place", "on_move" })
+    end
+    local times = t.times or 1
+    local mover = if is_node then node_mover(target) else table_mover(target, opts)
+    local handle = { done = false }
+    function handle.cancel(reset)
+        handle.done = true
+        mover.cancel(reset)
     end
     if opts.instant then
         if times > 0 then
-            for _, step in t.steps do
-                put(target(step.props))
+            for _, parts in steps do
+                for _, part in parts do
+                    mover.start(part.props, 0)
+                end
+                mover.step()
             end
         end
         handle.done = true
         return handle
     end
+    -- Waits for the next frame. Whether there is still something to do then.
+    local function frame()
+        coroutine.yield()
+        handle.done = handle.done or not mover.alive()
+        return not handle.done
+    end
     kulisa.spawn(function()
         local played = 0
-        while not handle.done and node:exists() and (times == 0 or played < times) do
-            for _, step in t.steps do
-                if handle.done or not node:exists() then
-                    return
+        -- When the step should begin: frames come a little later, and that must not add up.
+        local due = kulisa.now()
+        while true do
+            local waited = false
+            for _, parts in steps do
+                local last = 0
+                for _, part in parts do
+                    mover.start(part.props, math.max(due + part.time - kulisa.now(), 0), part.ease)
+                    last = math.max(last, part.time)
                 end
-                if next(step.props) == nil then
-                    kulisa.wait(step.time)
-                elseif step.time <= 0 then
-                    put(target(step.props))
-                else
-                    current = node:tween(target(step.props), { time = step.time, ease = step.ease })
-                    kulisa.await(current)
+                mover.step()
+                due += last
+                while kulisa.now() < due do
+                    waited = true
+                    if not frame() then
+                        return
+                    end
+                    mover.step()
                 end
             end
             played += 1
+            if played == times or mover.last_round() then
+                break
+            end
             -- A loop with no time in it must still give the frame back.
-            coroutine.yield()
+            if not waited then
+                if not frame() then
+                    return
+                end
+                due = kulisa.now()
+            end
         end
         handle.done = true
     end)

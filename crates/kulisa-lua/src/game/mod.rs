@@ -35,7 +35,7 @@ use kulisa_audio::{Audio, PlayOptions, Sound};
 use kulisa_core::{NodeId, NodeKind, ScaleMode, Scene, ShaderId, TextureId, Tween, UVec2, Vec2, Viewport};
 use kulisa_platform::{Assets, ConfigValue, GameConfig, Storage};
 use kulisa_render::{Image, Renderer, SurfaceTarget};
-use kulisa_story::{Event, Program, Stage, Vm};
+use kulisa_story::{Event, Moves, Program, Stage, Vm};
 use kulisa_text::{TextBox, TextStyle, TextSystem};
 use kulisa_ui::Gesture;
 use mlua::{Function, IntoLuaMulti, Lua, Table, Value as LuaValue, WeakLua};
@@ -521,6 +521,11 @@ fn story_freeze(shared: &Shared, hide_transition: bool) {
     }
 }
 
+/// Steps of a story, as `kulisa.animate` takes them.
+pub(crate) fn moves_table(lua: &Lua, moves: Option<&Moves>) -> mlua::Result<LuaValue> {
+    moves.map_or(Ok(LuaValue::Nil), |m| from_value(lua, &m.to_value()))
+}
+
 fn stage_event(lua: &Lua, kind: &str, fields: &[(&str, LuaValue)]) -> mlua::Result<Table> {
     let t = lua.create_table()?;
     t.set("kind", kind)?;
@@ -572,25 +577,40 @@ fn dispatch(lua: &Lua, shared: &Shared, events: Vec<Event>, seen: &Seen) -> mlua
             Event::Pause(secs) => emit(shared, "pause", secs),
             Event::Movie(file) => emit(shared, "movie", file),
             Event::End => emit(shared, "end", ()),
-            Event::Scene { image, with } => {
-                let fields = [("image", image.into_lua(lua)?), ("with", with.into_lua(lua)?)];
+            Event::Scene { image, at, with, moves } => {
+                let fields = [
+                    ("image", image.into_lua(lua)?),
+                    ("at", at.into_lua(lua)?),
+                    ("with", with.into_lua(lua)?),
+                    ("moves", moves_table(lua, moves.as_deref())?),
+                ];
                 emit(shared, "stage", stage_event(lua, "scene", &fields)?)
             }
-            Event::Show { image, earlier, at, with } => {
+            Event::Show { image, earlier, at, with, moves, background } => {
                 let fields = [
                     ("image", image.into_lua(lua)?),
                     ("earlier", earlier.into_lua(lua)?),
                     ("at", at.into_lua(lua)?),
                     ("with", with.into_lua(lua)?),
+                    ("moves", moves_table(lua, moves.as_deref())?),
+                    ("background", background.into_lua(lua)?),
                 ];
                 emit(shared, "stage", stage_event(lua, "show", &fields)?)
             }
-            Event::Hide { tag, with } => {
-                let fields = [("tag", tag.into_lua(lua)?), ("with", with.into_lua(lua)?)];
+            Event::Hide { tag, with, background } => {
+                let fields = [
+                    ("tag", tag.into_lua(lua)?),
+                    ("with", with.into_lua(lua)?),
+                    ("background", background.into_lua(lua)?),
+                ];
                 emit(shared, "stage", stage_event(lua, "hide", &fields)?)
             }
-            Event::Animate { tag, transform } => {
-                let fields = [("tag", tag.into_lua(lua)?), ("transform", transform.into_lua(lua)?)];
+            Event::Animate { tag, transform, background } => {
+                let fields = [
+                    ("tag", tag.into_lua(lua)?),
+                    ("transform", transform.into_lua(lua)?),
+                    ("background", background.into_lua(lua)?),
+                ];
                 emit(shared, "stage", stage_event(lua, "animate", &fields)?)
             }
             Event::With(transition) => {

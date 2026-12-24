@@ -1,7 +1,9 @@
 //! Syntax tree of one `.kulisa` file. Luau parts (conditions, `$` lines, `lua:` blocks,
 //! `define`/`default` values) are kept as source text and compiled by the host.
 
-use crate::Loc;
+use std::sync::Arc;
+
+use crate::{Loc, Moves};
 
 /// Words that start statements; they cannot be character names.
 pub const KEYWORDS: &[&str] = &[
@@ -46,23 +48,12 @@ pub struct File {
     pub labels: Vec<Label>,
 }
 
-/// `transform name:`, an animation `animate` plays on a shown image.
+/// `transform name:`, movement for `show mila at name` and `animate mila name`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Transform {
     pub name: String,
     pub loc: Loc,
-    pub steps: Vec<TransformStep>,
-    /// How many times to play; 0 forever (`repeat` with no number).
-    pub times: u32,
-}
-
-/// One line of a transform: properties reached together, or a pause when there are none.
-#[derive(Clone, Debug, PartialEq)]
-pub struct TransformStep {
-    /// `x`, `y`, `rotation` (degrees), `scale`, `scale_x`, `scale_y`, `opacity`.
-    pub props: Vec<(String, f32)>,
-    pub time: f32,
-    pub ease: Option<String>,
+    pub moves: Arc<Moves>,
 }
 
 /// `define name = expr` (constant) or `default name = expr` (saved story variable).
@@ -147,12 +138,18 @@ pub enum StmtKind {
     Lua(Code),
     Scene {
         image: Vec<String>,
+        at: Option<(String, Loc)>,
         with: Option<String>,
+        /// The lines under `scene bg park:`.
+        moves: Option<Arc<Moves>>,
     },
     Show {
         image: Vec<String>,
-        at: Option<String>,
+        /// A place or a `transform`.
+        at: Option<(String, Loc)>,
         with: Option<String>,
+        /// The lines under `show mila:`.
+        moves: Option<Arc<Moves>>,
     },
     Hide {
         tag: String,

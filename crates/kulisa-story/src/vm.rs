@@ -9,6 +9,7 @@ use kulisa_core::Value;
 
 use crate::compile::{Chunk, ChunkId, Op, Program, SayOp, TextPart};
 use crate::diag::Loc;
+use crate::moves::{Moves, PLACE, Pose, pose};
 
 /// Evaluates the Luau parts of a story. `kulisa-lua` implements it; tests use a fake.
 pub trait Host {
@@ -67,7 +68,10 @@ pub enum Event {
     Movie(String),
     Scene {
         image: Vec<String>,
+        at: Option<String>,
         with: Option<String>,
+        /// The steps to play from there, over the ones it plays now.
+        moves: Option<Arc<Moves>>,
     },
     Show {
         image: Vec<String>,
@@ -75,16 +79,21 @@ pub enum Event {
         earlier: Vec<String>,
         at: Option<String>,
         with: Option<String>,
+        moves: Option<Arc<Moves>>,
+        /// Whether this is the scene's picture, behind the others.
+        background: bool,
     },
     Hide {
         tag: String,
         with: Option<String>,
+        background: bool,
     },
     With(String),
     /// Play the `transform` on what is shown as `tag`; `None` stops what it plays.
     Animate {
         tag: String,
         transform: Option<String>,
+        background: bool,
     },
     Play {
         channel: String,
@@ -127,7 +136,7 @@ impl Event {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Shown {
     /// The words of the last `show` of this tag, tag first.
     pub image: Vec<String>,
@@ -138,8 +147,12 @@ pub struct Shown {
     pub earlier: Vec<String>,
     /// Named position (`left`), resolved by the runtime for the current display.
     pub at: Option<String>,
-    /// The `transform` it plays.
+    /// The `transform` that `animate` plays on it.
     pub anim: Option<String>,
+    /// What steps have changed of the place and of how it looks there, once they are over.
+    pub pose: Pose,
+    /// The steps it repeats forever, which start again after a load.
+    pub moves: Option<Arc<Moves>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -152,7 +165,8 @@ pub struct Track {
 /// rollback or load. Positions stay named, so saves are portable across display profiles.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Stage {
-    pub scene: Option<Vec<String>>,
+    /// The background. `show`, `hide` and `animate` with its tag are about it.
+    pub scene: Option<Shown>,
     /// In draw order; at most one entry per tag (the image's first word).
     pub shown: Vec<Shown>,
     /// Looping tracks per channel.
@@ -199,6 +213,46 @@ impl Shown {
         }
         self.earlier.retain(|w| !off.contains(w));
     }
+
+    /// Goes to a place and plays steps from there. They end the ones that repeat.
+    fn play(&mut self, at: Option<&String>, moves: Option<&Arc<Moves>>) {
+        if at.is_some() || moves.is_some() {
+            self.moves = moves.filter(|m| m.times == 0).cloned();
+        }
+        let mut go = |at: Option<&String>, values: &Pose| {
+            if at.is_some() {
+                self.at = at.cloned();
+                self.pose.retain(|value, _| !PLACE.contains(&value.as_str()));
+            }
+            self.pose.extend(values.clone());
+        };
+        go(at, &Pose::new());
+        for m in moves.iter().flat_map(|m| m.steps.iter().flatten()) {
+            go(m.at.as_ref(), &m.values);
+        }
+    }
+
+    fn to_value(&self) -> Value {
+        Value::map()
+            .with("image", list(&self.image))
+            .with("earlier", list(&self.earlier))
+            .with("at", self.at.clone())
+            .with("anim", self.anim.clone())
+            .with("pose", Value::Map(self.pose.iter().map(|(n, v)| (n.clone(), (*v).into())).collect()))
+            .with("moves", self.moves.as_ref().map(|m| m.to_value()))
+    }
+
+    /// Saves from before a field came have none of it.
+    fn from_value(v: &Value) -> Shown {
+        Shown {
+            image: strings(v.get("image")),
+            earlier: strings(v.get("earlier")),
+            at: v.get("at").as_str().map(str::to_string),
+            anim: v.get("anim").as_str().map(str::to_string),
+            pose: pose(v.get("pose")),
+            moves: Moves::from_value(v.get("moves")).map(Arc::new),
+        }
+    }
 }
 
 /// The words with a `-` (here without it) and the others.
@@ -208,25 +262,25 @@ fn split_off(words: Vec<String>) -> (Vec<String>, Vec<String>) {
 }
 
 impl Stage {
+    /// What is shown as `tag`, and whether it is the background.
+    fn find(&mut self, tag: &str) -> Option<(&mut Shown, bool)> {
+        let is = |s: &Shown| s.image[0] == tag;
+        match self.scene.as_mut().filter(|s| is(s)) {
+            Some(scene) => Some((scene, true)),
+            None => Some((self.shown.iter_mut().find(|s| is(s))?, false)),
+        }
+    }
+
     pub fn to_value(&self) -> Value {
-        let shown = self
-            .shown
-            .iter()
-            .map(|s| {
-                Value::map()
-                    .with("image", list(&s.image))
-                    .with("earlier", list(&s.earlier))
-                    .with("at", s.at.clone())
-                    .with("anim", s.anim.clone())
-            })
-            .collect::<Vec<_>>();
+        let shown = self.shown.iter().map(Shown::to_value).collect::<Vec<_>>();
         let tracks = self
             .tracks
             .iter()
             .map(|(ch, t)| (ch.clone(), Value::map().with("file", t.file.as_str()).with("loop", t.looping)))
             .collect();
         Value::map()
-            .with("scene", self.scene.as_deref().map(list))
+            .with("scene", self.scene.as_ref().map(|s| list(&s.image)))
+            .with("background", self.scene.as_ref().map(Shown::to_value))
             .with("shown", Value::List(shown))
             .with("tracks", Value::Map(tracks))
             .with("looks", Value::Map(self.looks.iter().map(|(t, l)| (t.clone(), list(l))).collect()))
@@ -248,22 +302,14 @@ impl Stage {
     }
 
     pub fn from_value(v: &Value) -> Stage {
-        let scene = match v.get("scene") {
-            Value::Nil => None,
-            s => Some(strings(s)),
+        // Saves from before backgrounds moved only have the words.
+        let scene = match v.get("background") {
+            Value::Nil => Shown { image: strings(v.get("scene")), ..Default::default() },
+            background => Shown::from_value(background),
         };
-        let shown = v
-            .get("shown")
-            .as_list()
-            .iter()
-            .map(|s| Shown {
-                image: strings(s.get("image")),
-                earlier: strings(s.get("earlier")),
-                at: s.get("at").as_str().map(str::to_string),
-                anim: s.get("anim").as_str().map(str::to_string),
-            })
-            .filter(|s| !s.image.is_empty())
-            .collect();
+        let scene = Some(scene).filter(|s| !s.image.is_empty());
+        let shown =
+            v.get("shown").as_list().iter().map(Shown::from_value).filter(|s| !s.image.is_empty()).collect();
         let tracks = match v.get("tracks") {
             Value::Map(m) => m
                 .iter()
@@ -596,8 +642,13 @@ impl Vm {
             return None;
         };
         existing.change(looks);
-        let (image, earlier) = (existing.image.clone(), existing.earlier.clone());
-        Some(Event::Show { image, earlier, at: None, with: None })
+        Some(Self::look_event(existing))
+    }
+
+    /// Shows a character's look as it is now, in its place.
+    fn look_event(shown: &Shown) -> Event {
+        let (image, earlier) = (shown.image.clone(), shown.earlier.clone());
+        Event::Show { image, earlier, at: None, with: None, moves: None, background: false }
     }
 
     fn line(&self, host: &mut dyn Host, say: &SayOp) -> Result<Line, RuntimeError> {
@@ -757,42 +808,47 @@ impl Vm {
                         };
                         let existing = self.stage.shown.iter_mut().find(|s| s.image[0] == tag);
                         if let (Some((image, earlier)), Some(existing)) = (kept.shown, existing) {
-                            existing.image.clone_from(&image);
-                            existing.earlier.clone_from(&earlier);
-                            return Ok(Event::Show { image, earlier, at: None, with: None });
+                            (existing.image, existing.earlier) = (image, earlier);
+                            return Ok(Self::look_event(existing));
                         }
                     }
                 }
-                Op::Scene { image, with } => {
-                    self.stage.scene = Some(image.clone()).filter(|i| !i.is_empty());
+                Op::Scene { image, at, with, moves } => {
+                    let mut scene = Shown { image: image.clone(), ..Default::default() };
+                    scene.play(at.as_ref(), moves.as_ref());
+                    self.stage.scene = Some(scene).filter(|s| !s.image.is_empty());
                     self.stage.shown.clear();
-                    return Ok(Event::Scene { image, with });
+                    return Ok(Event::Scene { image, at, with, moves });
                 }
-                Op::Show { mut image, at, with } => {
+                Op::Show { mut image, at, with, moves } => {
                     let looks = image.split_off(1);
-                    let shown = &mut self.stage.shown;
-                    let i = shown.iter().position(|s| s.image[0] == image[0]).unwrap_or_else(|| {
-                        shown.push(Shown { image, earlier: Vec::new(), at: None, anim: None });
-                        shown.len() - 1
-                    });
+                    if self.stage.find(&image[0]).is_none() {
+                        self.stage.shown.push(Shown { image: image.clone(), ..Default::default() });
+                    }
                     // A new look for a shown tag keeps its place unless `at` gives a new one, and
                     // the words shown before, as in Ren'Py (saves and rollback must remember both).
-                    shown[i].change(looks);
-                    if at.is_some() {
-                        shown[i].at.clone_from(&at);
-                    }
-                    let (image, earlier) = (shown[i].image.clone(), shown[i].earlier.clone());
-                    return Ok(Event::Show { image, earlier, at, with });
+                    let (shown, background) = self.stage.find(&image[0]).expect("shown above");
+                    shown.change(looks);
+                    shown.play(at.as_ref(), moves.as_ref());
+                    let (image, earlier) = (shown.image.clone(), shown.earlier.clone());
+                    return Ok(Event::Show { image, earlier, at, with, moves, background });
                 }
                 Op::Hide { tag, with } => {
-                    self.stage.shown.retain(|s| s.image[0] != tag);
-                    return Ok(Event::Hide { tag, with });
+                    let background = self.stage.find(&tag).is_some_and(|(_, background)| background);
+                    if background {
+                        self.stage.scene = None;
+                    } else {
+                        self.stage.shown.retain(|s| s.image[0] != tag);
+                    }
+                    return Ok(Event::Hide { tag, with, background });
                 }
                 Op::Animate { tag, transform } => {
-                    if let Some(shown) = self.stage.shown.iter_mut().find(|s| s.image[0] == tag) {
-                        shown.anim = transform.clone();
+                    let mut background = false;
+                    if let Some((shown, behind)) = self.stage.find(&tag) {
+                        shown.anim.clone_from(&transform);
+                        background = behind;
                     }
-                    return Ok(Event::Animate { tag, transform });
+                    return Ok(Event::Animate { tag, transform, background });
                 }
                 Op::With(t) => return Ok(Event::With(t)),
                 Op::Play { channel, file, fade, looping } => {
@@ -1059,21 +1115,13 @@ mod animate_tests {
     #[test]
     fn stages_remember_what_plays() {
         let program = compile(&[("s.kulisa", STORY)]).unwrap_or_else(|e| panic!("{e}"));
-        let bob = &program.transforms["bob"];
-        assert_eq!(bob.times, 0);
-        assert_eq!(bob.steps.len(), 3);
-        assert_eq!(bob.steps[0].props, [("y".to_string(), -20.0), ("x".to_string(), 5.0)]);
-        assert_eq!((bob.steps[0].time, bob.steps[0].ease.as_deref()), (0.5, Some("out_quad")));
-        assert!(bob.steps[1].props.is_empty());
-        assert_eq!(program.transforms["pop"].steps[0].time, 0.0);
-        assert_eq!(program.transforms["pop"].times, 1);
-
         let mut vm = Vm::new(Arc::new(program));
         let mut host = NoHost;
         vm.start(&mut host, "start").unwrap();
         assert!(matches!(vm.next(&mut host).unwrap(), Event::Show { .. }));
         let event = vm.next(&mut host).unwrap();
-        assert_eq!(event, Event::Animate { tag: "mila".into(), transform: Some("bob".into()) });
+        let animate = |transform| Event::Animate { tag: "mila".into(), transform, background: false };
+        assert_eq!(event, animate(Some("bob".into())));
         assert!(matches!(vm.next(&mut host).unwrap(), Event::Say(_)));
         assert_eq!(vm.stage().shown[0].anim.as_deref(), Some("bob"));
         // Through a save, and saves from before animation have none.
@@ -1083,7 +1131,7 @@ mod animate_tests {
             .with("shown", Value::List(vec![Value::map().with("image", Value::List(vec!["a".into()]))]));
         assert_eq!(Stage::from_value(&old).shown[0].anim, None);
 
-        assert_eq!(vm.next(&mut host).unwrap(), Event::Animate { tag: "mila".into(), transform: None });
+        assert_eq!(vm.next(&mut host).unwrap(), animate(None));
         assert!(matches!(vm.next(&mut host).unwrap(), Event::Say(_)));
         assert_eq!(vm.stage().shown[0].anim, None);
     }
@@ -1094,18 +1142,24 @@ mod animate_tests {
             let e = compile(&[("s.kulisa", src)]).unwrap_err().to_string();
             assert!(e.contains(want), "{src}\n{e}");
         };
-        check("transform a:\n    wiggle 3 over 1\n", "unknown property `wiggle`");
-        check("transform a:\n    scal 3 over 1\n", "did you mean `scale`");
-        check("transform a:\n    y 3 over 1 springy\n", "unknown ease `springy`");
-        check("transform a:\n    y over 1\n", "expected a number after `y`");
-        check("transform a:\n    y 1 over\n", "expected seconds");
-        check("transform a:\n    repeat 1.5\n", "whole number");
         check("transform a:\n    y 1\n    repeat\n    y 2\n", "must be the last line");
         check("transform a:\n\nlabel b:\n    pass\n", "expected an indented block");
         check("transform a:\n    y 1\ntransform a:\n    y 2\n", "already defined");
         check("transform bob:\n    y 1\nlabel s:\n    animate m bbo\n", "did you mean `bob`");
         check("label s:\n    animate m nope\n", "unknown transform `nope`");
         check("label s:\n    transform a:\n        y 1\n", "top level");
+        check(
+            "transform hop:\n    at left\nlabel s:\n    animate m hop\n",
+            "s.kulisa:4:15: error: `animate` moves m from where it stands, and `hop` goes to a place; use `show m at hop`",
+        );
+        check(
+            "transform a:\n    y 1\n    repeat\nlabel s:\n    show m at a:\n        x 1\n",
+            "s.kulisa:5:15: error: `a` ends with `repeat`, so there can be no lines below it here",
+        );
+        check("label s:\n    show m:\n    \"Hi.\"\n", "expected an indented block after `show m:`");
+        check("label s:\n    show m: x 1\n", "expected the movement on the lines below the `:`");
+        check("label s:\n    scene at left\n", "expected an image after `scene`");
+        check("label s:\n    scene:\n        x 1\n", "expected an image after `scene`");
     }
 }
 
@@ -1268,7 +1322,8 @@ label leave:
     #[test]
     fn runs_lines_menus_ifs_and_calls() {
         let (mut vm, mut h) = vm(STORY);
-        assert_eq!(vm.next(&mut h).unwrap(), Event::Scene { image: vec!["cafe".into()], with: None });
+        let cafe = Event::Scene { image: vec!["cafe".into()], at: None, with: None, moves: None };
+        assert_eq!(vm.next(&mut h).unwrap(), cafe);
         assert!(matches!(vm.next(&mut h).unwrap(), Event::Show { .. }));
         let Event::Say(l) = vm.next(&mut h).unwrap() else { panic!() };
         assert_eq!(l.text, "One.");
@@ -1286,9 +1341,8 @@ label leave:
             vm.stage().shown,
             vec![Shown {
                 image: vec!["mila".into(), "smile".into()],
-                earlier: Vec::new(),
                 at: Some("left".into()),
-                anim: None
+                ..Default::default()
             }]
         );
     }
@@ -1469,7 +1523,7 @@ label leave:
         let save = Value::decode(&mut bytes.as_slice()).unwrap();
         assert!(vm2.load(&mut h2, &save).unwrap().is_empty());
         assert_eq!(h2.vars["trust"], Value::Int(2));
-        assert_eq!(vm2.stage().scene, Some(vec!["cafe".into()]));
+        assert_eq!(vm2.stage().scene.as_ref().unwrap().image, ["cafe"]);
         assert_eq!(next_line(&mut vm2, &mut h2), "Aside.", "shows the saved line again");
         assert_eq!(next_line(&mut vm2, &mut h2), "Back.", "returns into the caller");
     }
@@ -1531,13 +1585,94 @@ label leave:
                 image: vec!["a".into(), "z".into()],
                 earlier: vec!["x".into(), "y".into()],
                 at: Some("left".into()),
-                anim: None
+                ..Default::default()
             }]
         );
         assert_eq!(st.tracks.len(), 1, "one-shot sounds are not stage state");
         assert_eq!(Stage::from_value(&st.to_value()), st);
         assert_eq!(next_line(&mut vm, &mut h), "done");
         assert!(vm.stage().shown.is_empty() && vm.stage().tracks.is_empty());
+    }
+
+    #[test]
+    fn steps_leave_a_pose_that_stays() {
+        let src = "transform sway:\n    x 9 over 1\n    x 0 over 1\n    repeat\n\ntransform twoleft:\n    pos_x 0.3 scale 0.5\n\nlabel start:\n    show a at left:\n        y -20 opacity 0\n        y 0 over 1, opacity 1 over 2\n    \"1\"\n    show a happy at right:\n        pos_x 0.7 over 1\n    \"2\"\n    show a sad at sway\n    \"3\"\n    show a calm\n    \"4\"\n    show a at center\n    \"5\"\n    show a at twoleft:\n        at left pos_y 0.5 over 1\n    \"6\"\n    hide a\n    show a\n    \"7\"\n";
+        let (mut vm, mut h) = vm(src);
+        let pose = |vm: &Vm| {
+            let a = &vm.stage().shown[0];
+            let values: Vec<String> = a.pose.iter().map(|(name, v)| format!("{name} {v}")).collect();
+            (a.at.clone().unwrap_or_default(), values.join(" "), a.moves.is_some())
+        };
+        let is = |at: &str, values: &str, loops: bool| (at.to_string(), values.to_string(), loops);
+
+        let Event::Show { at, moves, background, .. } = vm.next(&mut h).unwrap() else { panic!() };
+        assert_eq!((at.as_deref(), moves.unwrap().steps.len(), background), (Some("left"), 2, false));
+        assert_eq!(next_line(&mut vm, &mut h), "1");
+        assert_eq!(pose(&vm), is("left", "opacity 1 y 0", false));
+        assert_eq!(next_line(&mut vm, &mut h), "2");
+        assert_eq!(pose(&vm), is("right", "opacity 1 pos_x 0.7 y 0", false));
+        // Steps that repeat play again after a load, and a plain new look leaves them.
+        assert_eq!(next_line(&mut vm, &mut h), "3");
+        assert_eq!(pose(&vm), is("right", "opacity 1 pos_x 0.7 x 0 y 0", true));
+        assert_eq!(next_line(&mut vm, &mut h), "4");
+        assert_eq!(pose(&vm), is("right", "opacity 1 pos_x 0.7 x 0 y 0", true));
+        let save = vm.save().unwrap();
+        // A new place ends them, and what earlier steps changed of the old place.
+        assert_eq!(next_line(&mut vm, &mut h), "5");
+        assert_eq!(pose(&vm), is("center", "opacity 1 x 0 y 0", false));
+        assert!(vm.rollback(&mut h).unwrap());
+        assert_eq!(pose(&vm), is("right", "opacity 1 pos_x 0.7 x 0 y 0", true));
+        assert_eq!(next_line(&mut vm, &mut h), "4");
+        assert_eq!(next_line(&mut vm, &mut h), "5");
+        // A transform's steps come before the lines below; a place in them counts like `at`.
+        assert_eq!(next_line(&mut vm, &mut h), "6");
+        assert_eq!(pose(&vm), is("left", "opacity 1 pos_y 0.5 scale_x 0.5 scale_y 0.5 x 0 y 0", false));
+        assert_eq!(next_line(&mut vm, &mut h), "7");
+        assert_eq!(pose(&vm), is("", "", false));
+
+        let (mut loaded, mut h2) = super::tests::vm(src);
+        loaded.load(&mut h2, &save).unwrap();
+        assert_eq!(pose(&loaded), is("right", "opacity 1 pos_x 0.7 x 0 y 0", true));
+        let sway = &loaded.program().transforms["sway"].moves;
+        assert_eq!(loaded.stage().shown[0].moves.as_ref(), Some(sway));
+    }
+
+    #[test]
+    fn the_scenes_tag_is_the_background() {
+        let src = "transform drift:\n    x 5 over 1\n\nlabel start:\n    scene bg park at left with fade:\n        at right over 9\n    show mila\n    show bg night\n    animate bg drift\n    \"1\"\n    hide bg\n    show bg day\n    \"2\"\n    scene black\n    \"3\"\n    scene\n    \"4\"\n";
+        let (mut vm, mut h) = vm(src);
+        let Event::Scene { image, at, with, moves } = vm.next(&mut h).unwrap() else { panic!() };
+        assert_eq!((image.join(" "), at, with), ("bg park".into(), Some("left".into()), Some("fade".into())));
+        assert_eq!(moves.unwrap().steps[0][0].time, 9.0);
+        assert!(matches!(vm.next(&mut h).unwrap(), Event::Show { background: false, .. }));
+        assert!(matches!(vm.next(&mut h).unwrap(), Event::Show { background: true, .. }));
+        assert!(matches!(vm.next(&mut h).unwrap(), Event::Animate { background: true, .. }));
+        assert_eq!(next_line(&mut vm, &mut h), "1");
+        let stage = vm.stage().clone();
+        let scene = stage.scene.as_ref().unwrap();
+        assert_eq!((scene.image.join(" "), scene.at.as_deref()), ("bg night".into(), Some("right")));
+        assert_eq!(scene.anim.as_deref(), Some("drift"));
+        assert_eq!(stage.shown.len(), 1, "mila stays");
+        assert_eq!(Stage::from_value(&stage.to_value()), stage);
+
+        // Without a background, the tag is like any other.
+        assert!(matches!(vm.next(&mut h).unwrap(), Event::Hide { background: true, .. }));
+        assert!(matches!(vm.next(&mut h).unwrap(), Event::Show { background: false, .. }));
+        assert_eq!(next_line(&mut vm, &mut h), "2");
+        assert_eq!((vm.stage().scene.clone(), vm.stage().shown.len()), (None, 2));
+        assert_eq!(next_line(&mut vm, &mut h), "3");
+        assert_eq!(
+            (vm.stage().scene.as_ref().unwrap().image.join(" "), vm.stage().shown.len()),
+            ("black".into(), 0)
+        );
+        assert_eq!(next_line(&mut vm, &mut h), "4");
+        assert_eq!(vm.stage().scene, None);
+
+        // Saves from before only have the background's words.
+        let old = Value::map().with("scene", Value::List(vec!["bg".into(), "park".into()]));
+        let scene = Shown { image: vec!["bg".into(), "park".into()], ..Default::default() };
+        assert_eq!(Stage::from_value(&old).scene, Some(scene));
+        assert_eq!(Stage::from_value(&Value::map()).scene, None);
     }
 
     #[test]

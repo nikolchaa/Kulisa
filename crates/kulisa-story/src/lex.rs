@@ -88,7 +88,12 @@ impl<'a> Cursor<'a> {
     }
 
     pub fn error(&self, message: impl Into<String>) -> Diagnostic {
-        Diagnostic::new(self.loc(), message, &self.line.raw)
+        self.error_at(self.loc(), message)
+    }
+
+    /// An error at an earlier place of the line.
+    pub fn error_at(&self, loc: Loc, message: impl Into<String>) -> Diagnostic {
+        Diagnostic::new(loc, message, &self.line.raw)
     }
 
     pub fn skip_ws(&mut self) {
@@ -177,7 +182,7 @@ impl<'a> Cursor<'a> {
     }
 
     /// A non-negative decimal number, if one is next.
-    pub fn number(&mut self) -> Option<f32> {
+    pub fn number<T: std::str::FromStr>(&mut self) -> Option<T> {
         self.skip_ws();
         let rest = self.rest_str();
         let len = rest.find(|c: char| !(c.is_ascii_digit() || c == '.')).unwrap_or(rest.len());

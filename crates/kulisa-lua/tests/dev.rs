@@ -315,6 +315,9 @@ kulisa.screen:transition({ shader = shader, time = 1, ease = "linear", mask = im
 kulisa.frames(node, { cols = 1, rows = 1, from = 1, to = 1, fps = 1, loop = false })
 local steps = { { props = { x = 1 }, time = 0, ease = "linear" } }
 kulisa.animate(node, { steps = steps, times = 1 }, { instant = true })
+kulisa.animate({ x = 0 }, { steps = { steps, { props = { at = "a" }, time = 0 } } }, {
+    instant = true, on_move = f, place = function() return {} end,
+})
 kulisa.particles({ capacity = 10, warm_up = 1 }):set({
     image = image, rate = 1, emitting = true, emitter = { 0, 0 }, shape = "rect", width = 1, height = 1, radius = 1,
     shape_angle = 1, direction = 1, spread = 1, speed = 1, life = 1, scale = 1, spin = 1, rotation = 1,

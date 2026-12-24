@@ -3,11 +3,13 @@
 //! Luau parts become [`Chunk`]s that the host compiles; the VM refers to them by id.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use kulisa_core::markup;
 
 use crate::ast::*;
 use crate::diag::{Diagnostic, Diagnostics, Loc, suggest};
+use crate::moves::Moves;
 use crate::tags::{Tagged, split};
 use crate::{Language, lang_key};
 
@@ -133,12 +135,15 @@ pub enum Op {
     Return,
     Scene {
         image: Vec<String>,
+        at: Option<String>,
         with: Option<String>,
+        moves: Option<Arc<Moves>>,
     },
     Show {
         image: Vec<String>,
         at: Option<String>,
         with: Option<String>,
+        moves: Option<Arc<Moves>>,
     },
     Hide {
         tag: String,
@@ -209,7 +214,7 @@ pub struct Program {
     pub defaults: Vec<(String, ChunkId)>,
     /// Top-level `lua:` blocks, in source order.
     pub init: Vec<ChunkId>,
-    /// `transform` animations by name.
+    /// `transform`s by name.
     pub transforms: HashMap<String, Transform>,
     /// Translated text by language code, then by [`crate::lang_key`].
     pub translations: HashMap<String, HashMap<String, Vec<TextPart>>>,
@@ -519,6 +524,25 @@ impl Compiler<'_> {
         undo
     }
 
+    /// What `at NAME` and the lines below it do. A `transform` with that name plays before the
+    /// lines; any other name is a place.
+    fn at(
+        &mut self,
+        at: &Option<(String, Loc)>,
+        moves: &Option<Arc<Moves>>,
+    ) -> (Option<String>, Option<Arc<Moves>>) {
+        let Some((name, loc)) = at else { return (None, moves.clone()) };
+        let Some(transform) = self.program.transforms.get(name).map(|t| t.moves.clone()) else {
+            return (Some(name.clone()), moves.clone());
+        };
+        let Some(moves) = moves else { return (None, Some(transform)) };
+        if transform.times != 1 {
+            self.error(loc, format!("`{name}` ends with `repeat`, so there can be no lines below it here"));
+        }
+        let steps = transform.steps.iter().chain(&moves.steps).cloned().collect();
+        (None, Some(Arc::new(Moves { steps, times: moves.times })))
+    }
+
     fn stmt(&mut self, s: &Stmt, code: &mut LabelCode) {
         match &s.kind {
             StmtKind::Say(say) => {
@@ -596,23 +620,29 @@ impl Compiler<'_> {
                 let id = self.chunk(ChunkKind::Stmt, &c.code, &c.loc);
                 Self::emit(code, Op::Exec(id));
             }
-            StmtKind::Scene { image, with } => {
-                Self::emit(code, Op::Scene { image: image.clone(), with: with.clone() });
+            StmtKind::Scene { image, at, with, moves } => {
+                let (at, moves) = self.at(at, moves);
+                Self::emit(code, Op::Scene { image: image.clone(), at, with: with.clone(), moves });
             }
-            StmtKind::Show { image, at, with } => {
-                Self::emit(code, Op::Show { image: image.clone(), at: at.clone(), with: with.clone() });
+            StmtKind::Show { image, at, with, moves } => {
+                let (at, moves) = self.at(at, moves);
+                Self::emit(code, Op::Show { image: image.clone(), at, with: with.clone(), moves });
             }
             StmtKind::Hide { tag, with } => {
                 Self::emit(code, Op::Hide { tag: tag.clone(), with: with.clone() });
             }
             StmtKind::Animate { tag, transform } => {
-                if let Some((name, loc)) = transform
-                    && !self.program.transforms.contains_key(name)
-                {
-                    let hint = suggest(name, self.program.transforms.keys().map(String::as_str))
-                        .map(|s| format!("; did you mean `{s}`?"))
-                        .unwrap_or_else(|| format!("; define it first, like `transform {name}:`"));
-                    self.error(loc, format!("unknown transform `{name}`{hint}"));
+                if let Some((name, loc)) = transform {
+                    let transforms = &self.program.transforms;
+                    if !transforms.contains_key(name) {
+                        let hint = suggest(name, transforms.keys().map(String::as_str))
+                            .map(|s| format!("; did you mean `{s}`?"))
+                            .unwrap_or_else(|| format!("; define it first, like `transform {name}:`"));
+                        self.error(loc, format!("unknown transform `{name}`{hint}"));
+                    } else if transforms[name].moves.go_places() {
+                        let instead = format!("use `show {tag} at {name}`");
+                        self.error(loc, format!("`animate` moves {tag} from where it stands, and `{name}` goes to a place; {instead}"));
+                    }
                 }
                 let transform = transform.as_ref().map(|(name, _)| name.clone());
                 Self::emit(code, Op::Animate { tag: tag.clone(), transform });
