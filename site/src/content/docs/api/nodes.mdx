@@ -1,0 +1,240 @@
+---
+title: Pictures, text and layers
+description: Nodes are everything you see - pictures, texts, groups, layers and the camera - with all their properties.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Everything on the screen is a **node**: a picture, a text, or a group of other nodes. You make one
+with a function that takes a table of options, and change it later by setting its properties.
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+kulisa.load_font("fonts/Inter-Bold.ttf")
+
+kulisa.sprite({ image = "images/bg kitchen.png", width = 1920, height = 1280, y = -100 })
+local cat = kulisa.sprite({ image = "images/kitty happy.png", x = 960, y = 700, center = true })
+
+local sign = kulisa.group({ x = 60, y = 60 })
+kulisa.sprite({ parent = sign, width = 420, height = 120, tint = "#111116" })
+kulisa.text({ parent = sign, x = 32, y = 26, text = "Hello {b}world{/b}", size = 48 })
+
+cat.scale = 0.9
+cat.rotation = -0.1
+sign.opacity = 0.8
+```
+
+| Function | Makes |
+|---|---|
+| `kulisa.sprite(opts)` | A picture. `image` is a file name or a loaded image. Without one it is a white rectangle to color with `tint`, 100×100 unless you give a size. |
+| `kulisa.text(opts)` | Text, see [below](#text). |
+| `kulisa.group(opts)` | An empty node that holds others, to move or hide them together. |
+| `kulisa.layer(opts)` | A group that follows the camera more or less, see [Layers](#layers-and-the-camera). |
+| `kulisa.target(opts)` | A picture made of other nodes, see [Targets](#targets-a-scene-inside-a-picture). |
+| `kulisa.mesh(opts)` | A picture you can bend, see [Meshes](../meshes/). |
+| `kulisa.particles(opts)` | Many small moving pictures, see [Particles](../particles/). |
+
+The options are the properties below, and two more:
+
+- `parent`: the node to put this one in. Without it, the node goes straight into the scene.
+- `center = true`: `x` and `y` are the middle of the node, not its top left corner. It also turns and
+  grows around its middle. The middle is worked out once, from the size the node has then.
+
+## Parents and children
+
+A node inside another one moves, turns, grows, fades and hides with its parent. Its own `x` and `y`
+start at the parent's top left corner. In the example above, the box and the text sit in one group,
+the sign, so moving or fading the sign takes both along.
+
+A parent's `tint` colors everything in it too. That is why the text is not inside the dark box: it
+would be dark as well.
+
+`z` decides what is in front. Nodes with the same parent draw in order of `z`, and nodes with the same
+`z` in the order you made them, so later ones are on top. A child draws over its parent, or behind
+it when its `z` is negative.
+
+## Properties
+
+You can read and set all of these, except where the table says otherwise.
+
+| Property | On | Meaning |
+|---|---|---|
+| `x`, `y` | all | The position in the parent. |
+| `rotation` | all | In radians, clockwise. `math.rad(45)` turns degrees into radians. |
+| `scale`, `scale_x`, `scale_y` | all | 1 is the normal size, 2 is twice as large. A negative number mirrors. |
+| `origin_x`, `origin_y` | all | The point inside the node that `x` and `y` place, and that it turns around. |
+| `z` | all | The drawing order, a whole number. |
+| `opacity` | all | From 0 (invisible) to 1. |
+| `visible` | all | `false` hides the node and everything in it. |
+| `tint` | all | A color multiplied with the picture's own, and with everything in the node. White changes nothing. |
+| `blend` | all | How it mixes with what is behind: `"alpha"` (normal), `"add"` (light), `"multiply"` (shadow) or `"screen"`. |
+| `clip` | all | `{ x, y, width, height }`, a list of four numbers inside the node: nothing in it draws outside this area. `nil` for no limit. |
+| `parent` | all | Set it to move the node into another one; `nil` puts it back into the scene. |
+| `kind` | all | Read-only: `"group"`, `"sprite"`, `"text"`, `"layer"`, `"target"`, `"mesh"` or `"particles"`. |
+| `width`, `height` | sprites | The size. Read-only on other nodes. |
+| `image` | sprites, meshes, particles | A file name or an image. A new image keeps the node's size. |
+| `uv` | sprites | The part of the image to show: `{ left, top, right, bottom }`, each from 0 to 1. `nil` shows all of it. |
+| `slice`, `slice_scale` | sprites | Stretchable frames, see [below](#frames-that-stretch-slice). |
+| `text`, `font`, `size`, `color`, … | texts | See [below](#text). |
+| `parallax` | layers | See [below](#layers-and-the-camera). |
+| `clear`, `texture` | targets | See [below](#targets-a-scene-inside-a-picture). |
+| `effects` | layers, targets | [Shader effects](../shaders/#effects) for everything in it. |
+| `shader`, `params`, `mask` | all | A [shader](../shaders/) for this node, its numbers, and a second image for it. |
+
+A color you read back is always written like `"#ff8800ff"`, with the opacity at the end.
+
+## Methods
+
+| Method | Does |
+|---|---|
+| `node:remove()` | Removes the node and everything in it. |
+| `node:exists()` | → whether it is still there. |
+| `node:add(child)` | Moves another node into this one. |
+| `node:children()` | → a list of the nodes in it. |
+| `node:tween(props, opts)` | Animates it, see [Animation and time](../animation/). |
+| `node:contains(x, y, alpha?)` | → whether a point is on it, see [Clicking and dragging](../interaction/#hit-testing). |
+| `text:skip()`, `text:restart()` | The typewriter, see [below](#the-typewriter). |
+
+## Text
+
+The engine brings no fonts of its own. Load one before you show text, or you get an error.
+`font` is the name of a loaded font **family** (`"Inter"`, not the file's name); without it, the
+engine picks one of the fonts you loaded. [Files](../files/#fonts) has more about them.
+
+| Property | Meaning | Default |
+|---|---|---|
+| `text` | What it says, with [markup](#markup). | |
+| `font` | The font's family name. | a loaded font |
+| `size` | In design units. | 32 |
+| `color` | | white |
+| `wrap` | The width at which lines break. `nil` for one long line. | `nil` |
+| `align` | `"left"`, `"center"`, `"right"` or `"justified"`. | `"left"` |
+| `line_height` | The distance between lines, times the size. | 1.4 |
+| `cps` | Typewriter speed in characters per second. 0 shows everything at once. | 0 |
+| `fade` | How many seconds each letter takes to fade in. | 0.08 |
+
+### Markup
+
+Tags in curly brackets change a part of the text:
+
+| Tag | Does |
+|---|---|
+| `{b}bold{/b}`, `{i}italic{/i}` | Bold and italic. For real bold letters, load the font's bold file too. |
+| `{color=#ffb454}…{/color}` | Another color. |
+| `{size=1.5}…{/size}`, `{size=40px}…{/size}` | Another size: times the text's own, or exact. |
+| `{font=Inter}…{/font}` | Another loaded font. |
+| `{wave}…{/wave}`, `{shake}…{/shake}` | Moving letters. `{wave=0.3}` moves them more. |
+| `{ruby=ふりがな}漢字{/ruby}` | Small letters above, for readings in Japanese and Chinese. |
+| `{speed=0.5}…{/speed}` | Another typewriter speed: here, half as fast. |
+| `{w=0.5}` | The typewriter waits half a second here. |
+| `{{` | A real `{`. |
+
+The [story language](../../story/dialogue/) uses the same tags.
+
+### The typewriter
+
+With `cps`, the letters appear one after another. `text.complete` tells you whether all are there, and
+`text.duration` how many seconds it takes; both are read-only. `text:skip()` shows the rest at once, and
+`text:restart()` starts over. Setting `text` also starts over.
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+
+local line = kulisa.text({
+    text = "One letter {color=#ffb454}at a time{/color}.{w=0.6} {wave}Click to skip or repeat.{/wave}",
+    x = 260, y = 420, size = 64, wrap = 1400, cps = 25,
+})
+
+kulisa.on("tap", function()
+    if line.complete then
+        line:restart()
+    else
+        line:skip()
+    end
+end)
+```
+
+## Frames that stretch: `slice`
+
+A button or a text box needs a frame in many sizes. With `slice`, the corners of a picture keep their
+size, and only the edges and the middle stretch. This is called **nine-slice**, because it cuts the
+picture into nine parts. The number is the width of the border in the picture's own pixels, or
+`{ left, top, right, bottom }` for a border on each side. `slice_scale` makes the border thicker or
+thinner.
+
+```luau title="main.luau"
+kulisa.screen.clear = "#5b7c99"
+
+-- The same 64x64 picture, stretched and sliced.
+kulisa.sprite({ image = "gui/frame.png", x = 160, y = 340, width = 700, height = 400 })
+kulisa.sprite({ image = "gui/frame.png", x = 1060, y = 340, width = 700, height = 400, slice = 24 })
+```
+
+## Layers and the camera
+
+The **camera** decides which part of the scene the window shows. `kulisa.camera` has:
+
+| Name | Is |
+|---|---|
+| `x`, `y` | The point shown in the middle of the window. At the start, the middle of the design. |
+| `zoom` | 2 shows everything twice as large. |
+| `rotation` | In radians. |
+| `shake_x`, `shake_y` | An extra shift that does not change `x` and `y`, for shaking. |
+| `camera:tween(props, opts)` | Animates `x`, `y`, `zoom` and `rotation`, like [nodes](../animation/#tweens). |
+| `camera:reset()` | Puts everything back. |
+
+Real things that are far away seem to move less when you move your head. A **layer** does the same:
+`parallax` says how much it follows the camera. 1 is the normal scene, 0.3 is far away, and 0 does
+not move at all, which is right for buttons and text on top of the scene.
+
+```luau title="main.luau"
+local far = kulisa.layer({ parallax = 0.2 })
+kulisa.sprite({ parent = far, image = "images/bg playroom.png", x = -240, y = -350, width = 2400, height = 1776 })
+
+local scene = kulisa.layer({ z = 1 })
+kulisa.sprite({ parent = scene, image = "images/kitty happy.png", x = 960, y = 700, center = true })
+
+local fixed = kulisa.layer({ parallax = 0, z = 2 })
+kulisa.sprite({ parent = fixed, x = 60, y = 60, width = 300, height = 40, tint = "#ff6a3d" })
+
+-- Look towards the mouse, and shake after a click.
+kulisa.on("move", function(x, y)
+    kulisa.camera:tween({ x = 960 + (x - 960) * 0.3, y = 540 + (y - 540) * 0.2 }, 0.3)
+end)
+
+local shake = 0
+kulisa.on("tap", function()
+    shake = 30
+end)
+kulisa.on("update", function(dt)
+    shake = math.max(shake - 60 * dt, 0)
+    kulisa.camera.shake_x = (math.random() - 0.5) * shake
+    kulisa.camera.shake_y = (math.random() - 0.5) * shake
+end)
+```
+
+## Targets: a scene inside a picture
+
+A **target** draws its children into a picture of its own instead of the screen. Show that picture
+with any sprite, as often as you like: a security camera, a mirror, a page in a book. `width` and
+`height` are its size, `clear` its background color, and `target.texture` the finished picture.
+
+```luau title="main.luau"
+local studio = kulisa.target({ width = 480, height = 360, clear = "#5b7c99" })
+local cat = kulisa.sprite({
+    parent = studio, image = "images/kitty neutral.png", x = 240, y = 200, scale = 0.4, center = true,
+})
+
+for i = 0, 2 do
+    kulisa.sprite({ image = studio.texture, x = 180 + i * 540, y = 330, rotation = (i - 1) * 0.08 })
+end
+
+kulisa.on("update", function()
+    cat.rotation = math.sin(kulisa.now() * 2) * 0.2
+end)
+```
+
+<Aside type="tip">
+A `clip` keeps its edges straight. On a node that is turned, it cuts at the upright rectangle around the
+area.
+</Aside>

@@ -1,0 +1,142 @@
+---
+title: Particles
+description: Fire, snow, sparks, fireflies and dust - how to make thousands of small moving pictures and every option they take.
+---
+
+A **particle system** makes many small pictures that are born, move and disappear: snow, sparks, fireflies.
+You describe how one of them behaves, and the graphics card does the work, so thousands cost almost nothing.
+
+```luau title="main.luau"
+kulisa.screen.clear = "#101820"
+
+-- A small fire.
+kulisa.particles({
+    x = 600, y = 860, capacity = 800,
+    rate = 160, shape = "line", width = 240,             -- born on a line 240 units wide
+    direction = -90, spread = 30, speed = { 60, 200 },   -- they fly up
+    life = { 0.8, 1.8 }, size = { 70, 10 },              -- large at first, small in the end
+    colors = { "#fff3b0", "#ff8a3a", "#ff200000" },      -- yellow, orange, gone
+    blend = "add",
+})
+
+-- Snow over the whole screen. `warm_up`: it has been snowing for a while already.
+kulisa.particles({
+    x = 960, y = -40, capacity = 2000,
+    rate = 120, shape = "rect", width = 2200, height = 10,
+    direction = 90, spread = 20, speed = { 80, 160 },
+    life = 14, size = { 12, 12 }, wander = { 30, 0.3 }, warm_up = 14,
+})
+```
+
+A particle system is a [node](../nodes/). It moves, turns, fades and has a `parent` and a `z` like all others,
+and its particles live inside it.
+
+## Options
+
+`kulisa.particles(opts)` makes a system. Angles are in degrees here: 0 is right, 90 is down, -90 is up.
+
+### How many and where
+
+| Option | Meaning | Default |
+|---|---|---|
+| `rate` | How many are born every second. | 30 |
+| `capacity` | How many can live at once. When there are more, the oldest disappear. Only when you make the system. | 500 |
+| `emitting` | `false` makes no new ones. | `true` |
+| `warm_up` | Seconds that have already passed at the start, so a fire is burning in the first frame. Only when you make the system. | 0 |
+| `emitter` | `{ x, y }`: the place in the node where they are born. | `{ 0, 0 }` |
+| `shape` | `"point"`, `"rect"` (with `width` and `height`), `"circle"` or `"ring"` (with `radius`), or `"line"` (with `width` and `shape_angle`). | `"point"` |
+
+### How they move
+
+Where the table says *one or two numbers*, `{ min, max }` picks another value for every particle.
+
+| Option | Meaning | Default |
+|---|---|---|
+| `life` | Seconds. One or two numbers. | `{ 1, 2 }` |
+| `direction` | Where they fly. | -90, up |
+| `spread` | How far they stray from that direction: the whole angle. 360 is in all directions. | 45 |
+| `speed` | Units per second. One or two numbers. | `{ 60, 120 }` |
+| `gravity` | Pulls them down (a negative number pulls up), or `{ x, y }` in any direction. | 0 |
+| `drag` | Slows them down. With 1, about a third of the speed is left after a second (`exp(-drag * age)`). | 0 |
+| `wander` | Swaying from side to side: how far, or `{ how far, times per second }`. | 0 |
+| `rotation` | The angle at the start, or `"random"`. | 0 |
+| `spin` | Degrees per second. One or two numbers. | 0 |
+| `time_scale` | How fast time passes: 0.5 is slow motion, 0 stops everything. | 1 |
+
+### How they look
+
+| Option | Meaning | Default |
+|---|---|---|
+| `image` | A picture. | a soft white dot |
+| `frames` | `{ columns, rows }` when the picture is a sprite sheet. Every particle takes one of its pictures at random. | |
+| `animate` | `true` plays the sprite sheet once over a particle's life instead. | `false` |
+| `size` | In units: one number, or `{ at birth, at the end }`. | 16 |
+| `scale` | A number the size is multiplied with. One or two numbers, to mix small and large ones. | 1 |
+| `colors` | One color, or a list of two or three for the start, the middle and the end of the life. | white |
+| `tints` | A list of colors. Every particle takes one, for confetti. | |
+| `fade` | How much of the life they take to appear and to disappear: a number, or `{ in, out }`. | `{ 0.1, 0.3 }` |
+| `stretch` | Longer the faster they are, for sparks and rain. Try 0.02. | 0 |
+| `seed` | A number. The same number gives the same particles every time. | |
+
+## Changing it later
+
+| Name | Is |
+|---|---|
+| `ps:set(opts)` | Changes any of the options above, except `capacity` and `warm_up`. |
+| `ps:burst(count, x?, y?)` | This many more at once, at a place in the node. |
+| `ps:reset()` | Removes all particles. |
+| `ps.rate`, `ps.emitting`, `ps.emitter_x`, `ps.emitter_y`, `ps.time_scale` | Can be read and set directly. |
+| `ps.alive`, `ps.capacity`, `ps.clock` | Read-only: how many live now, how many can, and the seconds that have passed for them. |
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+kulisa.screen.clear = "#101820"
+kulisa.text({ text = "Move the mouse, and click.", x = 60, y = 40, size = 48 })
+
+-- Sparks follow the mouse, and a click throws many at once.
+local sparks = kulisa.particles({
+    rate = 60, spread = 360, speed = { 100, 500 }, life = { 0.4, 1 },
+    gravity = 900, size = { 10, 4 }, stretch = 0.02,
+    tints = { "#ffb454", "#ff6a3d", "#fff3b0" }, blend = "add", capacity = 1500,
+})
+
+kulisa.on("move", function(x, y)
+    sparks.emitter_x, sparks.emitter_y = x, y
+end)
+kulisa.on("tap", function(x, y)
+    sparks:burst(200, x, y)
+end)
+```
+
+When you set `emitting` to false, the particles that are alive finish their life. This is how you put a fire
+out.
+
+## Shaders for particles
+
+A [shader](../shaders/) gives particles a look of their own. `in.uv` runs over one particle, `in.color` is its
+color, and `in.data` holds four numbers: how much of its life is over (0 to 1), a random number (0 to 1), its
+age in seconds, and its speed.
+
+```wgsl title="shaders/bubble.wgsl"
+fn fragment(in: VertexOut) -> vec4<f32> {
+    let r = distance(in.uv, vec2<f32>(0.5)) * 2.0;
+    // A thin ring that pops at the end of its life.
+    let ring = smoothstep(0.7, 0.9, r) * (1.0 - smoothstep(0.9, 1.0, r));
+    return in.color * ring * step(in.data.x, 0.95);
+}
+```
+
+```luau title="main.luau"
+kulisa.screen.clear = "#24324a"
+kulisa.particles({
+    x = 960, y = 1100, shape = "line", width = 1600, rate = 20,
+    speed = { 100, 200 }, spread = 10, life = 8, size = 80, scale = { 0.4, 1.4 },
+    wander = { 20, 0.4 }, fade = { 0.05, 0 }, warm_up = 8,
+    shader = kulisa.load_shader("shaders/bubble.wgsl"),
+})
+```
+
+Particle shaders can't have a `vertex` function.
+
+How many particles a device can take depends on its graphics card. Make fewer when
+[`kulisa.quality.tier`](../display/#quality) is `"low"`.

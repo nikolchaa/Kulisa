@@ -1,0 +1,43 @@
+---
+title: Live reload
+description: What happens in a running game when you save a file, and how a script goes back to the same place after a restart.
+---
+
+While a game runs with `kulisa run`, the engine watches its files. When you save one, the game changes at once.
+You never have to close and start it again.
+
+| You save | The game |
+|---|---|
+| a picture, a sound or a shader | swaps it. Music that is playing starts again with the new file. |
+| a story or a language file | goes on at the same line, with the new text. |
+| a script, `kulisa.toml`, a font, any other file, or a picture that now has another size | starts again. |
+
+Shift+R starts it again at any time. When there is a mistake in a file, the game shows it, and the old version
+keeps running until the file is fixed.
+
+`kulisa run --web` does the same in the browser. A game on a phone does not change by itself: run
+`kulisa run --android` again.
+
+If you start the player program yourself, `kulisa-player --dev <folder>` or the environment variable
+`KULISA_DEV=1` turns this on. A page served by `kulisa run --web` has `?dev=1` in its address for the same
+reason.
+
+## Back to the same line
+
+Before the game starts again, the engine saves the story. After `main.luau` has run, the `reload` event brings
+the name of that save, or nil when there was no story to save. Load it, and the player is back at the same
+line:
+
+```luau
+kulisa.on("reload", function(slot)
+    if slot then
+        kulisa.save.load(slot)
+    end
+end)
+```
+
+This needs [`kulisa.save.setup`](../saves/), and the story has to be loaded first with `kulisa.story.load`. A
+game with a title screen also has to close it here, the way its own load menu does. The templates do all this.
+
+The save is called `_reload`. Slots that start with `_` belong to the engine, and `kulisa.save.list()` leaves
+them out.

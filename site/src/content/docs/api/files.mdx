@@ -1,0 +1,121 @@
+---
+title: Files
+description: Loading pictures, fonts and text files, looking for files, and loading pictures before they are needed.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Everything your game shows or plays is a file in the game's folder. A file's name always starts from that
+folder: `"images/kitty happy.png"`. In a finished game, the files are packed into one (a `.kpak`), and the same
+names keep working.
+
+| Kind | Formats |
+|---|---|
+| Pictures | PNG, JPEG, WebP |
+| Fonts | TTF, OTF |
+| [Sounds](../sound/#sound) | WAV, Ogg (Vorbis or Opus), MP3, FLAC |
+| [Videos](../sound/#videos) | MP4 with H.264 video and AAC sound |
+
+## Pictures
+
+Wherever a picture is needed, you can write its file name. Load it yourself with `kulisa.load_image` when you
+want to know its size. A picture is loaded only once, no matter how often you ask for it.
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+
+-- Every PNG in the images folder, all 300 units high.
+local x, y = 60, 60
+for _, path in kulisa.list("images") do
+    if string.find(path, "%.png$") then
+        local image = kulisa.load_image(path)
+        local width = image.width / image.height * 300
+        if x + width > 1860 then
+            x, y = 60, y + 400
+        end
+        kulisa.sprite({ image = image, x = x, y = y, width = width, height = 300 })
+        kulisa.text({ text = path, x = x, y = y + 310, size = 28 })
+        x += width + 40
+    end
+end
+```
+
+### Before they are needed
+
+Loading a large background takes 10 to 60 thousandths of a second, and the game stands still for that long.
+`kulisa.preload` loads pictures in the background instead, so they are ready when you show them:
+
+```luau
+kulisa.preload("images/bg playroom.png")
+kulisa.preload({ "images/kitty happy.png", "images/kitty neutral.png" })
+```
+
+[`kulisa.story.upcoming()`](../story/#load-pictures-early) tells you which pictures the story will need. In
+browsers `preload` does nothing: a picture is loaded when it is first used.
+
+## Fonts
+
+The engine brings no fonts of its own, so load one before you show any text. `kulisa.load_font` gives back a
+list with the names of the font **families** in the file. Use that name as `font`.
+
+```luau title="main.luau"
+local families = kulisa.load_font("fonts/Inter-Regular.ttf")
+kulisa.load_font("fonts/Inter-Bold.ttf")
+
+kulisa.text({ text = "This is " .. families[1] .. ".", x = 60, y = 40, size = 60, font = "Inter" })
+kulisa.text({ text = "And this is {b}bold{/b}.", x = 60, y = 140, size = 60, font = "Inter" })
+```
+
+Both files here belong to the family `Inter`. The engine picks the bold one for bold text.
+
+A font has letters for some languages only. When a letter is missing in the font of a text, the engine looks
+for it in the other fonts you loaded. So for Japanese, load a Japanese font as well.
+
+## Text files
+
+`kulisa.read_text` gives back what is in a text file. This one rolls the credits:
+
+```text title="credits.txt"
+{b}Story{/b}
+Mila
+
+{b}Pictures{/b}
+Theo
+
+{b}Music{/b}
+Ana
+```
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+kulisa.load_font("fonts/Inter-Bold.ttf")
+
+local credits = kulisa.text({
+    text = kulisa.read_text("credits.txt"),
+    x = 660, y = 1080, size = 56, wrap = 600, align = "center",
+})
+credits:tween({ y = -credits.height }, 12)
+```
+
+Save the file as UTF-8, which every modern editor does. Scripts can only read the game's files. To store
+something, use [saves and data](../saves/).
+
+## All functions
+
+| Function | Does |
+|---|---|
+| `kulisa.load_image(path)` | → the picture, with `width` and `height` in pixels. |
+| `kulisa.preload(path)`, `kulisa.preload({ paths })` | Loads pictures in the background. |
+| `kulisa.load_shader(path)` | → a [shader](../shaders/). Loaded once, too. |
+| `kulisa.load_font(path)` | → a list of the family names in it. |
+| `kulisa.read_text(path)` | → the text in a file. |
+| `kulisa.exists(path)` | → whether the game has this file. |
+| `kulisa.list(folder)` | → the names of all files in a folder and the folders in it, sorted. `""` lists the whole game. |
+
+Asking `exists` and `list` again costs nothing, because the engine remembers the answers. When a file changes
+while you work, [live reload](../live-reload/) makes it look again.
+
+<Aside type="caution" title="Capital letters">
+Windows and macOS find `images/Kitty.png` when you write `images/kitty.png`. A finished game, Linux, Android
+and the web don't. Write names exactly as the files are called.
+</Aside>

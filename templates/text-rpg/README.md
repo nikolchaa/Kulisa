@@ -3,7 +3,7 @@
 An illustrated text adventure: a picture for each scene, a scrolling log, numbered choices, a hero
 panel with health and stats, an inventory you can use items from, d20 checks, and save slots.
 Stories are `.kulisa` files; the rules are Luau. Built only with the public Kulisa API
-([docs/API.md](../../docs/API.md)). Start a game from it with `kulisa new`, then make it yours.
+([reference](https://nikolchaa.github.io/Kulisa/api/)). Start a game from it with `kulisa new`, then make it yours.
 
 ```
 kulisa new "My Game" --template text-rpg

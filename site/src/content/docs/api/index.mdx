@@ -1,0 +1,176 @@
+---
+title: The Luau API
+description: What scripts can do in a Kulisa game, how a game runs, and a small game to try every example in.
+sidebar:
+  label: Overview
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+You write two kinds of text files for a Kulisa game. **Stories** (`.kulisa`) say what happens; the
+[story language](../story/) pages cover them. **Scripts** (`.luau`) decide how the game looks and
+plays: the text box, the menus, the effects, a mini-game. Scripts are written in
+[Luau](https://luau.org), a small programming language, and ask the engine for everything through
+one table called `kulisa`. That table is the **API**, and these pages describe all of it.
+
+You can finish a whole visual novel without reading them. The [templates](../guides/templates/)
+already draw the story, the menus and the settings. Come here when you want to change how
+something works, or to build something new.
+
+## How a game runs
+
+A game is a folder with a file called `main.luau` in it. The engine runs that file once, when the
+game starts. It puts things on the screen, and tells the engine which functions to call later. A
+function the engine calls when something happens is a **handler**.
+
+```luau title="main.luau"
+-- This runs once, when the game starts.
+kulisa.load_font("fonts/Inter-Regular.ttf")
+local cat = kulisa.sprite({ image = "images/kitty happy.png", x = 960, y = 640, center = true })
+local label = kulisa.text({ text = "Press a key.", x = 60, y = 40, size = 60 })
+
+-- This runs every time a key goes down.
+kulisa.on("key", function(key)
+    label.text = "You pressed " .. key .. "."
+    cat:tween({ rotation = cat.rotation + 0.2 }, { time = 0.3, ease = "out_back" })
+end)
+```
+
+Everything after the start happens in handlers like this one, in animations that run by themselves,
+and in tasks, which are pieces of code that can wait. [Events and input](input/) and
+[Animation and time](animation/) explain them.
+
+## Try the examples
+
+Make a small game just for trying things out. Your real game stays as it is.
+
+<Steps>
+
+1. Make the game and run it:
+
+   ```sh
+   kulisa new "Sketch" --dir sketch
+   cd sketch
+   kulisa run
+   ```
+
+2. Open `main.luau` in the `sketch` folder, delete everything in it, paste the example from above
+   and save. The game restarts with it.
+
+3. Change a number, a color or a text, and save again.
+
+</Steps>
+
+Every example with **main.luau** above it is a whole file, and uses only the pictures, fonts and
+shaders that come with this game. When a page shows another file name above the code, make that
+file too, in the same game.
+
+## The same everywhere
+
+- **Positions and sizes** are in **design units**. The design is 1920 units wide and 1080 high
+  unless you [choose another size](display/), and the engine scales it to the player's window.
+  `x` grows to the right. `y` grows **down**: `0, 0` is the top left corner.
+- **Colors** are text like `"#ff8800"`. Two more digits make a color see-through: `"#ff880080"` is
+  half visible. A list of red, green, blue and opacity from 0 to 1 works too: `{ 1, 0.5, 0, 1 }`
+  (sRGB, the same scale as the text form).
+- **File names** start from the game's folder and use `/`: `"images/kitty happy.png"`. Write
+  capitals exactly as in the file's name. Windows does not mind while you work, but a finished
+  game does.
+- **Options** go into a function as one table. Luau lets you leave out the round brackets then, so
+  `kulisa.sprite{ x = 10 }` is the same as `kulisa.sprite({ x = 10 })`.
+
+The pages write functions in a short way: `kulisa.after(secs, fn)` is a function and what it takes,
+`→` is what it gives back, and `?` marks what you can leave out, as in `node:contains(x, y, alpha?)`.
+Names joined with a colon, like `node:remove()`, are functions that belong to a thing you made.
+
+## When something is wrong
+
+The engine is strict where it can be. A property that a node, the screen or the window does not have, a
+bad value, or a misspelled event name is an error that says what is wrong.
+
+<Aside type="caution" title="Misspelled options are not errors">
+The options you give a function, like `time` for a tween or `loop` for a sound, are not checked, and
+neither are the properties of [widgets](widgets/). A name the engine does not know has no effect. When an
+option seems to do nothing, check its spelling first.
+</Aside>
+
+- An error in a handler or a task does not stop the game. It is written to the log and passed to
+  `kulisa.on("error", fn)` with its message.
+- Errors that no `error` handler takes, and errors while the game starts, show in the **error
+  view**: plain text over the game. Esc, Enter, Space or a click hides it.
+- While you run the game with `kulisa run`, every error shows there.
+
+`kulisa check` finds spelling mistakes in the language itself, like a missing `end`, without
+starting the game. See [Errors](../story/errors/).
+
+## Several files: `require`
+
+`require("lib/greetings")` runs `lib/greetings.luau` from the game's folder and gives back what the
+file returns. It runs a file only once: every later `require` gets the same thing.
+
+```luau title="lib/greetings.luau"
+local greetings = {}
+
+function greetings.hello(name)
+    return "Hello, " .. name .. "!"
+end
+
+return greetings
+```
+
+```luau title="main.luau"
+local greetings = require("lib/greetings")
+
+kulisa.load_font("fonts/Inter-Regular.ttf")
+kulisa.text({ text = greetings.hello("Mila"), x = 60, y = 40, size = 60 })
+```
+
+Two files that need each other are an error, which names them.
+
+## Small helpers
+
+| Name | Is |
+|---|---|
+| `print(...)`, `kulisa.log(...)` | Writes a line to the log. `kulisa run` shows it in the terminal. |
+| `kulisa.now()` | Seconds since the game started. |
+| `kulisa.platform` | `"windows"`, `"linux"`, `"macos"`, `"web"`, `"android"` or `"ios"`. |
+| `kulisa.version` | The version of Kulisa, like `"0.3.1"`. |
+| `kulisa.config` | The game's [`kulisa.toml`](settings/#your-own-settings), read-only. |
+
+## What scripts cannot do
+
+Scripts run in a **sandbox**, so a game can't harm the player's computer: there is no `io`,
+`os.execute` or `loadfile`. The `kulisa` table and Luau's own tables (`math`, `string`, `table`)
+are read-only. Your own global variables are fine.
+
+<Aside title="For programs that include the engine">
+A Rust program that embeds Kulisa can add read-only tables of its own before the sandbox starts
+(`kulisa_lua::HostApi`; the launcher's `launcher` table is one). Games run by the normal player get
+none.
+</Aside>
+
+## Find your way
+
+| You want to | Page |
+|---|---|
+| set the title, version, icon and store settings | [Game settings](settings/) |
+| choose the screen's shape, go fullscreen, support phones | [Display and window](display/) |
+| show pictures and text, move the camera | [Pictures, text and layers](nodes/) |
+| move, fade, wait, repeat | [Animation and time](animation/) |
+| react to keys, the mouse, touches and gamepads | [Events and input](input/) |
+| make things in the scene clickable, or drag and drop | [Clicking and dragging](interaction/) |
+| build menus, windows and text boxes | [Screens](screens/) and [Widgets](widgets/) |
+| play music, sounds and videos | [Sound and video](sound/) |
+| draw the story yourself | [Running the story](story/) |
+| save, load and remember things | [Saves and data](saves/) |
+| translate the game, read text aloud | [Languages and speech](languages/) |
+| load pictures, fonts and other files | [Files](files/) |
+| write effects and transitions | [Shaders and transitions](shaders/) |
+| make fire, snow and sparks | [Particles](particles/) |
+| bend a picture like cloth | [Meshes](meshes/) |
+| use tilt and vibration | [Motion and vibration](motion/) |
+| unlock Steam achievements | [Steam](steam/) |
+| know what happens when you save a file | [Live reload](live-reload/) |
+
+The engine's [demos](https://github.com/nikolchaa/Kulisa/tree/main/demos) are larger examples:
+`demos/smoke` uses most of these pages in one file.

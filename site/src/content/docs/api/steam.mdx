@@ -1,0 +1,69 @@
+---
+title: Steam
+description: Achievements and stats for games on Steam, with scripts that also run everywhere else.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+A game for a computer can talk to Steam: unlock achievements, count things, and find out the player's
+language. First put your app's number into `kulisa.toml`, as [Building your game](../../start/building/#steam)
+explains. The game then connects by itself when it starts.
+
+Every function here is safe without Steam. It just answers `false` or nil. So one script works for Steam, the
+web, phones and every other store.
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+local label = kulisa.text({ text = "Running without Steam.", x = 60, y = 40, size = 48 })
+
+if kulisa.steam.available() then
+    label.text = "Connected to Steam. Click for an achievement."
+end
+
+kulisa.on("tap", function()
+    if kulisa.steam.unlock("FINISHED_CHAPTER_1") then
+        label.text = "Unlocked!"
+    end
+end)
+```
+
+A story can do it, too:
+
+```kulisa
+"And that was the end of the first chapter."
+$ kulisa.steam.unlock("FINISHED_CHAPTER_1")
+```
+
+## Achievements
+
+You make achievements in Steamworks, Steam's website for developers. `id` is the *API name* you give one
+there.
+
+| Function | Does |
+|---|---|
+| `kulisa.steam.available()` | → whether the game is connected to Steam. |
+| `kulisa.steam.unlock(id)` | Unlocks an achievement and shows Steam's message. → whether Steam accepted it. |
+| `kulisa.steam.unlocked(id)` | → whether the player has it. Nil without Steam, or when there is no such achievement. |
+| `kulisa.steam.progress(id, current, max)` | Shows a message like "3 of 10". It does not unlock anything. |
+| `kulisa.steam.clear(id)` | Locks it again, for testing. |
+
+## Stats
+
+Stats are numbers Steam keeps for each player. You make them in Steamworks, too.
+
+| Function | Does |
+|---|---|
+| `kulisa.steam.stat(name)` | → the number. Nil without Steam, or when there is no such stat. |
+| `kulisa.steam.set_stat(name, value)` | Changes it. → whether Steam accepted it. |
+| `kulisa.steam.store()` | Sends changed stats to Steam. Do this now and then, for example after a chapter, and not in every frame. |
+
+## Language
+
+`kulisa.steam.language()` gives the language the player chose for the game in Steam, by Steam's names:
+`"english"`, `"japanese"`. Without Steam it is nil. You rarely need it, because the game already
+[starts in that language](../languages/) when you have a translation.
+
+<Aside type="tip" title="Saves in the cloud">
+Steam can take saves from one computer to another without any code. See
+[Building your game](../../start/building/#steam).
+</Aside>

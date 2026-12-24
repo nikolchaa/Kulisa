@@ -1,4 +1,4 @@
--- Post-processing as plain effect chains (docs/API.md, Shaders): each look is a list of effects;
+-- Post-processing as plain effect chains (see the API page on shaders): each look is a list of effects;
 -- the demo concatenates the ones switched on and puts them on the world layer, so the UI on top
 -- stays crisp. Bloom and the tilt-shift blur use scaled stages and read the chain's source.
 

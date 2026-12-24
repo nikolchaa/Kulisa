@@ -449,7 +449,7 @@ fn import_report(
         "## What to check\n\n\
          - Lines the import could not convert are in the story as `# Ren'Py:` comments.\n\
          - Screens, transforms, styles and Python code are Ren'Py's own; Kulisa games do them in Luau \
-         (see `ui/` and `game/` in this template, and docs/API.md).\n\
+         (see `ui/` and `game/` in this template, and https://nikolchaa.github.io/Kulisa/api/).\n\
          - Sprites stand at the template's positions (`left`, `center`, `right`); transitions are the \
          template's (`fade`, `dissolve`, wipes).\n\
          - Layered images are folders in `images/`; `config.looks` in `game/config.luau` can give an \

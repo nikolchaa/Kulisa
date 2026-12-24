@@ -1,0 +1,71 @@
+---
+title: Motion and vibration
+description: Tilting phones and tablets, rotation and gravity, and vibration on phones and gamepads.
+---
+
+## Tilt
+
+Phones and tablets know how you hold them. Here, tilting the device looks around the room:
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+kulisa.sprite({ image = "images/bg playroom.png", x = 960, y = 540, center = true, scale = 2 })
+local label = kulisa.text({ text = "Tap, then tilt the device.", x = 60, y = 560, size = 48, color = "#2b3a4a" })
+
+if not kulisa.sensors.available() then
+    label.text = "This device has no motion sensors."
+end
+
+kulisa.on("tap", function()
+    kulisa.sensors.enable()
+end)
+
+kulisa.on("update", function()
+    local x, y = kulisa.sensors.tilt()
+    if x then
+        kulisa.camera.x = 960 + x * 80
+        kulisa.camera.y = 540 - y * 80
+    end
+end)
+```
+
+iPhones ask the player for permission when the game runs in a browser. That only works when you call `enable`
+in a handler for `tap` or `press`, or in a button's `on_click`. The readings are nil until the first one
+arrives, so check them, as above.
+
+| Function | Does |
+|---|---|
+| `kulisa.sensors.available()` | → whether the device has motion sensors. Phones and tablets do, also in the browser. Computers don't. |
+| `kulisa.sensors.enable(on?)` | Starts reading, or stops with `false`. |
+| `kulisa.sensors.tilt()` | → `x, y` from -1 to 1, where 1 is 45 degrees. `x` is positive when the right edge is down, `y` when the top edge leans away from you. Both are 0 when the device is held upright. |
+| `kulisa.sensors.gravity()` | → `x, y, z`: where down is, in m/s². |
+| `kulisa.sensors.gyro()` | → `x, y, z`: how fast the device turns, in radians per second. |
+
+For `gravity` and `gyro`, `x` points to the right of the screen, `y` to its top and `z` out of it towards you,
+whichever way the device is turned. A device that lies on a table with its screen up gives `0, 0, -9.8` for
+`gravity`, and one that is held upright `0, -9.8, 0`.
+
+The `classic-vn` template has a tilt effect that you can turn on in its preferences on a phone. It is in
+`game/tilt.luau`.
+
+## Vibration
+
+`kulisa.haptics.pulse` makes a phone buzz, or a gamepad that can do it:
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+kulisa.text({ text = "Tap for a short buzz.", x = 60, y = 40, size = 48 })
+
+kulisa.on("tap", function()
+    kulisa.haptics.pulse(0.8, 0.2)
+end)
+```
+
+| Function | Does |
+|---|---|
+| `kulisa.haptics.available()` | → true on phones, on tablets and in browsers. On a computer it is false, but gamepads vibrate all the same. |
+| `kulisa.haptics.pulse(strength?, secs?)` | Vibrates. `strength` is from 0 to 1, 0.5 by default. `secs` is up to 2 seconds, 0.05 by default. |
+
+Not every device can do everything. Browsers know only how long, not how strong. iPhones know only how strong,
+and not in the browser at all. Where nothing can vibrate, `pulse` does nothing, so you can call it without
+asking first.

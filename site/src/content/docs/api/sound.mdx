@@ -1,0 +1,153 @@
+---
+title: Sound and video
+description: Playing music, sound effects and voices, volume, videos on a sprite and full-screen cutscenes.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+The [story language](../../story/stage/#music-and-sound-play-and-stop) plays sounds and videos without any
+code. This page is for scripts: a click sound for buttons, volume sliders, a video in the scene.
+
+<Aside type="tip" title="Files for these examples">
+The game you try things in has no sounds and no videos. Put a sound of your own into it as
+`audio/door.wav` and a video as `movies/intro.mp4`, or change the names in the examples.
+</Aside>
+
+## Sound
+
+Every sound plays on a **channel**, and each channel has its own volume:
+
+| Channel | For |
+|---|---|
+| `"music"` | One track at a time. A new one replaces the old one. |
+| `"voice"` | One spoken line at a time, in the same way. |
+| `"sound"` | Effects. As many as you like at once. |
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+kulisa.text({ text = "Click left or right. The wheel changes the volume.", x = 60, y = 40, size = 48 })
+local label = kulisa.text({ text = "100 %", x = 60, y = 120, size = 48 })
+
+kulisa.on("tap", function(x, y)
+    kulisa.audio.play("sound", "audio/door.wav", {
+        pan = (x - 960) / 960,                      -- from the side you clicked on
+        rate = 0.9 + math.random() * 0.2,           -- never exactly the same twice
+    })
+end)
+
+kulisa.on("wheel", function(lines)
+    local volume = math.clamp(kulisa.audio.volume("sound") + lines * 0.1, 0, 1)
+    kulisa.audio.volume("sound", volume)
+    label.text = math.round(volume * 100) .. " %"
+end)
+```
+
+| Function | Does |
+|---|---|
+| `kulisa.audio.play(channel, file, opts?)` | Plays a file. |
+| `kulisa.audio.stop(channel, fade?)` | Stops everything on a channel, fading out over `fade` seconds. |
+| `kulisa.audio.playing(channel)` | → whether something plays there. |
+| `kulisa.audio.volume(channel)` | → the channel's volume, from 0 to 1. |
+| `kulisa.audio.volume(channel, volume, fade?)` | Sets it. The channel `"master"` is everything together. |
+
+| Option of `play` | Meaning |
+|---|---|
+| `loop` | `true` repeats it. |
+| `volume` | From 0 to 1, for this sound only. |
+| `fade` | Seconds to fade in. |
+| `crossfade` | On `music` and `voice`: seconds to fade out what was playing. |
+| `rate` | The speed, which also changes the pitch: 2 is twice as fast and an octave higher. From 0.25 to 4. |
+| `pan` | From -1 (left) to 1 (right). |
+
+WAV, Ogg (Vorbis or Opus), MP3 and FLAC files work.
+
+Browsers allow sound only after the player's first click, tap or key. Looping music you started before that
+begins then.
+
+## Videos
+
+Use **MP4 files with H.264 video and AAC sound**, the one format every system plays.
+
+### In the scene
+
+`kulisa.video.play(file, opts?)` starts a video and gives back a handle. Its picture is `handle.image`,
+which any sprite can show.
+
+```luau title="main.luau"
+kulisa.sprite({ image = "images/bg kitchen.png", width = 1920, height = 1280, y = -100 })
+
+-- A video on the kitchen's television.
+local video = kulisa.video.play("movies/intro.mp4", { loop = true, channel = false })
+kulisa.sprite({ image = video.image, x = 372, y = 346, width = 250, height = 176 })
+
+kulisa.on("tap", function()
+    if video.paused then
+        video:resume()
+    else
+        video:pause()
+    end
+end)
+```
+
+The picture is black until the first frame arrives and has the video's own size after that, so give the
+sprite a `width` and `height`.
+
+| Option | Meaning |
+|---|---|
+| `loop` | `true` repeats it. |
+| `paused` | `true` waits for `resume`. |
+| `volume` | From 0 to 1. |
+| `channel` | Where its sound plays: `"music"` by default, which stops the music. `false` for no sound. |
+
+| Handle | Is |
+|---|---|
+| `image` | The picture. |
+| `ready` | Whether the file has opened. The next four are 0 before that. |
+| `width`, `height`, `duration`, `time` | The size, the length and the position in seconds. |
+| `paused`, `done` | |
+| `error` | What went wrong, or nil. |
+| `video:pause()`, `video:resume()` | |
+| `video:seek(seconds)` | Jumps to a time. |
+| `video:set_volume(volume)` | |
+| `video:stop()` | Ends it for good and frees its picture. Remove the sprites that show it first. |
+
+A finished video keeps showing its last picture until you stop it. The picture follows the sound, so a slow
+computer skips pictures but stays in time. Videos pause by themselves while a phone game is in the
+background.
+
+### Over everything: a cutscene
+
+`kulisa.video.cutscene(file, opts?)` plays a video over the whole window, with black around it. The game
+gets no input until it is over. A click, tap, key or gamepad button skips it.
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+local label = kulisa.text({ text = "Click to play the video.", x = 60, y = 40, size = 60 })
+
+kulisa.on("tap", function()
+    kulisa.video.cutscene("movies/intro.mp4", {
+        on_done = function()
+            label.text = "That was the video."
+        end,
+    })
+end)
+```
+
+It takes the options from above, `skippable = false`, and `on_done`, which runs when it is over. The handle
+has `done`, `video` (the handle from above) and `skip()`. `kulisa.video.in_cutscene()` tells you whether one is
+playing.
+
+The story's `movie` line sends the `movie` event and waits. The templates answer it with a cutscene, and in
+your own game two lines are enough:
+
+```luau
+kulisa.on("movie", function(file)
+    kulisa.video.cutscene(file, { on_done = kulisa.story.next })
+end)
+```
+
+On the web, a video starts without sound, because browsers demand that. The sound comes with the player's
+first click, tap or key. Its volume is `volume` times the channel's at that moment.
+
+Videos are not packed into the game's file. `kulisa build` puts them next to it, so keep the files of a build
+together.

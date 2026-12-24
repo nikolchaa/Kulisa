@@ -1,0 +1,159 @@
+---
+title: Meshes
+description: Pictures that bend - grids of points you move every frame, shapes of your own, and data for shaders.
+---
+
+A sprite is always a flat rectangle. A **mesh** is a picture on a net of triangles. Move the corners of the
+net, and the picture bends with them: a flag in the wind, a page that turns, a character that breathes.
+
+## A grid
+
+The corners are called **vertices** (one is a **vertex**). `cols` and `rows` lay a grid over the picture:
+
+```luau title="main.luau"
+local flag = kulisa.mesh({
+    image = "images/bg kitchen.png", cols = 16, rows = 8,
+    x = 360, y = 140, width = 1200, height = 800,
+})
+
+-- Where every vertex is at the start: x and y of the first, x and y of the second, ...
+local home = flag:positions()
+
+kulisa.on("update", function()
+    for i = 1, flag.vertex_count do
+        local x, y = home[i * 2 - 1], home[i * 2]
+        -- The left edge is fixed to the pole. The further away, the more it waves.
+        local wave = math.sin(kulisa.now() * 4 - x * 0.008) * 60 * (x / 1200)
+        flag:set_vertex(i, x, y + wave)
+    end
+end)
+```
+
+The vertices are numbered row by row, from the top left, starting with 1. More columns and rows bend more
+smoothly. A mesh is a [node](../nodes/), so it also takes `tint`, `shader`, `blend` and all the other
+properties. `node:contains` and [clicks](../interaction/) follow its bent shape.
+
+| Option | Meaning |
+|---|---|
+| `image` | The picture. Without one, the mesh is white. |
+| `cols`, `rows` | The number of cells, 1 by default. |
+| `width`, `height` | The size at the start. The picture's own size by default. |
+
+| Method | Does |
+|---|---|
+| `mesh:vertex(i)` | → `x, y, u, v` of a vertex. `u` and `v` are its place in the picture, from 0 to 1. |
+| `mesh:set_vertex(i, x, y, u?, v?)` | Moves it. |
+| `mesh:set_color(i, color)` | Colors it. Between vertices, colors run into each other. |
+| `mesh:vertex_at(col, row)` | → the number of a vertex in a grid. Columns and rows count from 0. |
+| `mesh.vertex_count`, `mesh.triangle_count` | Read-only. |
+| `mesh.cols`, `mesh.rows` | Read-only. Nil when the mesh is not a grid. |
+
+`width` and `height` of a mesh can only be read: they are where its vertices end.
+
+## Your own shape
+
+Give `positions` and `indices` instead of a grid. `positions` holds x and y of every vertex, one after another.
+`indices` names three vertices for each triangle.
+
+```luau title="main.luau"
+-- A star: a vertex in the middle, and ten around it, near and far in turns.
+local positions, indices = { 0, 0 }, {}
+for i = 0, 9 do
+    local angle = i / 10 * math.pi * 2 - math.pi / 2
+    local far = if i % 2 == 0 then 400 else 170
+    table.insert(positions, math.cos(angle) * far)
+    table.insert(positions, math.sin(angle) * far)
+    -- A triangle from the middle to this vertex and the next one.
+    table.insert(indices, 1)
+    table.insert(indices, i + 2)
+    table.insert(indices, (i + 1) % 10 + 2)
+end
+
+local star = kulisa.mesh({ positions = positions, indices = indices, x = 960, y = 540, tint = "#ffb454" })
+star:tween({ rotation = math.pi * 2 }, { time = 12, ["repeat"] = -1 })
+```
+
+| Option | Holds |
+|---|---|
+| `positions` | Two numbers for each vertex: x and y. |
+| `indices` | Three vertex numbers for each triangle, from 1. |
+| `uvs` | Two numbers for each vertex: its place in the `image`, from 0 to 1. |
+| `colors` | Four numbers for each vertex: red, green, blue and opacity, from 0 to 1. |
+| `data` | Four numbers for each vertex, for [shaders](#data-for-shaders). Grids take it, too. |
+
+## All vertices at once
+
+`mesh:positions()`, `mesh:uvs()`, `mesh:colors()` and `mesh:data()` give you everything as one long list.
+`mesh:set_positions(list)`, `set_uvs`, `set_colors`, `set_data` and `set_indices` set everything. The list
+needs an entry for every vertex.
+
+`mesh:set_geometry({ positions = , uvs = , colors = , data = , indices = })` replaces the whole shape, also
+with another number of vertices. The mesh is not a grid any more after that.
+
+For large meshes, use a [buffer](https://luau.org/library/#buffer-library) instead of a list: a block of
+memory with 32-bit numbers in it (`f32`, and `u32` for `indices`). The functions take one wherever they take a
+list, and `mesh:positions(buffer)` writes into it. When you use the same buffer in every frame, nothing new has to be
+made. This is the flag from above, faster:
+
+```luau title="main.luau"
+local flag = kulisa.mesh({
+    image = "images/bg kitchen.png", cols = 60, rows = 40,
+    x = 360, y = 140, width = 1200, height = 800,
+})
+local home = flag:positions()
+local moved = buffer.create(flag.vertex_count * 8)   -- two numbers of 4 bytes each
+
+kulisa.on("update", function()
+    local now = kulisa.now()
+    for i = 0, flag.vertex_count - 1 do
+        local x, y = home[i * 2 + 1], home[i * 2 + 2]
+        buffer.writef32(moved, i * 8, x)
+        buffer.writef32(moved, i * 8 + 4, y + math.sin(now * 4 - x * 0.008) * 60 * (x / 1200))
+    end
+    flag:set_positions(moved)
+end)
+```
+
+## Data for shaders
+
+`data` gives a [shader](../shaders/) four numbers of your own for every vertex, as `in.data`. Between the
+vertices they change evenly, like colors. Here the flag gets light and shadow from its waves:
+
+```wgsl title="shaders/cloth.wgsl"
+// in.data.x is how much light falls on this place.
+fn fragment(in: VertexOut) -> vec4<f32> {
+    let color = textureSample(tex, samp, in.uv) * in.color;
+    return vec4<f32>(color.rgb * in.data.x, color.a);
+}
+```
+
+```luau title="main.luau"
+local flag = kulisa.mesh({
+    image = "images/bg kitchen.png", cols = 32, rows = 8,
+    x = 360, y = 140, width = 1200, height = 800,
+    shader = kulisa.load_shader("shaders/cloth.wgsl"),
+})
+local home = flag:positions()
+local data = flag:data()
+
+kulisa.on("update", function()
+    for i = 1, flag.vertex_count do
+        local x, y = home[i * 2 - 1], home[i * 2]
+        local angle = kulisa.now() * 4 - x * 0.008
+        flag:set_vertex(i, x, y + math.sin(angle) * 60 * (x / 1200))
+        data[i * 4 - 3] = 1 + math.cos(angle) * 0.5 * (x / 1200)
+    end
+    flag:set_data(data)
+end)
+```
+
+The numbers reach the shader as they are: `tint` and `opacity` don't change them. The graphics card stores them
+in a small format, so keep them between about -1000 and 1000, and expect three correct digits after the point
+near 1.
+
+## Limits
+
+- A mesh has at most 65,536 vertices.
+- Without a shader, keep `u` and `v` between 0 and 1. The engine stores small pictures side by side in one
+  large one, and outside of that range you would see the neighbors. With a shader, the picture stands alone,
+  and its edge is repeated.

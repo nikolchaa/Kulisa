@@ -1,0 +1,228 @@
+---
+title: Display and window
+description: The design size, screen shapes, phones and tablets, fullscreen, screenshots and drawing quality.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+You place everything in **design units**, on a screen of a size you choose: the **design size**.
+The engine scales that to the player's window, whatever its size, so a game made once looks right
+on a small laptop, a 4K monitor and a phone.
+
+Most games set the design size in [`kulisa.toml`](../settings/), as the templates do:
+
+```toml
+[display]
+width = 1920
+height = 1080
+scale = "expand"
+aspect = ["4:3", "21:9"]
+orientation = "landscape"
+```
+
+`kulisa.display{ ... }` takes the same settings from a script. Call it before you build the scene.
+
+```luau title="main.luau"
+kulisa.display({ width = 1280, height = 720, scale = "expand", aspect = { "4:3", "21:9" } })
+kulisa.screen.clear = "#24324a"
+
+-- The design area, and a dot in each of its corners.
+kulisa.sprite({ width = 1280, height = 720, tint = "#33415f" })
+for _, x in { 0, 1280 } do
+    for _, y in { 0, 720 } do
+        kulisa.sprite({ x = x, y = y, width = 40, height = 40, center = true, tint = "#ff6a3d" })
+    end
+end
+```
+
+Run it and pull the window into different shapes.
+
+## Scaling: `scale`
+
+A window rarely has exactly the design's shape. `scale` says what happens then:
+
+| Scale | What players see |
+|---|---|
+| `"expand"` | The whole design, as large as fits. A wider or taller window shows more of the scene around it. The default. |
+| `"fit"` | The whole design, with bars beside it. |
+| `"fill"` | The design fills the window, and what sticks out is cut off. |
+
+With `"expand"`, paint backgrounds larger than the design, or limit the shapes with `aspect`.
+
+## Limits: `aspect`
+
+`aspect = { "4:3", "21:9" }` is the narrowest and the widest shape the game fills. Beyond them the
+engine adds bars, so a 32:9 monitor does not show areas you never painted. `scale` works inside the
+limits. Numbers are fine too: `1.5` is the same as `"3:2"`.
+
+## Orientation
+
+| Orientation | Means |
+|---|---|
+| `"auto"` | Follows the design's shape: landscape for a wide one, portrait for a tall one. The default. |
+| `"landscape"`, `"portrait"` | Always that way. |
+| `"any"` | The player can turn the device; the `display` event tells you. |
+
+Android and iOS lock to it. On desktop, the window opens in the design's shape. Browsers can lock
+only when the page is fullscreen, and Safari never does. Until then `kulisa.screen.mismatch` is true
+while the device should be turned, so the game can ask the player to turn it.
+
+## Phones and tablets: profiles
+
+`phone`, `tablet` and `desktop` change any of these settings on that kind of device:
+
+```toml
+[display]
+width = 1920
+height = 1080
+orientation = "landscape"
+phone = { width = 1080, height = 1920, orientation = "portrait" }
+```
+
+A touch screen whose short side is under 600 logical pixels is a phone; a larger one is a tablet;
+everything else is a desktop. The kind is decided once, when the game starts, and
+`kulisa.screen.profile` tells you which it is, so a script can build another layout. (*Logical*
+pixels are the size a system says its screen has, before it scales things up for sharp displays.)
+
+## The screen: `kulisa.screen`
+
+| Name | Is |
+|---|---|
+| `screen.width`, `screen.height` | The design size. |
+| `screen.mode` | `"expand"`, `"fit"` or `"fill"`. |
+| `screen.scale` | Window pixels per design unit. |
+| `screen.clear` | The background color. You can set it. |
+| `screen.effects` | Effects over the whole picture, see [Shaders and transitions](../shaders/#effects). You can set it. |
+| `screen.profile` | `"desktop"`, `"tablet"` or `"phone"`. |
+| `screen.orientation` | The window's shape now: `"landscape"` or `"portrait"`. |
+| `screen.mismatch` | True when the player should turn the device. |
+| `screen.touch` | Whether the device has a touch screen. |
+| `screen:visible()` | → `x, y, width, height`: the part of the design space the window shows. With `"fit"` it is the design itself. |
+| `screen:safe()` | → the same, without notches and system bars. |
+
+This keeps a label in the corner of whatever the window shows:
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+kulisa.sprite({ image = "images/bg kitchen.png", width = 1920, height = 1280, y = -100 })
+local label = kulisa.text({ text = "Chapter 1", size = 48, color = "#111116" })
+
+local function place()
+    local x, y = kulisa.screen:safe()
+    label.x, label.y = x + 40, y + 30
+end
+
+place()
+kulisa.on("resize", place)
+```
+
+[Screens](../screens/) do this by themselves. One that measures with `safe()` or `visible()` in its
+own code needs `kulisa.on("resize", function() kulisa.ui.refresh() end)`.
+
+Two events tell you about changes: `resize`, with the window's new size in pixels, and `display`,
+with `{ profile, orientation, mismatch }`, when one of those changes.
+
+## The window: `kulisa.window`
+
+| Name | Is |
+|---|---|
+| `window.fullscreen` | Whether the game is fullscreen. Set it to change it (desktop and web). |
+| `window.can_quit` | Whether the game can close itself. Only on desktop: players close mobile apps and web pages themselves. |
+| `window:quit()` | Closes the game, where `can_quit` is true. |
+| `window.can_resize` | Whether the game can change the window's size (desktop). |
+| `window:resize(width, height)` | Changes it, in logical pixels, unless the window is fullscreen. |
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+kulisa.text({ text = "F11: fullscreen    Q: quit", x = 60, y = 40, size = 48 })
+
+kulisa.on("key", function(key)
+    if key == "f11" then
+        kulisa.window.fullscreen = not kulisa.window.fullscreen
+    elseif key == "q" and kulisa.window.can_quit then
+        kulisa.window:quit()
+    end
+end)
+```
+
+On the web, phones and tablets go fullscreen at the first tap, and players can leave fullscreen at
+any time; `window.fullscreen` always says how it is now.
+
+## Changing it while the game runs
+
+Call `kulisa.display` again to switch the scale or the limits, for example from a settings screen.
+The camera goes back to the middle of the design, and screens lay out again. The profile and the
+window's shape stay as they were chosen at the start.
+
+`kulisa.display(1280, 720, "fit")` is a short form for a size and a scale.
+
+## Trying other devices
+
+You don't need a phone to see the phone layout. Start the game like this, and give the window the shape of a
+phone:
+
+```sh
+kulisa run --profile phone
+```
+
+`tablet` and `desktop` work too. With the environment variable `KULISA_SAFE_AREA=0,80,0,60`, the game pretends
+that the screen has notches or bars: left, top, right and bottom, in pixels.
+
+On the web, add both to the address: `?profile=phone&safe=0,40,0,30`.
+
+## A picture of the screen: `capture`
+
+`kulisa.screen:capture(width, height, image?)` → an image of the screen as it is now, drawn as if
+the window had that size. Save menus use it for their small pictures
+([Saves and data](../saves/#a-picture-for-each-save)). Give it an earlier capture of the same size
+to reuse that image.
+
+```luau title="main.luau"
+kulisa.sprite({ image = "images/bg playroom.png", width = 1920, height = 1420 })
+local photo = nil
+
+kulisa.on("tap", function()
+    local image = kulisa.screen:capture(480, 270)
+    if photo then
+        photo:remove()
+    end
+    photo = kulisa.sprite({ image = image, x = 60, y = 60, rotation = -0.05 })
+end)
+```
+
+## Quality
+
+The engine picks a **quality tier** that suits the computer when the game starts:
+
+| Tier | Picked for | Draws at most about |
+|---|---|---|
+| `"low"` | drawing without a graphics chip (software renderers), WebGL2, GLES | 1600×900 pixels |
+| `"medium"` | phones, tablets, browsers with WebGPU, integrated graphics | 2560×1440 pixels |
+| `"high"` | graphics cards, Apple silicon | 3840×2160 pixels |
+
+A larger window is drawn with that many pixels and stretched. Layout and input stay the same. When
+the game stays under 40 frames per second for three seconds, the engine goes one tier down, and the
+`quality` event fires with the new tier.
+
+| Name | Is |
+|---|---|
+| `quality.tier` | The tier now. Set it to choose one, or to `"auto"` to let the engine choose again. |
+| `quality.detected` | The tier the engine picked. |
+| `quality.auto` | Whether the engine is choosing. |
+| `quality.render_scale` | The part of the window's pixels drawn on each side, from 0.25 to 1. Set a number to fix it, or `nil` to follow the tier. |
+| `quality.gpu`, `quality.backend` | The graphics chip's name, and the system it is driven through: `"vulkan"`, `"metal"`, `"dx12"`, `"gl"` or `"browserwebgpu"`. |
+
+The engine changes nothing else. Your game can spend less on slow computers by asking for the tier:
+
+```luau title="main.luau"
+local count = { low = 100, medium = 400, high = 1500 }
+
+kulisa.particles({
+    x = 960, y = -20, shape = "rect", width = 2400, height = 10,
+    capacity = 2000, rate = count[kulisa.quality.tier] / 8,
+    direction = 90, spread = 30, speed = { 60, 140 }, life = 9, size = { 10, 10 }, wander = 30,
+})
+```
+
+To choose a tier for everyone, set `[quality] tier` in `kulisa.toml`. To try one, start the game with
+`KULISA_QUALITY=low`, or add `?quality=low` to the address on the web.

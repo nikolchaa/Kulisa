@@ -2,7 +2,7 @@
 
 A story told through a fake computer: chats, a browser with a small fake web, notes and
 notifications, on a desktop with draggable, resizable windows. Built only with the public Kulisa
-API ([docs/API.md](../../docs/API.md)). Start a game from it with `kulisa new`, then make it yours.
+API ([reference](https://nikolchaa.github.io/Kulisa/api/)). Start a game from it with `kulisa new`, then make it yours.
 
 ```
 kulisa new "My Game" --template desktop-os

@@ -1,0 +1,175 @@
+---
+title: Clicking and dragging
+description: Clickable areas in a scene, drag and drop, and finding out what is under a point.
+---
+
+Menus have buttons of their own ([Widgets](../widgets/)). This page is about the scene itself: a door
+in the background you can click, a key you can drag to a lock.
+
+## Clickable areas: `hotspot`
+
+`kulisa.hotspot(node, opts)` makes a node clickable, or a part of it.
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+local room = kulisa.sprite({ image = "images/bg kitchen.png", width = 1920, height = 1280, y = -100 })
+local label = kulisa.text({ text = "Look around.", x = 60, y = 40, size = 60, color = "#1c1310" })
+
+local function thing(x, y, width, height, says)
+    local glow = kulisa.sprite({ parent = room, x = x, y = y, width = width, height = height, opacity = 0 })
+    kulisa.hotspot(room, {
+        rect = { x, y, width, height },
+        cursor = "pointer",
+        on_enter = function() glow.opacity = 0.3 end,
+        on_leave = function() glow.opacity = 0 end,
+        on_click = function() label.text = says end,
+    })
+end
+
+thing(360, 436, 272, 200, "The television is off.")
+thing(1572, 640, 168, 176, "There is still coffee.")
+```
+
+| Option | Meaning |
+|---|---|
+| `on_click` | Pressed and let go on it. |
+| `on_press`, `on_release` | The two halves of a click. |
+| `on_enter`, `on_leave` | The mouse comes over it, and leaves. A button on top, or something being dragged, hides it. |
+| `cursor` | The [mouse cursor](../input/#the-mouse-cursor) over it. |
+| `priority` | When areas overlap, the highest number wins. By default all have 0, and the one drawn on top wins. |
+| `block` | `false` lets the press go on to your `press` and `tap` handlers. |
+
+The handle it gives back has `hovered`.
+
+## Dragging: `drag` and `drop_zone`
+
+`kulisa.drag(node, opts)` lets the player move a node with the mouse or a finger.
+`kulisa.drop_zone(node, opts)` makes a node a place to drop things on.
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+kulisa.screen.clear = "#5b7c99"
+local label = kulisa.text({ text = "Put the cat on the dark box.", x = 60, y = 40, size = 60 })
+
+local box = kulisa.sprite({ x = 1200, y = 380, width = 560, height = 420, tint = "#2b3a4a" })
+local cat = kulisa.sprite({
+    image = "images/kitty neutral.png", x = 420, y = 640, scale = 0.4, center = true,
+})
+
+kulisa.drag(cat, {
+    tag = "cat",
+    alpha = true,
+    on_start = function()
+        label.text = "Careful!"
+    end,
+})
+
+kulisa.drop_zone(box, {
+    accept = "cat",
+    on_drop = function(info)
+        info.node.image = "images/kitty happy.png"
+        label.text = "Thank you!"
+    end,
+})
+```
+
+### `drag` options
+
+| Option | Meaning |
+|---|---|
+| `tag` | A name that drop zones can ask for. |
+| `axis` | `"x"` or `"y"` moves it in one direction only. |
+| `bounds` | `{ x, y, width, height }`: it can't leave this area of its parent. |
+| `lift` | Draws it on top while it moves. On by default. |
+| `home` | When it goes back to where it started: `"rejected"` (after a drop zone refused it, the default), `"always"` or `"never"`. |
+| `snap_time` | How long it takes to slide home or into a zone. 0.15 seconds by default. |
+| `on_start`, `on_move` | It was picked up; it moves. |
+| `on_drop` | Let go, and it stays: in a zone that took it, or in the open. |
+| `on_reject` | A zone refused it, or it goes back because of `home = "always"`. |
+| `on_click` | Let go without moving. `on_drop` does not run then. |
+| `on_end` | Always runs last. |
+
+The handle has `dragging`, and `drag:cancel()` lets go and sends the node back. Several fingers can drag
+different things at the same time.
+
+### `drop_zone` options
+
+| Option | Meaning |
+|---|---|
+| `accept` | What it takes: a tag, a list of tags, or a function that gets the table below and returns true or false. Without it, everything. |
+| `capacity` | How many things it can hold. |
+| `snap` | `"center"` slides the thing to the middle of the zone (the default), `{ x = 0, y = 40 }` that far beside the middle, and `"none"` leaves it where it was dropped. |
+| `by` | What must be over the zone: the `"pointer"` (the default), or the `"center"` of the dragged node. |
+| `on_enter`, `on_leave` | Something is dragged over it, and away again. |
+| `on_drop`, `on_reject` | It took something, or refused it. |
+
+The handle has `occupants`, a list of the nodes lying in it, and `zone:clear()` forgets them.
+
+## What all three share
+
+- Without more options, the area is what the node **draws**: the picture, the text, or the parts of a
+  group.
+- `rect = { x, y, width, height }` or `polygon = { x1, y1, x2, y2, x3, y3, … }` gives a shape instead,
+  measured inside the node. With one of these, even an empty group can be an area.
+- `alpha = true` makes the see-through parts of a picture not count. A number from 0 to 1 sets how solid a
+  pixel must be; `true` means 0.5.
+- Every handle has `enabled`, which you can set to turn it off for a while, and `handle:remove()`. When
+  the node is removed, its areas go too.
+
+Your functions get one table:
+
+| Field | Is |
+|---|---|
+| `node` | The dragged node, or the hotspot's node. |
+| `zone` | The drop zone's node, when there is one. |
+| `x`, `y` | Where the pointer is, in design units. |
+| `pointer` | Its number: 0 is the mouse, fingers count from 1. |
+| `from_x`, `from_y` | Where the node was before the drag. |
+| `moved` | Whether it moved more than a few units. |
+| `accepted` | Whether a zone took it. |
+
+A press on something draggable does not reach your `press` handler, see
+[Who gets a press](../input/#who-gets-a-press).
+
+## Hit testing
+
+To find out for yourself what is under a point:
+
+| Function | Gives |
+|---|---|
+| `node:contains(x, y, alpha?)` | Whether the point is on what the node draws, wherever the node, its parents and the camera have moved it. Groups and layers draw nothing themselves. |
+| `kulisa.pick(x, y, opts?)` | The topmost node under the point, or nil. |
+| `kulisa.pick_all(x, y, opts?)` | A list of all of them, topmost first. |
+
+`opts` can have `root` (look only inside this node), `alpha` (as above), and for `pick` also `filter`, a
+function that gets a node and returns false to look behind it. Both skip hidden and fully transparent
+nodes, everything cut away by a `clip`, and what is inside a [target](../nodes/#targets-a-scene-inside-a-picture).
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+local label = kulisa.text({ text = "Move the mouse.", x = 60, y = 40, size = 60 })
+
+for i = 1, 3 do
+    kulisa.sprite({
+        image = "images/kitty neutral.png", x = i * 480, y = 640, scale = 0.6, center = true,
+    })
+end
+
+local lit = nil
+kulisa.on("move", function(x, y)
+    if lit then
+        lit.tint = "#ffffff"
+    end
+    lit = kulisa.pick(x, y, {
+        alpha = true,
+        filter = function(node) return node.kind == "sprite" end,
+    })
+    if lit then
+        lit.tint = "#ffb454"
+    end
+    label.text = if lit then "That is a cat." else "Nothing here."
+end)
+```
+
+`alpha` reads the image's file the first time you ask. Images that are not files, such as captures and
+targets, count as solid everywhere.

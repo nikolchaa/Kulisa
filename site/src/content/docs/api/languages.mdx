@@ -1,0 +1,129 @@
+---
+title: Languages and speech
+description: Translating the text of your scripts, changing the language while the game runs, and reading text aloud.
+---
+
+The story's lines, choices and character names are translated without any code: see
+[Translations](../../story/translations/). This page is about the text in your scripts, like the buttons of
+a menu.
+
+## Text in your scripts
+
+Each file `lang/<code>.txt` in the game is a language, like `ja` or `pt-BR`. A line of the game's text comes
+first, and its translation follows after `=`:
+
+```text title="lang/de.txt"
+language = Deutsch
+
+You have {n} coins.
+= Du hast {n} Münzen.
+
+Find one
+= Eine finden
+```
+
+In a script, pass every text the player sees through `kulisa.t`. It gives back the text in the current
+language, or the same text when there is no translation.
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+local ui = kulisa.ui
+local t = kulisa.t
+local coins = ui.signal(3)
+
+local function button(label, selected, on_click)
+    return ui.button({
+        padding = { 16, 32 }, selected = selected, on_click = on_click,
+        background = "#33415f", hover_background = "#45588a", selected_background = "#ff6a3d",
+        ui.text({ text = label, size = 40 }),
+    })
+end
+
+ui.screen("menu", function()
+    local languages = {}
+    for _, lang in kulisa.lang.list() do
+        table.insert(languages, button(lang.name, lang.code == kulisa.lang.current(), function()
+            kulisa.lang.set(lang.code)
+        end))
+    end
+    return ui.box({
+        ui.column({
+            anchor = "center", align = "center", gap = 40,
+            ui.text({ text = t("You have {n} coins.", { n = coins() }), size = 56 }),
+            button(t("Find one"), false, function()
+                coins:set(coins:peek() + 1)
+            end),
+            ui.row({ gap = 16, languages }),
+        }),
+    })
+end)
+
+ui.show("menu")
+```
+
+You don't have to write the language file by hand. `kulisa translate de` finds the text of the whole game and
+writes it, and adds what is new when you run it again. In scripts it finds text that is written directly
+inside `t("...")` or `kulisa.t("...")`, so don't put a variable there.
+
+A list of items or places is often made when the game starts, before the player chose a language. Mark its
+text with `kulisa.lang.mark`, and translate it where you show it:
+
+```luau
+local mark = kulisa.lang.mark
+local items = {
+    lantern = { name = mark("Lantern") },
+    rope = { name = mark("Rope") },
+}
+
+-- Later, in a screen:
+ui.text(kulisa.t(items.lantern.name))
+```
+
+| Function | Does |
+|---|---|
+| `kulisa.t(text, vars?)` | → the text in the current language. `{name}` in it becomes `vars.name`, in the original and in the translation. |
+| `kulisa.lang.mark(text)` | → the same text. Only shows it to `kulisa translate`. |
+| `kulisa.lang.list()` | → a list of `{ code, name }`, the game's own language first. |
+| `kulisa.lang.current()` | → the code of the current language. |
+| `kulisa.lang.set(code)` | Changes the language now and remembers it for the next start. |
+
+`set` builds every screen again, and the story sends its current line once more, with `replay = true`. A game
+that keeps a list of the dialogue replaces its last entry then, instead of adding one. After that, the
+`language` event tells your scripts, for anything they drew without a screen.
+
+The first time a player starts the game, it uses Steam's language, or else the system's, when you have a
+translation for it. The game's own language is English unless [`kulisa.toml`](../settings/) says otherwise.
+To test one, start the game with the environment variable `KULISA_LANG=de`. On the web, add `?lang=de` to the
+address.
+
+## Speech
+
+The system's own voice can read text aloud. The `classic-vn` template uses it for
+[self-voicing](../../story/accessibility/), which reads the whole game to players who can't see it.
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+
+local line = "Click to hear this line."
+if not kulisa.speech.available() then
+    line = "This system has no voice."
+end
+kulisa.text({ text = line, x = 60, y = 40, size = 60 })
+
+kulisa.on("tap", function()
+    kulisa.speech.say(line)
+end)
+```
+
+| Function | Does |
+|---|---|
+| `kulisa.speech.available()` | → whether this system has a voice. Linux needs the program speech-dispatcher (`spd-say`). |
+| `kulisa.speech.say(text, opts?)` | Reads it, without the [markup](../nodes/#markup). |
+| `kulisa.speech.stop()` | Stops reading. |
+| `kulisa.ui.focused_text()` | → the text of the widget that has the [focus](../screens/#keyboard-and-gamepad). Read it when it changes, and menus can be used without seeing them. |
+
+| Option of `say` | Meaning |
+|---|---|
+| `interrupt` | `false` waits until the voice has finished what it is saying. Otherwise the new text starts at once. |
+| `volume` | From 0 to 1. |
+| `language` | A code like `"ja"`, to pick a voice. The game's current language by default. Windows always uses the voice from the system's settings. |

@@ -159,7 +159,7 @@ Use **MP4 with H.264 video and AAC sound**, the one format every system plays. I
 the `music` channel, so it stops the music, which stays stopped afterwards. Loading a save or rolling
 back onto a `movie` plays it again from the start. Skip mode passes over videos in `classic-vn`.
 
-To play a video on a sprite, see [`kulisa.video`](https://github.com/nikolchaa/Kulisa/blob/main/docs/API.md#video).
+To play a video on a sprite, see [`kulisa.video`](../../api/sound/#videos).
 
 ## Animation
 
@@ -194,7 +194,7 @@ Each line reaches its values together, over the time you give it, with an option
 | `pause 1` | Waits. |
 | `repeat`, `repeat 3` | Last line: loops forever, or that many times. |
 
-Eases are the same as for tweens, like `out_quad`, `in_out_sine` and `out_bounce`. Animations
+[Eases](../../api/animation/#eases) are the same as for tweens, like `out_quad`, `in_out_sine` and `out_bounce`. Animations
 are remembered in saves and rollback: a loop starts again, and a one-shot lands where it ended.
 
 ## Layered characters

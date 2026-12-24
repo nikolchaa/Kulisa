@@ -1,7 +1,7 @@
 # classic-vn
 
 A Ren'Py-style visual novel interface, built only with the public Kulisa API
-([docs/API.md](../../docs/API.md)). Start a game from it with `kulisa new`, then make it yours.
+([reference](https://nikolchaa.github.io/Kulisa/api/)). Start a game from it with `kulisa new`, then make it yours.
 
 ```
 kulisa new "My Game" --template classic-vn

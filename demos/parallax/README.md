@@ -1,7 +1,7 @@
 # parallax
 
 A showcase of layered scenes, GPU particles, depth maps, post-processing and display handling,
-built only on the public Kulisa API ([docs/API.md](../../docs/API.md)).
+built only on the public Kulisa API ([reference](https://nikolchaa.github.io/Kulisa/api/)).
 
 ```
 cargo run -p kulisa-player -- demos/parallax

@@ -1,0 +1,214 @@
+---
+title: Events and input
+description: Every event a script can listen to, and how to read keys, the mouse, touches, gamepads and typed text.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+An **event** is something that happens: a key goes down, a second passes, the story shows a line.
+`kulisa.on(event, fn)` calls your function every time it does, and gives back an id.
+`kulisa.off(id)` ends that. A misspelled event name is an error that lists the right ones.
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+local label = kulisa.text({ text = "Click, hold, swipe, turn the wheel.", x = 60, y = 40, size = 60 })
+
+kulisa.on("tap", function(x, y)
+    label.text = "tap"
+    local dot = kulisa.sprite({ x = x, y = y, width = 40, height = 40, center = true, tint = "#ff6a3d" })
+    dot:tween({ scale = 4, opacity = 0 }, 0.6)
+    kulisa.after(0.6, function()
+        dot:remove()
+    end)
+end)
+
+kulisa.on("long_press", function()
+    label.text = "long press"
+end)
+kulisa.on("swipe", function(direction)
+    label.text = "swipe " .. direction
+end)
+kulisa.on("wheel", function(lines)
+    label.text = if lines > 0 then "wheel up" else "wheel down"
+end)
+```
+
+## Events
+
+Positions are in design units.
+
+### Mouse and touch
+
+| Event | Your function gets | Happens when |
+|---|---|---|
+| `press`, `release` | `x, y, button, id` | A button or a finger goes down or up. `button` is `"left"`, `"right"`, `"middle"` or `"touch"`. |
+| `move` | `x, y, id` | The mouse or a finger moves. |
+| `tap` | `x, y` | A short press without moving. A mouse click counts too. |
+| `long_press` | `x, y` | A press held for half a second. |
+| `swipe` | `direction, x, y` | A quick move in one direction: `"left"`, `"right"`, `"up"` or `"down"`. `x, y` is where it started. |
+| `wheel` | `lines` | The mouse wheel turns. Positive is up. |
+| `pinch` | `factor, x, y, total` | Two fingers move apart or together. `factor` is their distance compared to the last event, `total` compared to the start, and `x, y` the point between them. |
+| `rotate` | `delta, x, y, total` | Two fingers turn, in radians (positive is clockwise): since the last event, and since the start. |
+
+`id` is 0 for the mouse. Every finger has its own number, from 1.
+
+### Keys, gamepads and text
+
+| Event | Your function gets | Happens when |
+|---|---|---|
+| `key`, `key_up` | `name` | A key goes down or up, see [Keys](#keys). |
+| `pad_press`, `pad_release` | `button, pad` | A gamepad button, see [Gamepads](#gamepads). |
+| `pad_axis` | `axis, value, pad` | A stick or trigger moves. |
+| `pad_connect` | `pad, name` | A gamepad appears. |
+| `pad_disconnect` | `pad` | A gamepad goes away. |
+| `text` | `text` | The player typed or pasted something, see [Typed text](#typed-text). |
+| `preedit` | `text, from, to` | An input method shows letters that are not finished yet. `from` and `to` are the selected bytes. |
+
+### The game itself
+
+| Event | Your function gets | Happens when |
+|---|---|---|
+| `update` | `dt` | Every frame. `dt` is the time since the last one, in seconds. |
+| `resize` | `width, height` | The window changes size. In pixels. |
+| `display` | `{ profile, orientation, mismatch }` | One of these [changes](../display/#the-screen-kulisascreen). |
+| `quality` | `tier` | The [quality tier](../display/#quality) changes. |
+| `language` | `code` | The game's [language](../languages/) changes. |
+| `error` | `message` | An error in a handler or a task, see [When something is wrong](../#when-something-is-wrong). |
+| `reload` | `slot` or nil | The game restarted for [live reload](../live-reload/). |
+
+The story has events of its own: `say`, `menu`, `input`, `pause`, `movie`, `stage`, `restore` and
+`end`. See [Running the story](../story/).
+
+## Keys
+
+A key's name is the character on it, in small letters (`"a"`, `"1"`), or one of these:
+
+`space`, `enter`, `escape`, `tab`, `backspace`, `delete`, `left`, `right`, `up`, `down`, `pageup`,
+`pagedown`, `home`, `end`, `shift`, `control`, `alt`, `f1` to `f12`, and `back` (Android's back
+button).
+
+`kulisa.input.down(name)` tells you whether a key is held. This moves the cat with the arrow keys or a
+gamepad's left stick:
+
+```luau title="main.luau"
+local cat = kulisa.sprite({
+    image = "images/kitty happy.png", x = 960, y = 560, scale = 0.4, center = true,
+})
+local input = kulisa.input
+
+kulisa.on("update", function(dt)
+    local x, y = input.pad_axis("lx"), input.pad_axis("ly")
+    if input.down("left") then x -= 1 end
+    if input.down("right") then x += 1 end
+    if input.down("up") then y -= 1 end
+    if input.down("down") then y += 1 end
+    -- 700 units per second, however many frames the computer draws.
+    cat.x += x * 700 * dt
+    cat.y += y * 700 * dt
+end)
+```
+
+## Mouse and touch
+
+- `kulisa.input.pointer()` → `x, y` of the mouse or finger, or nil.
+- `kulisa.input.pointers()` → a list of `{ id, x, y, touch, down }`: the mouse and every finger.
+
+One of them is the **main pointer**: the first finger on the screen, or the mouse when there is none.
+Only the main pointer works buttons and makes `tap`, `long_press` and `swipe`. Other fingers give
+`press`, `move` and `release`, and two fingers together make `pinch` and `rotate`. A second finger ends a
+tap that has not finished.
+
+### Who gets a press
+
+Several things can be under the pointer. Left clicks and touches go to the first of these that wants
+them:
+
+1. the buttons, sliders and lists of [screens](../screens/), the topmost screen first,
+2. things to drag and [clickable areas](../interaction/) in the scene,
+3. your `press`, `release` and gesture handlers.
+
+So a click on a button never reaches your `tap` handler. Under a **modal** screen, which blocks what is
+behind it, nothing does. The wheel works the same way. Other mouse buttons and keys always reach your
+handlers.
+
+### The mouse cursor
+
+`kulisa.input.cursor(name)` changes the cursor, on desktop and in browsers. `kulisa.input.cursor(nil)`
+gives the choice back to widgets and clickable areas that have a `cursor` of their own.
+
+The names are `default`, `pointer`, `text`, `move`, `grab`, `grabbing`, `crosshair`, `wait`,
+`progress`, `help`, `not_allowed`, `ew_resize`, `ns_resize`, `nwse_resize`, `nesw_resize`, `zoom_in`,
+`zoom_out` and `hidden`.
+
+## Gamepads
+
+Gamepads work on Windows, Linux, macOS and in browsers. A web page sees one only after the player
+presses a button on it.
+
+- **Buttons:** `a`, `b`, `x`, `y` (by position: `a` is the bottom one), `lb`, `rb`, `lt`, `rt`, `back`,
+  `start`, `guide`, `ls`, `rs` (pressing a stick), and `up`, `down`, `left`, `right`.
+- **Axes:** `lx`, `ly`, `rx`, `ry` go from -1 (left, up) to 1 (right, down). A stick at rest gives exactly
+  0. The triggers `lt` and `rt` go from 0 to 1.
+
+| Function | Gives |
+|---|---|
+| `kulisa.input.pad_down(button, pad?)` | Whether a button is held, on one gamepad or on any. |
+| `kulisa.input.pad_axis(axis, pad?)` | The value of an axis. Without `pad`, the strongest one. |
+| `kulisa.input.pads()` | A list of `{ id, name }`. |
+
+While a screen is [used with the gamepad](../screens/#keyboard-and-gamepad), the d-pad, the left stick
+and A move through that screen and do not reach `pad_press`. The right stick scrolls its lists.
+
+[Motion and vibration](../motion/) covers rumble.
+
+## Typed text
+
+For a text field, use the [`ui.input` widget](../widgets/#text-fields). It does all of this for you. These
+functions are for building your own.
+
+| Function | Does |
+|---|---|
+| `kulisa.input.start_text(opts?)` | Tells the system that the player is typing now. Phones show their keyboard, and input methods for Japanese or Chinese turn on. |
+| `kulisa.input.stop_text()` | Ends it. |
+| `kulisa.input.text_active()` | → whether it is on. |
+| `kulisa.input.keyboard_height()` | → the height of the keyboard on the screen, in design units. |
+
+`opts` names the field, so that the keyboard does not cover it: `{ id = "widget id" }`, or
+`{ rect = { x, y, width, height } }` in design units. While the keyboard is open, the whole game moves up
+far enough to keep the field visible.
+
+Letters then come as `text` and not as `key`, so the shortcuts of your game stay quiet. Named keys like
+`backspace`, `left` and `enter` still come as `key`, and repeat while held.
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+local label = kulisa.text({ text = "Type something.", x = 60, y = 400, size = 64 })
+local typed = ""
+
+local function show()
+    -- In a text, { starts a tag. {{ is a real one.
+    label.text = string.gsub(typed, "{", "{{") .. "|"
+end
+
+kulisa.input.start_text({ rect = { 60, 400, 1200, 90 } })
+
+kulisa.on("text", function(text)
+    typed ..= text
+    show()
+end)
+
+kulisa.on("key", function(key)
+    if key == "backspace" then
+        -- One character can be several bytes, so ask where the last one starts.
+        typed = string.sub(typed, 1, (utf8.offset(typed, -1) or 1) - 1)
+        show()
+    elseif key == "enter" then
+        kulisa.input.stop_text()
+        label.text = "Thank you."
+    end
+end)
+```
+
+<Aside type="caution" title="Not done yet">
+Gamepads do not work on Android and iOS yet.
+</Aside>

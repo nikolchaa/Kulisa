@@ -1,0 +1,232 @@
+---
+title: Screens
+description: How menus, windows and text boxes are built, how they stay up to date, and how players use them with keys or a gamepad.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Everything the player reads and presses, from the text box to the settings, is a **screen**: a
+function that gives back a tree of **widgets**. A widget is a box, a text, a button or a slider. You say
+what should be there, and the engine lays it out, draws it and works the buttons.
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+local ui = kulisa.ui
+
+local count = ui.signal(0)
+
+ui.screen("counter", function()
+    return ui.box({
+        ui.column({
+            anchor = "center", align = "center", gap = 32,
+            ui.text({ text = "You clicked " .. count() .. " times.", size = 56 }),
+            ui.button({
+                padding = { 20, 48 }, background = "#2b3a4a", hover_background = "#ff6a3d",
+                on_click = function()
+                    count:set(count:peek() + 1)
+                end,
+                ui.text({ text = "Click me", size = 44 }),
+            }),
+        }),
+    })
+end)
+
+ui.show("counter")
+```
+
+`ui.screen` only describes the screen. `ui.show` puts it on the window. The outermost widget fills the
+whole window when you give it no size, so start with a `ui.box` and place things in it with `anchor`.
+[Widgets](../widgets/) lists everything you can put in a screen.
+
+## Signals
+
+A **signal** holds a value that screens show. When the value changes, every screen that reads it
+builds itself again, so you never update a text by hand.
+
+| Write | To |
+|---|---|
+| `local s = ui.signal(value)` | Make one. Do this once, outside the screen's function. |
+| `s()` or `s:get()` | Read it. A screen that does this while it is being built follows it from then on. |
+| `s:peek()` | Read it without following it. |
+| `s:set(value)` | Change it. |
+
+You can also give a signal straight to a widget: `ui.text({ text = name })`.
+
+A screen builds again when:
+
+- a signal it read changes,
+- you call `ui.show` for it again,
+- the story takes a step, so a screen can show story variables,
+- you call `ui.refresh`.
+
+This does not start things over. The engine finds each widget again, by its place in the tree or by its
+`key`, so a list keeps its scroll position and a typewriter goes on typing.
+
+## Functions
+
+| Function | Does |
+|---|---|
+| `ui.screen(name, fn, opts?)` | Describes a screen. `fn(props)` gives back one widget. |
+| `ui.show(name, props?)` | Shows it. `props` goes to its function. On a screen that is already there, it builds again with the new props. |
+| `ui.hide(name)` | Takes it away. |
+| `ui.shown(name)` | → whether it is shown. |
+| `ui.refresh(name?)` | Builds a screen again on the next frame, or all of them without a name. |
+| `ui.flush()` | Does the builds that are waiting now, instead of on the next frame. |
+| `ui.place(name, area)` | Lays it out in this rectangle from now on: `{ x = , y = , width = , height = }`. |
+| `ui.set_z(name, z)` | Moves it in front of others or behind them. |
+| `ui.layer(name)` | → the [layer](../nodes/#layers-and-the-camera) it is drawn in: `ui.layer("menu"):tween({ opacity = 1 }, 0.3)` fades it. |
+| `ui.find(name, id)` | → the [node](../nodes/) of the widget with that `id`: the text of a text, the picture of an image, the group of a box. |
+| `ui.bounds(name, id)` | → `x, y, width, height` of that widget. |
+
+`opts` can have:
+
+| Option | Meaning | Default |
+|---|---|---|
+| `z` | Higher numbers are in front. | 100 |
+| `area` | What it is laid out in, see below. | `"safe"` |
+| `modal` | `true`: the pointer reaches nothing behind it, in the scene or on other screens. | `false` |
+| `nav` | `true`: keys and gamepads work it, see [below](#keyboard-and-gamepad). | the same as `modal` |
+
+| `area` | Is |
+|---|---|
+| `"safe"` | What the window shows, without notches and system bars. |
+| `"screen"` | All of what the window shows. For backgrounds. |
+| `"design"` | The design size, in the middle. For a text box that should not get too wide on a wide monitor. |
+| `{ x = , y = , width = , height = }` | A rectangle in design units. For windows and small panels. |
+
+## Props: one screen, different content
+
+`props` is whatever you pass to `ui.show`. This is how a text box shows line after line:
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+local ui = kulisa.ui
+kulisa.sprite({ image = "images/bg playroom.png", width = 1920, height = 1420, y = -200 })
+
+ui.screen("say", function(props)
+    return ui.column({
+        anchor = "bottom", width = "80%", height = 260, margin = 40, padding = { 32, 48 }, gap = 12,
+        background = "gui/textbox.png", slice = 24,
+        ui.text({ text = props.who, size = 32, color = "#f2948a" }),
+        ui.text({ id = "line", text = props.text, size = 40, cps = 40 }),
+    })
+end, { area = "design" })
+
+local lines = { "Hello!", "Every click shows the next line.", "That was all." }
+local at = 1
+ui.show("say", { who = "Mila", text = lines[at] })
+
+kulisa.on("tap", function()
+    local line = ui.find("say", "line")
+    if not line.complete then
+        line:skip()
+    else
+        at = at % #lines + 1
+        ui.show("say", { who = "Mila", text = lines[at] })
+    end
+end)
+```
+
+[Running the story](../story/) replaces the list with a real story.
+
+## Windows that move
+
+Give a screen a rectangle as its `area`, and move it with `ui.place`. When only the position changes,
+nothing is laid out again, so this is fast enough to do on every movement of the mouse.
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+local ui = kulisa.ui
+kulisa.screen.clear = "#5b7c99"
+
+local window = { x = 300, y = 200, width = 900, height = 520 }
+local from = { x = 0, y = 0 }
+
+ui.screen("notes", function()
+    return ui.column({
+        width = "fill", height = "fill", background = "#f4ecd8", block = true,
+        ui.box({
+            width = "fill", height = 80, padding = { 0, 32 }, background = "#2b3a4a", cursor = "grab",
+            on_drag = function(e)
+                if e.phase == "start" then
+                    from.x, from.y = window.x, window.y
+                end
+                window.x, window.y = from.x + e.dx, from.y + e.dy
+                ui.place("notes", window)
+            end,
+            ui.text({ text = "Notes", size = 40, anchor = "left" }),
+        }),
+        ui.text({ text = "Drag me by the bar.", size = 40, color = "#2b3a4a", margin = 32 }),
+    })
+end, { area = window })
+
+ui.show("notes")
+```
+
+The `desktop-os` [template](../../guides/templates/) builds a whole desktop this way.
+
+## Keyboard and gamepad
+
+A screen with `nav = true` can be used without a mouse. Modal screens have it by default.
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+local ui = kulisa.ui
+local message = ui.signal("Use the arrow keys and Enter.")
+
+local function item(name, first)
+    return ui.button({
+        width = 420, padding = { 16, 32 }, autofocus = first,
+        background = "#2b3a4a", hover_background = "#ff6a3d",
+        on_click = function()
+            message:set("You picked " .. name .. ".")
+        end,
+        ui.text({ text = name, size = 44 }),
+    })
+end
+
+ui.screen("menu", function()
+    return ui.box({
+        ui.column({
+            anchor = "center", align = "center", gap = 16,
+            ui.text({ text = message, size = 44, margin = 24 }),
+            item("New game", true),
+            item("Load"),
+            item("Settings"),
+        }),
+    })
+end, { nav = true })
+
+ui.show("menu")
+```
+
+One widget has the **focus**: it looks as if the mouse were over it, and it is the one that Enter
+presses.
+
+- The arrow keys, the d-pad and the left stick move the focus to the nearest button or slider in that
+  direction. Holding them repeats.
+- Enter, Space and A press the focused button.
+- On a slider, left and right change the value (up and down on a vertical one): by its `step`, or by a
+  twentieth of its range.
+- Page Up and Page Down scroll the list the focus is in. When there is nothing to focus, the arrow keys
+  scroll the screen's list.
+
+The topmost screen with `nav` takes all of these, and they do not reach your `key` and `pad_press`
+handlers.
+
+The focus appears at the first arrow key, d-pad or stick press: on the widget with
+`autofocus = true`, or else on the first one. Until then, Enter, Space and A do nothing to the screen,
+because they also continue the story. From then on, every screen that opens has a focus right away. Using
+the mouse or a finger takes it away again.
+
+| Function | Does |
+|---|---|
+| `ui.focus(name, id)` | Puts the focus on a widget. → whether it could. |
+| `ui.focused()` | → the screen's name and the widget's `id`, or nil. |
+| `ui.focused_text()` | → what the focused widget says, to [read it aloud](../languages/#speech). |
+| `ui.unfocus()` | Takes the focus away. |
+
+<Aside type="tip">
+Put colors, sizes and buttons that many screens share into one file and `require` it. The templates do
+this in `ui/style.luau`.
+</Aside>

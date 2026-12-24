@@ -1,0 +1,118 @@
+---
+title: Game settings
+description: Every setting in kulisa.toml, from the title and the screen's shape to icons, store ids and signing keys.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+`kulisa.toml`, in the game's folder, holds what the engine and `kulisa build` need to know before
+any script runs: the title, the screen's shape, the store ids. All of it is optional.
+
+```toml
+[game]
+id = "cat_tales"         # the save folder and app ids: letters, digits, _ and -
+title = "Cat Tales"      # the window's title and the app's name
+version = "1.0.0"        # the version players see
+build = 1                # a whole number; raise it for every store upload
+icon = "icon.png"        # the app's icon; icon.png is the default
+language = "en"          # the language you write the game in
+language_name = "English"
+
+[display]                # the same settings as kulisa.display{}
+width = 1920
+height = 1080
+scale = "expand"
+aspect = ["4:3", "21:9"]
+orientation = "landscape"  # phones and tablets lock to it
+phone = { width = 1080, height = 1920, orientation = "portrait" }
+
+[window]                 # desktop
+size = [1280, 720]       # in logical pixels; by default 1280 wide in the design's shape
+fullscreen = false
+background = "#000000"   # the web page behind the game
+
+[quality]
+tier = "auto"            # or "low", "medium", "high"
+```
+
+[Display and window](../display/) explains `[display]` and `[quality]`, and
+[Languages and speech](../languages/) the two language settings.
+
+<Aside type="caution" title="Keep the id">
+`id` names the folder with the player's saves. `kulisa new` makes one from your game's name. Change
+it before your first release if you like, but not after: players would lose their saves.
+</Aside>
+
+## How the file is written
+
+The format is TOML, or the part of it that settings need:
+
+- `[name]` starts a section, and `key = value` sets something in it.
+- A value is a text in quotes, a number, `true` or `false`, a list `[1, 2]`, or a small table
+  `{ a = 1, b = 2 }`.
+- `#` starts a comment.
+
+An error names the line and column, and shows in the game's window.
+
+## The icon
+
+`icon` is a square PNG, best at 1024×1024 pixels. The window and the taskbar show it, and
+`kulisa build` makes the icons for Windows, macOS, Android, iOS and web pages from it. Without one,
+each system shows its default icon.
+
+## Stores and signing
+
+You need these only when you [build](../../start/building/) for a store. That page explains where
+each value comes from. `version` and `build` from `[game]` become `versionName` and `versionCode` on
+Android, and `CFBundleShortVersionString` and `CFBundleVersion` on Apple systems.
+
+```toml
+[android]
+package = "com.example.cattales"   # by default dev.kulisa.<id>
+keystore = "../keys/upload.jks"    # the release key, starting from the game's folder
+key_alias = "upload"
+
+[ios]
+bundle_id = "com.example.cattales" # by default dev.kulisa.<id>
+identity = "Apple Distribution: Your Name (TEAMID)"
+provisioning_profile = "../keys/cat-tales.mobileprovision"
+
+[macos]
+bundle_id = "com.example.cattales" # by default the one for iOS
+identity = "Developer ID Application: Your Name (TEAMID)"
+notary_profile = "cat-tales"       # from `xcrun notarytool store-credentials`
+
+[steam]
+app_id = 480                       # connects to Steam on desktop, see the Steam page
+sdk = "../steamworks"              # the Steamworks SDK folder
+```
+
+<Aside type="caution" title="No passwords here">
+`kulisa.toml` ships inside the game, so anyone can read it. The passwords of an Android key come
+from the environment variables `KULISA_KEYSTORE_PASSWORD` and `KULISA_KEY_PASSWORD`. Key files that
+lie in the game's folder by accident (`.jks`, `.keystore`, `.p12`, `.pfx`, `.p8`, `.pem`, `.key`,
+`.mobileprovision`) are never packed.
+</Aside>
+
+## Your own settings
+
+You can add sections of your own. Scripts see the whole file as `kulisa.config`, which is
+read-only.
+
+```toml title="kulisa.toml"
+[game]
+id = "sketch"
+title = "Sketch"
+
+[credits]
+writing = "Mila"
+art = ["Ren", "Sora"]
+```
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+
+local credits = kulisa.config.credits
+kulisa.text({ text = "Writing: " .. credits.writing, x = 60, y = 40, size = 48 })
+kulisa.text({ text = "Art: " .. table.concat(credits.art, ", "), x = 60, y = 110, size = 48 })
+```

@@ -1,4 +1,5 @@
-//! The `kulisa` table: everything a game script can do. Documented in docs/API.md.
+//! The `kulisa` table: everything a game script can do. Documented on the website
+//! (`site/src/content/docs/api/`).
 
 use std::sync::Arc;
 

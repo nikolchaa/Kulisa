@@ -1,0 +1,283 @@
+---
+title: Running the story
+description: How a script plays a story file - the events it answers, the story's variables, functions for stories, and rolling back.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+The engine reads your [story files](../../story/) and always knows what comes next. It never draws any of it.
+It sends **events**, like "Mila says this" or "the player has to choose", and your scripts decide what that
+looks like.
+
+The [templates](../../guides/templates/) already do all of this. Read on when you want to change how they do
+it, or to write a game that looks like none of them.
+
+## A small story player
+
+This is a complete story player in one file. It shows lines, choices and backgrounds, and the mouse wheel
+goes back. First, a story for it:
+
+```kulisa title="story/script.kulisa"
+define mila = Character("Mila", { color = "#f2948a" })
+default coins = 10
+default bag = {}
+
+label start:
+    scene bg kitchen
+    mila "Good morning! You have [coins] coins."
+    menu:
+        mila "What do you want to do?"
+        "Buy a map" if coins >= 3:
+            $ coins -= 3
+            $ give("map")
+            mila "Here you are."
+        "Look around":
+            scene bg playroom
+            "It is quiet in here."
+    jump start
+```
+
+The player goes into a file of its own, because the next examples use it too:
+
+```luau title="lib/player.luau"
+local ui = kulisa.ui
+
+local background = kulisa.sprite({ width = 1920, height = 1280, y = -100, visible = false })
+local line = ui.signal({ text = "" })
+local choices = ui.signal({})
+
+ui.screen("talk", function()
+    local buttons = {}
+    for _, item in choices() do
+        table.insert(buttons, ui.button({
+            width = 800, padding = 20, background = "#24324a", hover_background = "#ff6a3d",
+            on_click = function()
+                kulisa.story.choose(item.index)
+            end,
+            ui.text({ text = item.text, size = 40 }),
+        }))
+    end
+    local who = line().who
+    return ui.box({
+        ui.column({ anchor = "center", gap = 16, buttons }),
+        ui.column({
+            anchor = "bottom", width = 1500, height = 240, margin = 40, padding = 32, background = "#101820e0",
+            who and ui.text({ text = who.name, color = who.color, size = 36 }),
+            ui.text({ text = line().text, size = 44 }),
+        }),
+    })
+end)
+ui.show("talk")
+
+-- Somebody speaks.
+kulisa.on("say", function(new_line)
+    line:set(new_line)
+    choices:set({})
+end)
+
+-- The player has to choose. A menu can have a line of its own.
+kulisa.on("menu", function(items, caption)
+    line:set(caption or line:peek())
+    choices:set(items)
+end)
+
+-- `scene bg kitchen` sends the words "bg" and "kitchen".
+local function show_background(words)
+    background.visible = words ~= nil
+    if words then
+        background.image = "images/" .. table.concat(words, " ") .. ".png"
+    end
+end
+
+kulisa.on("stage", function(change)
+    if change.kind == "scene" then
+        show_background(change.image)
+    end
+end)
+
+-- The story jumped to another place: put everything back.
+kulisa.on("restore", function(stage)
+    show_background(stage.scene)
+end)
+
+-- A click goes on. The wheel goes back and forward again.
+kulisa.on("tap", function()
+    kulisa.story.next()
+end)
+kulisa.on("wheel", function(lines)
+    if lines > 0 then
+        kulisa.story.rollback()
+    else
+        kulisa.story.roll_forward()
+    end
+end)
+```
+
+`main.luau` starts it, and gives the story the function `give` that it calls:
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+require("lib/player")
+
+function give(item)
+    table.insert(kulisa.story.vars().bag, item)
+end
+
+kulisa.story.load()
+kulisa.story.start()
+```
+
+`load` reads the story files, and `start` begins at `label start`. The engine sends one event after another
+until the story has to wait for the player. Then it waits until your script calls `next` or `choose`.
+
+## Story events
+
+| Event | Your function gets | The story |
+|---|---|---|
+| `say` | a [line](#lines) | shows a line. Show it, and call `next()` when the player is ready. |
+| `menu` | `items, caption` | lets the player choose. `items` is a list of `{ index, text, chosen }`: `chosen` is true when the player has picked it before, in any playthrough. `caption` is a line, or nil. Call `choose(index)`. |
+| `input` | `prompt, value` | asks the player to type. `prompt` is a line that also has `var`, the name of the variable it fills. `value` is what that variable holds now. Call `answer(text)`. |
+| `pause` | `secs` | waits. It goes on by itself after `secs` seconds. When `secs` is nil, call `next()` after a click. |
+| `movie` | `file` | plays a [video](../sound/#over-everything-a-cutscene). Call `next()` when it is over. |
+| `stage` | a [change](#the-stage) | changes the pictures. |
+| `restore` | the whole [stage](#the-stage) | jumped, because of a rollback or a loaded save. The line of the new place follows as `say`, `menu` or `input`. |
+| `end` | | is over. |
+
+Music and sounds need no handler: the engine plays what `play` and `stop` lines say. Choices whose condition
+is false are not in `items`, so use an item's `index`, not its place in the list.
+
+### Lines
+
+| Field | Is |
+|---|---|
+| `text` | The text, with its [markup](../nodes/#markup). `[coins]` and the like are already filled in. |
+| `who` | A copy of the speaker's `Character` options, like `name` and `color`, plus `id`, its name in the story. Nil for the narrator. |
+| `seen` | Whether the player has read this line before, in any playthrough. For "skip what I have read". |
+| `replay` | True when the same line comes again because the [language](../languages/) changed. |
+
+### The stage
+
+`kind` tells you which line of the story it was:
+
+| `kind` | Other fields |
+|---|---|
+| `"scene"` | `image`: the words after `scene`, as a list, or nil for an empty stage. `with`: the transition's name. |
+| `"show"` | `image`: the words, the character's tag first. `earlier`: looks from earlier `show` lines that still count, see below. `at`: the position. `with`. |
+| `"hide"` | `tag`, `with`. |
+| `"with"` | `with`. A `with` line of its own. |
+| `"animate"` | `tag`, and `transform`: the [animation's](../../story/stage/#animation) name, or nil to stop. |
+
+The words are only names. Your script decides which picture belongs to them: the template looks for
+`images/` + the words + `.png`.
+
+`earlier` is for characters built from parts. After `show mila happy` and `show mila hat`, the second event
+has `image = { "mila", "hat" }` and `earlier = { "happy" }`. It holds the looks since the character came on
+stage, the oldest first, without those that `image` has. Apply them before the ones in `image`. After
+`show mila -hat`, `image` holds what is left.
+
+A line with a look, like `mila happy "Hi!"`, sends a `show` before its `say` when Mila is on the stage.
+
+`with` names a transition, and drawing it is up to you, too. The engine helps: it keeps a picture of the
+screen from before the change, and [`kulisa.screen:transition`](../shaders/#transitions) fades from it.
+
+`restore` and `kulisa.story.stage()` give you everything at once:
+
+| Field | Is |
+|---|---|
+| `scene` | The words of the last `scene`, or nil. |
+| `shown` | A list of `{ image, earlier, at, anim }`, one for each character. `anim` is the running animation's name. |
+| `tracks` | The playing music and sounds. The engine has already restored them. |
+| `looks` | `looks[tag]` is the looks that lines gave somebody who is not on the stage. For a portrait beside the text box. |
+| `kept` | What comes back after a line with an `@` look. |
+
+## Functions
+
+| Function | Does |
+|---|---|
+| `kulisa.story.load(files?)` | Reads the story files: a list of names, or every `.kulisa` file in the game. A mistake in one is an error with its file and line. |
+| `kulisa.story.start(label?)` | Begins at a label. `start` without one. |
+| `kulisa.story.next()` | Goes on after a line, a pause or a movie. → false when the story waits for a choice or an answer, or is over. |
+| `kulisa.story.choose(index)` | Picks a choice of a `menu`. |
+| `kulisa.story.answer(text)` | Answers an `input`. The text is stored as text and never run as code. |
+| `kulisa.story.rollback()` | Goes back to the line before. → whether it could. |
+| `kulisa.story.roll_forward()` | Goes forward again after a rollback. → whether it could. |
+| `kulisa.story.can_rollback()`, `can_roll_forward()` | → whether that is possible now. For graying out a button. |
+| `kulisa.story.block_rollback()` | The player cannot go back past this line. |
+| `kulisa.story.ended()` | → whether the story is over. |
+| `kulisa.story.seen()` | → whether the player had read the current line before. |
+| `kulisa.story.stage()` | → the whole [stage](#the-stage). |
+| `kulisa.story.transform(name)` | → an animation of the story, ready for [`kulisa.animate`](../animation/#longer-animations-animate). |
+| `kulisa.story.upcoming(opts?)` | → pictures the story may need soon, see [below](#load-pictures-early). |
+
+Read lines, picked choices and the `persistent` table are remembered between runs only after
+[`kulisa.save.setup`](../saves/).
+
+## Variables
+
+`kulisa.story.vars()` gives you the story's variables as a table. Read them to show them, and change them as
+`give` does above. Screens are built again after every step of the story, so they can use the variables
+directly. This `main.luau` adds a line with the coins and the bag to the player from above:
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+require("lib/player")
+local ui = kulisa.ui
+
+function give(item)
+    table.insert(kulisa.story.vars().bag, item)
+end
+
+kulisa.story.load()
+kulisa.story.start()
+
+ui.screen("status", function()
+    local vars = kulisa.story.vars()
+    return ui.row({
+        width = "fill", height = 88, padding = { 0, 40 }, gap = 60, align = "center", background = "#101820e0",
+        ui.text({ text = "Coins: " .. vars.coins, size = 40 }),
+        ui.text({ text = "Bag: " .. table.concat(vars.bag, ", "), size = 40 }),
+    })
+end)
+ui.show("status")
+```
+
+| Function | Does |
+|---|---|
+| `kulisa.story.vars()` | → the table of variables. They are saved and rolled back with the story. |
+| `kulisa.story.define(name, value)` | Makes a constant for stories, like a `define` line. |
+| `kulisa.story.persistent()` | → the story's [`persistent` table](../../story/variables/#kept-across-playthroughs-persistent): what outlives playthroughs and saves and is not rolled back. Text, numbers, true and false, and tables of them. |
+
+Stories can call every function your scripts make global, as `give` is here. While a `$` line or a condition
+runs, the story is busy. A function it calls can use `vars` and `persistent`, but not `next`, `choose` or the
+other functions from above. Put those into `kulisa.after(0, ...)`, which runs them right after:
+
+```luau
+function leave_town()
+    kulisa.after(0, function()
+        kulisa.story.start("road")
+    end)
+end
+```
+
+## Load pictures early
+
+A large picture takes a moment to load, and the game could stand still for that long.
+`kulisa.story.upcoming()` looks ahead and gives you the words of every `scene` and `show` the story may reach
+soon. Give the files to [`kulisa.preload`](../files/), which loads them in the background:
+
+```luau
+kulisa.on("say", function()
+    for _, words in kulisa.story.upcoming() do
+        kulisa.preload("images/" .. table.concat(words, " ") .. ".png")
+    end
+end)
+```
+
+It follows jumps, calls and both sides of every condition and choice, the nearest pictures first.
+`upcoming({ ops = 200 })` looks further ahead than the usual 64 steps, and `upcoming({ label = "road" })`
+looks from the start of a label.
+
+<Aside type="tip" title="The full version">
+`game/flow.luau` and `game/stage.luau` of the `classic-vn` template handle every event on this page:
+characters, transitions, videos, skipping and auto-forward. Look there for a tested way to do something.
+</Aside>

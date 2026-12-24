@@ -1,0 +1,177 @@
+---
+title: Animation and time
+description: Tweens, eases, waiting, timers, longer animations and sprite sheets.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+## Tweens
+
+A **tween** changes a property little by little, from what it is now to the value you give.
+`node:tween(props, opts)` starts one, and your code goes on at once.
+
+```luau title="main.luau"
+local cat = kulisa.sprite({
+    image = "images/kitty happy.png", x = 500, y = 700, center = true, opacity = 0,
+})
+
+cat:tween({ opacity = 1 }, 0.5)
+cat:tween({ x = 1400, rotation = 0.2 }, { time = 1.5, delay = 0.5, ease = "in_out_cubic" })
+```
+
+You can animate `x`, `y`, `rotation`, `scale`, `scale_x`, `scale_y`, `opacity` and `tint`, and
+[the camera](../nodes/#layers-and-the-camera). The second value is a time in seconds, or a table:
+
+| Option | Meaning |
+|---|---|
+| `time` | How long it takes, in seconds. |
+| `ease` | How the speed changes on the way, see below. Without one the speed stays the same. |
+| `delay` | Seconds to wait before it starts. |
+| `["repeat"]` | How many times to play it again; `-1` repeats forever. The brackets and quotes are needed because `repeat` is a word of the Luau language. |
+| `yoyo` | `true`: every second time, it plays backwards. |
+
+`node:tween` gives back a handle: `tween.done` is true when it has finished, and `tween:cancel()` stops
+it where it is. When a new tween animates a property that an older one is still changing, the new one
+takes that property over.
+
+## Eases
+
+An **ease** makes a movement look natural: it starts slowly, slows down at the end, or goes a little too
+far and comes back. This shows all of them at once:
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+
+local eases = {
+    "linear", "in_quad", "out_quad", "in_out_quad", "in_cubic", "out_cubic", "in_out_cubic", "in_sine",
+    "out_sine", "in_out_sine", "in_back", "out_back", "in_out_back", "out_elastic", "out_bounce",
+}
+
+for i, ease in eases do
+    local y = 50 + (i - 1) * 66
+    kulisa.text({ text = ease, x = 60, y = y, size = 34 })
+    local dot = kulisa.sprite({ x = 440, y = y, width = 44, height = 44, tint = "#ff6a3d" })
+    dot:tween({ x = 1700 }, { time = 1.5, ease = ease, delay = 0.5, ["repeat"] = -1, yoyo = true })
+end
+```
+
+`out_quad` and `out_cubic` suit most things that come in, `in_out_sine` suits things that sway, and
+`out_back` gives a small bounce.
+
+## Tasks: code that waits
+
+A handler can't wait: the whole game would stand still. A **task** can. `kulisa.spawn(fn, ...)` runs
+a function as a task, next to everything else, and hands it the extra values.
+
+```luau title="main.luau"
+local cat = kulisa.sprite({ image = "images/kitty neutral.png", x = 960, y = 1400, center = true })
+
+kulisa.spawn(function()
+    kulisa.await(cat:tween({ y = 700 }, { time = 0.6, ease = "out_back" }))
+    kulisa.wait(1)
+    cat.image = "images/kitty happy.png"
+    for _ = 1, 3 do
+        kulisa.await(cat:tween({ rotation = 0.1 }, 0.1))
+        kulisa.await(cat:tween({ rotation = -0.1 }, 0.1))
+    end
+    cat:tween({ rotation = 0 }, 0.1)
+end)
+```
+
+| Function | Does |
+|---|---|
+| `kulisa.spawn(fn, ...)` | Starts a task. → `true`, or `false` and the error when its first step fails. |
+| `kulisa.wait(secs)` | Waits. `kulisa.wait(0)` waits for the next frame. |
+| `kulisa.await(handle)` | Waits until a tween, timer, animation or anything else with a `done` has finished. |
+| `kulisa.await(fn)` | Waits until `fn()` returns true. |
+
+`wait` and `await` work only inside a task. `main.luau` itself runs as one, so you can use them there
+too.
+
+## Timers
+
+`kulisa.after(secs, fn)` calls a function once, later. `kulisa.every(secs, fn)` calls it again and
+again, at most once per frame.
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+local label = kulisa.text({ text = "10", x = 860, y = 400, size = 200 })
+
+local left = 10
+local clock = kulisa.every(1, function()
+    left -= 1
+    label.text = tostring(left)
+end)
+
+kulisa.after(10, function()
+    clock.cancel()
+    label.text = "Go!"
+end)
+```
+
+Both give back a handle: `timer.cancel()` stops it, and `timer.done` is true once it was cancelled, or
+once an `after` has fired.
+
+To do something on every single frame, use the [`update` event](../input/#events).
+
+## Longer animations: `animate`
+
+`kulisa.animate(node, animation, opts?)` plays several steps, one after another. Each step moves some
+properties at the same time:
+
+```luau title="main.luau"
+local cat = kulisa.sprite({ image = "images/kitty happy.png", x = 960, y = 760, center = true })
+
+kulisa.animate(cat, {
+    steps = {
+        { props = { y = -160, scale_y = 1.05 }, time = 0.35, ease = "out_quad" },
+        { props = { y = 0, scale_y = 0.95 }, time = 0.3, ease = "in_quad" },
+        { props = { scale_y = 1 }, time = 0.1 },
+        { props = {}, time = 0.6 },
+    },
+    times = 0,
+})
+```
+
+- Every step needs a `time`. A step with 0 jumps, and one with empty `props` only waits.
+- `x`, `y` and `rotation` count from where the node was when you started. `scale`, `scale_x` and
+  `scale_y` multiply what it had. `opacity` is the value itself.
+- `times` is how often to play all the steps: 1 when you leave it out, 0 for forever.
+- `{ instant = true }` as `opts` jumps to the end. An animation that loops forever then does nothing.
+- `kulisa.animate` gives back a handle with `done` and `cancel(reset?)`. Write it with a dot:
+  `handle.cancel(true)` stops and puts the node back, `handle.cancel()` leaves it where it is.
+
+Instead of a table, you can name a [`transform` from the story](../../story/stage/#animation):
+`kulisa.animate(cat, "bob")`. `kulisa.story.transform("bob")` gives you its table.
+
+## Sprite sheets: `frames`
+
+A **sprite sheet** is one image with many small pictures in rows and columns.
+`kulisa.frames(sprite, opts)` shows one of them at a time and gives the sprite the size of one. The
+pictures are numbered from 1, across and then down.
+
+| Option | Meaning |
+|---|---|
+| `cols`, `rows` | How many pictures there are across and down. |
+| `fps` | Pictures per second. Without it nothing plays, and you choose with `show`. |
+| `from`, `to` | The first and last picture to play. All of them if you leave these out. |
+| `loop` | `false` stops at the last one. |
+
+The kitchen is no sprite sheet, but cutting it into 4×3 pieces shows what happens:
+
+```luau title="main.luau"
+local piece = kulisa.sprite({ image = "images/bg kitchen.png", x = 780, y = 390 })
+local sheet = kulisa.frames(piece, { cols = 4, rows = 3, fps = 3 })
+
+kulisa.on("tap", function()
+    sheet.stop()
+    sheet.show(6)
+end)
+```
+
+The handle has `frame` (the number now), `done`, `show(n)` and `stop()`. Write these with a dot too.
+
+<Aside type="tip">
+Characters in a story can use sprite sheets without any code: in the classic-vn template, list them in
+`config.sheets`.
+</Aside>

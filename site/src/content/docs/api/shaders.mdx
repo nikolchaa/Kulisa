@@ -1,0 +1,251 @@
+---
+title: Shaders and transitions
+description: Writing shaders for pictures, effects for the whole screen like a glow, and transitions between scenes.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+A **shader** is a small program that runs on the graphics card and works out the color of every pixel.
+Shaders make water ripple, corners darken, lamps glow and scenes melt into each other. Kulisa's shaders are
+written in **WGSL**, a language made for the web; [Tour of WGSL](https://google.github.io/tour-of-wgsl/)
+teaches it.
+
+You don't need to write one to use one. The `classic-vn` template comes with
+[transitions](#transitions) in its `shaders/` folder, and the ones on this page are ready to copy.
+
+## A shader on a picture
+
+A shader is a text file with a function called `fragment`. It gets a place in the picture, and gives back the
+color for it.
+
+```wgsl title="shaders/wave.wgsl"
+// Ripples like water. p.x: how far, p.y: how many waves, p.z: how fast.
+fn fragment(in: VertexOut) -> vec4<f32> {
+    let p = params.p[0];
+    let shift = sin(in.uv.y * p.y + globals.time * p.z) * p.x;
+    return textureSample(tex, samp, in.uv + vec2<f32>(shift, 0.0)) * in.color;
+}
+```
+
+Load it, and give it to a [node](../nodes/) with the numbers it needs:
+
+```luau title="main.luau"
+local wave = kulisa.load_shader("shaders/wave.wgsl")
+local room = kulisa.sprite({
+    image = "images/bg playroom.png", width = 1920, height = 1420, y = -170,
+    shader = wave, params = { 0.01, 20, 2 },
+})
+
+-- A click makes the waves larger. `params` is always set as a whole.
+kulisa.on("tap", function()
+    room.params = { 0.04, 20, 2 }
+end)
+```
+
+| Property | Is |
+|---|---|
+| `shader` | A shader from `kulisa.load_shader`. |
+| `params` | Up to 16 numbers for it. |
+| `mask` | A second picture for it. |
+
+This is what a shader can use:
+
+| Name | Is |
+|---|---|
+| `in.uv` | The place in the picture: `x` and `y` from 0 to 1. |
+| `in.color` | The node's `tint` and `opacity`. Multiply with it, or they have no effect. |
+| `in.pixel` | The place on the screen, in pixels. |
+| `in.data` | Four numbers from a [mesh](../meshes/#data-for-shaders) or a [particle](../particles/#shaders-for-particles). Otherwise zeros. |
+| `tex`, `samp` | The picture. `textureSample(tex, samp, in.uv)` reads a color from it. |
+| `mask_tex`, `mask_samp` | The `mask` picture. White when there is none. |
+| `params.p[0]` to `params.p[3]` | The 16 numbers, in four groups of four. `params.p[0].x` is the first. |
+| `globals.time` | Seconds since the game started. |
+| `globals.resolution` | The size of what is being drawn, in pixels. |
+
+- Colors are **linear** (twice the number is twice the light) and **premultiplied** (already multiplied by
+  their opacity). To fade a color out, multiply all four of its numbers.
+- `in.uv` runs from 0 to 1 over the picture whatever its size, so a shader can also paint something from
+  nothing: use a sprite without an `image`. Reading outside 0 to 1 repeats the color at the edge.
+
+A file can also have a function called `vertex`, which moves the corners of what is drawn. This one lets a
+picture float up and down. `pos` is in pixels, and `kulisa_vertex` does the rest:
+
+```wgsl
+fn vertex(in: VertexIn) -> VertexOut {
+    var moved = in;
+    moved.pos.y += sin(globals.time * 2.0) * 20.0;
+    return kulisa_vertex(moved);
+}
+```
+
+A mistake in a shader is an error with its line. While you work, a changed shader is
+[loaded again](../live-reload/) at once.
+
+## Effects
+
+An **effect** is a shader that changes a finished picture instead of drawing one node. `tex` is that picture.
+Put effects on the whole screen, on a [layer](../nodes/#layers-and-the-camera) or on a
+[target](../nodes/#targets-a-scene-inside-a-picture):
+
+```wgsl title="shaders/vignette.wgsl"
+// Dark corners. p.x: where the dark begins, p.y: where it is darkest, p.z: how dark.
+fn fragment(in: VertexOut) -> vec4<f32> {
+    let p = params.p[0];
+    let color = textureSample(tex, samp, in.uv);
+    let dark = smoothstep(p.x, p.y, distance(in.uv, vec2<f32>(0.5))) * p.z;
+    return vec4<f32>(color.rgb * (1.0 - dark), color.a);
+}
+```
+
+```luau title="main.luau"
+kulisa.sprite({ image = "images/bg kitchen.png", width = 1920, height = 1280, y = -100 })
+
+local vignette = kulisa.load_shader("shaders/vignette.wgsl")
+kulisa.screen.effects = {
+    { shader = vignette, params = { 0.3, 0.75, 0.9 } },
+}
+
+-- A click turns it off.
+kulisa.on("tap", function()
+    kulisa.screen.effects = {}
+end)
+```
+
+`effects` is a list. Each effect gets what the one before it made. An effect without options can be written
+as the shader alone: `effects = { vignette }`.
+
+| Option | Meaning |
+|---|---|
+| `shader` | The shader. |
+| `params` | Up to 16 numbers. |
+| `scale` | Works on a smaller picture: 0.5 is half as wide and high, and four times cheaper. Right for anything blurry. The last effect always writes the full size. |
+| `input` | What `tex` is. Normally the result of the effect before. `"source"` is the picture before any effect, and a number is the result of that effect in the list, from 1. |
+| `mask` | A second picture, `mask_tex`: a file, `"source"`, or the number of an earlier effect. |
+
+### A glow
+
+Some effects take several steps. A glow keeps only the bright parts of the picture, blurs them, and adds them
+back on top:
+
+```wgsl title="shaders/bright.wgsl"
+// Keeps what is brighter than p.x.
+fn fragment(in: VertexOut) -> vec4<f32> {
+    let color = textureSample(tex, samp, in.uv);
+    let light = max(color.r, max(color.g, color.b));
+    return color * smoothstep(params.p[0].x, params.p[0].x + 0.2, light);
+}
+```
+
+```wgsl title="shaders/blur.wgsl"
+// Mixes every pixel with the eight around it.
+fn fragment(in: VertexOut) -> vec4<f32> {
+    let pixel = 1.0 / globals.resolution;
+    var sum = vec4<f32>(0.0);
+    for (var x = -1.0; x <= 1.0; x += 1.0) {
+        for (var y = -1.0; y <= 1.0; y += 1.0) {
+            sum += textureSampleLevel(tex, samp, in.uv + vec2<f32>(x, y) * pixel, 0.0);
+        }
+    }
+    return sum / 9.0;
+}
+```
+
+```wgsl title="shaders/glow.wgsl"
+// Adds the blurred light (tex) to the picture (mask_tex). p.x: how much.
+fn fragment(in: VertexOut) -> vec4<f32> {
+    let light = textureSample(tex, samp, in.uv);
+    let picture = textureSample(mask_tex, mask_samp, in.uv);
+    return picture + light * params.p[0].x;
+}
+```
+
+```luau title="main.luau"
+kulisa.sprite({ image = "images/bg kitchen.png", width = 1920, height = 1280, y = -100 })
+
+local bright = kulisa.load_shader("shaders/bright.wgsl")
+local blur = kulisa.load_shader("shaders/blur.wgsl")
+local glow = kulisa.load_shader("shaders/glow.wgsl")
+
+kulisa.screen.effects = {
+    { shader = bright, scale = 0.5, params = { 0.6 } },     -- 1: the bright parts, half the size
+    { shader = blur, scale = 0.25 },                        -- 2: smaller and softer
+    { shader = blur, scale = 0.125 },                       -- 3: and again
+    { shader = blur, scale = 0.25 },                        -- 4: back up
+    { shader = glow, mask = "source", params = { 0.8 } },   -- the picture and the light
+}
+```
+
+Every effect costs time on the graphics card, most of all on phones. Leave expensive ones out when
+[`kulisa.quality.tier`](../display/#quality) is `"low"`.
+
+## Transitions
+
+A **transition** leads from one picture of the screen to the next. The engine keeps a picture of the old
+screen, lays it over the new one, and a shader takes it away.
+
+```luau title="main.luau"
+local rooms = { "images/bg kitchen.png", "images/bg playroom.png" }
+local at = 1
+local room = kulisa.sprite({ image = rooms[at], width = 1920, height = 1280, y = -100 })
+
+kulisa.on("tap", function()
+    -- Keep the old screen, change the scene, and lead over.
+    kulisa.screen:freeze()
+    at = at % #rooms + 1
+    room.image = rooms[at]
+    kulisa.screen:transition({
+        shader = "shaders/wipe.wgsl", time = 1.2, ease = "in_out_sine", params = { 5, 0.2 },
+    })
+end)
+```
+
+`kulisa.screen:freeze()` keeps the screen as it is now. `kulisa.screen:transition(opts)` starts, and gives
+back a handle with `done` and `skip()`. A new transition ends the one that is running. Without a `freeze`
+before it, it starts from the screen of this moment.
+
+| Option | Meaning |
+|---|---|
+| `shader` | A shader, or its file name. |
+| `time` | In seconds. 0.5 by default. |
+| `ease` | One of the [eases](../animation/#eases). `"linear"` by default. |
+| `params` | Up to 15 numbers, from `params.p[0].y` on. |
+| `mask` | A picture for `mask_tex`. With a gradient, the scene changes in the order of its brightness. |
+
+In the shader, `tex` is the old screen, and `params.p[0].x` grows from 0 to 1. What you give back lies over
+the new scene, so the simplest transition fades the old one out:
+
+```wgsl title="shaders/crossfade.wgsl"
+fn fragment(in: VertexOut) -> vec4<f32> {
+    return textureSample(tex, samp, in.uv) * (1.0 - params.p[0].x);
+}
+```
+
+The `classic-vn` template comes with three:
+
+| File | Is | `params` |
+|---|---|---|
+| `shaders/dissolve.wgsl` | The fade above. | |
+| `shaders/fade.wgsl` | Fades to a color, and from it to the new scene. | red, green and blue |
+| `shaders/wipe.wgsl` | Sweeps over the screen. | The way: 0 right, 1 left, 2 down, 3 up, 4 follows the `mask`, 5 a swirl. Then how soft the edge is. |
+
+### Transitions in the story
+
+For `scene bg kitchen with dissolve`, the engine freezes the screen for you, before the scene changes. Your
+`stage` handler only starts the transition, when the event has a `with`:
+
+```luau
+kulisa.on("stage", function(change)
+    -- ... change the scene ...
+    if change.with == "dissolve" then
+        kulisa.screen:transition({ shader = "shaders/dissolve.wgsl", time = 0.5 })
+    end
+end)
+```
+
+A `with` of its own line leads over from the last thing the player saw: everything that changed since then
+appears together.
+
+<Aside type="tip" title="Your own transitions in the template">
+In `classic-vn`, add a name to `config.transitions` in `game/config.luau`, and the story can use it after
+`with`. See [Templates](../../guides/templates/).
+</Aside>

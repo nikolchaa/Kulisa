@@ -1,0 +1,243 @@
+---
+title: Saves and data
+description: Saving and loading from scripts, pictures for saves, script data that rolls back, settings that outlive saves, and saves from older versions.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+There are three places to keep things. Which one is right depends on how long they should last:
+
+| You want to keep | Put it in | Goes back with a rollback or a load |
+|---|---|---|
+| where the player is, coins, friendships, choices | a [story variable](../story/#variables). A save keeps them without any work. | yes |
+| something only your scripts know, like the pages of a diary | [`kulisa.state`](#script-data-that-rolls-back) | yes |
+| settings, unlocked pictures, endings seen | [`kulisa.persist`](#data-that-outlives-saves) | no |
+
+Call `kulisa.save.setup()` once, near the top of `main.luau`. It opens the game's folder for saves, and
+nothing on this page works before it.
+
+## Save and load
+
+The examples use `lib/player.luau`, the small [story player](../story/#a-small-story-player) from the page
+before. Give it a story that counts something:
+
+```kulisa title="story/script.kulisa"
+default apples = 0
+
+label start:
+    scene bg kitchen
+    "You have [apples] apples."
+    $ apples += 1
+    "You find another one."
+    jump start
+```
+
+F5 saves, F9 loads:
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+kulisa.save.setup()
+require("lib/player")
+
+kulisa.on("key", function(key)
+    if key == "f5" then
+        kulisa.save.write("quick")
+    elseif key == "f9" and kulisa.save.exists("quick") then
+        kulisa.save.load("quick")
+    end
+end)
+
+kulisa.story.load()
+kulisa.story.start()
+```
+
+A save has a **slot**, which is its name: letters, digits, `_` and `-`. Saving into a slot again replaces what
+was there. Saving works while the story waits for the player: at a line, a choice, a question or a pause.
+
+| Function | Does |
+|---|---|
+| `kulisa.save.setup({ id = , version = })` | Opens the saves. Both are optional. `id` is the name of the folder, normally `id` from [`kulisa.toml`](../settings/). `version` is for [older saves](#saves-from-older-versions). |
+| `kulisa.save.write(slot, opts?)` | Saves the story, and the script data below. |
+| `kulisa.save.load(slot)` | Loads a save. The story sends `restore` and then its line. → the save's `data`. An empty slot is an error, so ask `exists` first. |
+| `kulisa.save.exists(slot)` | → whether there is one. |
+| `kulisa.save.delete(slot)` | Deletes one. |
+| `kulisa.save.list()` | → all saves, sorted by slot. |
+
+| Option of `write` | Meaning |
+|---|---|
+| `title` | A text for the list. Without it, the start of the current line. |
+| `thumbnail` | A picture, see below. |
+| `data` | Anything of your own to store with it: text, numbers, true and false, and tables of them. |
+
+| Field in `list` | Is |
+|---|---|
+| `slot`, `title`, `thumbnail` | What you saved. `thumbnail` is a picture, or nil. |
+| `timestamp` | When, in seconds since 1970. `os.date("%Y-%m-%d %H:%M", save.timestamp)` makes a text of it. |
+| `playtime` | How long the game had been played, in seconds. |
+| `version` | The save version. |
+
+## A picture for each save
+
+`kulisa.screen:capture(width, height)` takes a [picture of the screen](../display/#a-picture-of-the-screen-capture).
+Give it to `write`, and `list` gives it back:
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+kulisa.save.setup()
+require("lib/player")
+local ui = kulisa.ui
+
+ui.screen("saves", function()
+    local cards = {}
+    for _, save in kulisa.save.list() do
+        table.insert(cards, ui.button({
+            layout = "column", gap = 12, padding = 16, background = "#24324a", hover_background = "#ff6a3d",
+            on_click = function()
+                ui.hide("saves")
+                kulisa.save.load(save.slot)
+            end,
+            save.thumbnail and ui.image({ image = save.thumbnail, width = 384, height = 216 }),
+            ui.text({ text = save.title, size = 28 }),
+            ui.text({ text = os.date("%Y-%m-%d %H:%M", save.timestamp), size = 24, color = "#a8b4c8" }),
+        }))
+    end
+    return ui.box({
+        background = "#101820e0",
+        ui.grid({ anchor = "center", width = 1350, columns = 3, gap = 32, cards }),
+    })
+end, { modal = true })
+
+-- F5 saves into the next free slot. F9 shows all saves.
+kulisa.on("key", function(key)
+    if key == "f5" then
+        local slot = "save" .. (#kulisa.save.list() + 1)
+        kulisa.save.write(slot, { thumbnail = kulisa.screen:capture(384, 216) })
+    elseif key == "f9" then
+        ui.show("saves")
+    elseif key == "escape" then
+        ui.hide("saves")
+    end
+end)
+
+kulisa.story.load()
+kulisa.story.start()
+```
+
+When a menu covers the scene, take the picture just before you open it, and use it when the player saves.
+
+<Aside>
+A picture comes back from the graphics card a moment later, and the save is written then, so saving never
+makes the game stand still. `load`, `list` and `exists` know about the save at once, and closing the game
+waits for it.
+</Aside>
+
+## Script data that rolls back
+
+When a script remembers something that belongs to the story, it has to forget it again when the player rolls
+back or loads an older save. Tell the engine how with `kulisa.state.register`. `save` gives back the data, and
+`load` takes it:
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+kulisa.save.setup()
+require("lib/player")
+
+-- A diary of everything that was said. Turn the wheel up to go back: its last lines go too.
+local label = kulisa.text({ text = "", x = 60, y = 40, size = 36, color = "#2b3a4a" })
+local diary = {}
+
+local function show()
+    label.text = table.concat(diary, "\n")
+end
+
+kulisa.on("say", function(line)
+    table.insert(diary, line.text)
+    show()
+end)
+
+kulisa.state.register("diary", {
+    save = function()
+        return diary
+    end,
+    load = function(data)
+        diary = data or {}
+        show()
+    end,
+})
+
+kulisa.story.load()
+kulisa.story.start()
+```
+
+`data` is nil when a save does not have this data, because it is older than your code. The data can be text,
+numbers, true and false, and tables of them.
+
+Often a story variable is simpler: `kulisa.story.vars().diary` needs none of this.
+
+## Data that outlives saves
+
+`kulisa.persist` keeps data that is not part of any save and never rolls back. The templates keep the player's
+settings in it.
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+kulisa.save.setup()
+
+local stats = kulisa.persist.read("stats") or { starts = 0 }
+stats.starts += 1
+kulisa.persist.write("stats", stats)
+
+kulisa.text({ text = "Times you started this game: " .. stats.starts, x = 60, y = 40, size = 60 })
+```
+
+| Function | Does |
+|---|---|
+| `kulisa.persist.read(name)` | → the data, or nil when there is none yet. |
+| `kulisa.persist.write(name, data)` | Stores it at once. |
+
+The names `seen` and `story` belong to the engine. It keeps the read lines there, and the story's
+[`persistent` table](../../story/variables/#kept-across-playthroughs-persistent), which you reach with
+`kulisa.story.persistent()`.
+
+## Saves from older versions
+
+Small changes to the story [do not break saves](../../story/saves/#editing-the-story-after-release). When you
+change what a variable means, old saves need help. Raise the `version`, and write a function that changes a
+save from the version before:
+
+```luau
+kulisa.save.setup({ version = 2 })
+
+-- Version 1 counted apples. Version 2 has a basket with all kinds of fruit.
+kulisa.save.migrate(1, function(save)
+    local vars = save.story.vars.vars
+    vars.basket = { apples = vars.apples }
+    vars.apples = nil
+end)
+```
+
+`migrate(1, fn)` turns version 1 into version 2. With one function for each step, a very old save goes through
+all of them. The function gets the inside of the save and changes it, or gives back a new one:
+
+| Field | Is |
+|---|---|
+| `save.story.vars.vars` | The story variables. |
+| `save.story.vars.state` | The data from `kulisa.state`, by name. |
+| `save.data` | The `data` you gave to `write`. |
+
+A save from a newer version than the game's own is refused with an error.
+
+## Where saves are
+
+| System | Folder |
+|---|---|
+| Windows | `%APPDATA%\<id>\saves` |
+| macOS | `~/Library/Application Support/<id>/saves` |
+| Linux | `~/.local/share/<id>/saves` |
+| phones and tablets | the app's own storage |
+| web | the browser's `localStorage` |
+
+`<id>` is the game's `id`. Do not change it after a release, or players lose their saves.
+
+On a computer, the environment variable `KULISA_DATA_DIR` moves the saves to another folder. This is useful
+for tests, and for a game on a USB stick.

@@ -1,0 +1,308 @@
+---
+title: Widgets
+description: The parts screens are made of - boxes, texts, buttons, sliders, lists and text fields - and every property they take.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+[Screens](../screens/) are trees of widgets. Each widget is a function that takes one table: properties
+with names, and the widgets inside it as a list.
+
+```luau
+ui.column({
+    gap = 16,                       -- a property
+    ui.text({ text = "First" }),    -- the widgets inside
+    ui.text({ text = "Second" }),
+})
+```
+
+Lists inside the list are fine, and `nil` and `false` are skipped. So
+`has_key and ui.text({ text = "A key" })` shows the text only when `has_key` is true.
+
+| Widget | Is |
+|---|---|
+| `ui.box{}` | A box. The widgets inside lie on top of each other, each at its `anchor`. |
+| `ui.row{}`, `ui.column{}` | Boxes that put the widgets side by side, or below each other. |
+| `ui.grid{}` | Rows of `columns` equal cells. |
+| `ui.spacer{}` | Empty space that takes what is left in a row or column. |
+| `ui.text{}` | Text. `ui.text("Hi", { size = 40 })` is a short form. |
+| `ui.image{}` | A picture. |
+| `ui.button{}` | A box you can press. |
+| `ui.slider{}` | A handle on a track, to choose a number. |
+| `ui.scroll{}` | A window onto something longer: a list, a history. |
+| `ui.input{}` | A text field. |
+| `ui.node{}` | A [node](../nodes/) of your own, placed by the layout. |
+
+## Layout
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+local ui = kulisa.ui
+
+local function tile(color, width, grow)
+    return ui.box({ width = width, grow = grow, height = 120, background = color })
+end
+
+ui.screen("layout", function()
+    return ui.box({
+        ui.column({
+            width = 1200, anchor = "center", gap = 24, padding = 40, background = "#24324a",
+            ui.text({ text = "120 units, then the rest shared 1 to 2", size = 36 }),
+            ui.row({
+                width = "fill", gap = 24,
+                tile("#ff6a3d", 120),
+                tile("#ffb454", "fill"),
+                tile("#7fd1ae", "fill", 2),
+            }),
+            ui.text({ text = "A grid with 4 columns", size = 36 }),
+            ui.grid({
+                width = "fill", columns = 4, gap = 24,
+                tile("#ff6a3d", "fill"),
+                tile("#ffb454", "fill"),
+                tile("#7fd1ae", "fill"),
+                tile("#5b7c99", "fill"),
+                tile("#ff6a3d", "fill"),
+            }),
+        }),
+    })
+end)
+
+ui.show("layout")
+```
+
+These work on every widget:
+
+| Property | Meaning |
+|---|---|
+| `width`, `height` | A number, `"50%"` of the space inside the parent, `"fill"` (all that is left), or `"auto"` (as large as the content, the default). |
+| `grow` | When several widgets in a row or column are `"fill"`, how they share: 2 gets twice as much as 1. |
+| `min_width`, `min_height`, `max_width`, `max_height` | Limits. |
+| `padding` | Space inside, around the content: a number, `{ vertical, horizontal }`, or `{ top, right, bottom, left }`. |
+| `margin` | Space outside, written the same way. |
+| `anchor` | Where it sits in a `box`, or a whole screen in its area: `"top_left"` (the default), `"top"`, `"top_right"`, `"left"`, `"center"`, `"right"`, `"bottom_left"`, `"bottom"`, `"bottom_right"`, or `{ x, y }` from 0 to 1. |
+| `x`, `y` | Moves it from where the layout put it. |
+| `visible` | `false` leaves it out. |
+
+These are for the boxes that arrange others:
+
+| Property | On | Meaning |
+|---|---|---|
+| `gap` | row, column, grid, scroll | Space between the widgets. |
+| `align` | row, column, scroll, grid | Across the direction: `"start"`, `"center"`, `"end"` or `"stretch"`. In a grid, inside each cell. |
+| `justify` | row, column | Along the direction: `"start"`, `"center"`, `"end"` or `"between"` (equal space between them). |
+| `columns` | grid | How many cells are in a row. 2 by default. |
+| `layout` | box | `"row"` or `"column"` makes a box arrange its content that way. |
+
+## Looks
+
+| Property | Meaning |
+|---|---|
+| `background` | A color, an image, or `{ image = "gui/frame.png", tint = "#ffb454" }`. |
+| `slice`, `slice_scale` | [Stretchable borders](../nodes/#frames-that-stretch-slice) for an image background. |
+| `tint` | A color multiplied with the widget's images. |
+| `opacity` | Of the widget and everything in it. |
+| `color` | The color of a text. |
+| `cursor` | The [mouse cursor](../input/#the-mouse-cursor) over it. |
+| `clip` | `true` cuts off what sticks out of the box. |
+
+A button looks different under the mouse, while it is pressed, when it is `selected`, and when it is
+`disabled`. Put `hover_`, `pressed_`, `selected_` or `disabled_` in front of a property to change it for
+that state: `hover_background`, `selected_color`. This works for `background`, `tint`, `opacity`,
+`color`, `image`, `bar`, `thumb`, `slice` and `slice_scale`. The widgets inside a button follow its state,
+so a text in it can have a `hover_color`.
+
+## Text
+
+`ui.text` takes `text`, `size`, `font`, `color`, `align`, `line_height`, `cps` and `fade`. They mean the
+same as for [text nodes](../nodes/#text), with the same [markup](../nodes/#markup). Lines break at the
+width the text gets.
+
+## Images
+
+`ui.image` takes `image`, `tint` and `slice`. It is as large as the picture unless you give it a size.
+
+## Buttons
+
+| Property | Meaning |
+|---|---|
+| `on_click` | Runs when it is pressed and let go. Any box with an `on_click` is a button. |
+| `selected` | `true` for the one that is chosen, like the open tab. Only changes the look. |
+| `disabled` | `true` when it can't be pressed. |
+| `autofocus` | Where [keys and gamepads](../screens/#keyboard-and-gamepad) start. |
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+local ui = kulisa.ui
+
+local speed = ui.signal(40)
+local skip = ui.signal(false)
+
+ui.screen("settings", function()
+    return ui.box({
+        ui.column({
+            width = 1000, anchor = "center", gap = 32, padding = 48, background = "#24324a",
+            ui.row({
+                width = "fill", align = "center",
+                ui.text({ text = "Text speed: " .. speed(), size = 40 }),
+                ui.spacer(),
+                ui.slider({
+                    width = 420, height = 40, value = speed, min = 10, max = 100, step = 5,
+                    background = "#111c2c", bar = "#ff6a3d", thumb = "#ffffff",
+                    on_change = function(value)
+                        speed:set(value)
+                    end,
+                }),
+            }),
+            ui.button({
+                width = "fill", padding = 20, selected = skip,
+                background = "#33415f", hover_background = "#45588a", selected_background = "#ff6a3d",
+                on_click = function()
+                    skip:set(not skip:peek())
+                end,
+                ui.text({ text = if skip() then "Skip: on" else "Skip: off", size = 40 }),
+            }),
+        }),
+    })
+end)
+
+ui.show("settings")
+```
+
+## Sliders
+
+| Property | Meaning |
+|---|---|
+| `value` | The number it shows. |
+| `min`, `max` | The two ends. 0 and 1 by default. |
+| `step` | The distance between the values it can take. Without it, every value in between works. |
+| `on_change` | Gets the new value while the player drags. Store it, as above, or the handle goes back. |
+| `vertical` | `true` for an upright slider. |
+| `background`, `bar`, `thumb` | The track, its filled part, and the handle: colors or images. |
+| `thumb_size` | 32 by default. |
+
+## Scrolling lists
+
+`ui.scroll` stacks what is in it like a column, shows as much as fits, and scrolls with the wheel or by
+dragging. `direction = "horizontal"` makes it scroll sideways. `start = "end"` keeps it at the end while
+content is added, which is right for a history of the dialogue.
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+local ui = kulisa.ui
+
+ui.screen("history", function()
+    local lines = {}
+    for i = 1, 60 do
+        table.insert(lines, ui.text({ text = "Line " .. i, size = 40 }))
+    end
+    return ui.box({
+        width = 900, height = 700, anchor = "center", padding = 40, background = "#24324a",
+        ui.scroll({ width = "fill", height = "fill", gap = 16, start = "end", lines }),
+    })
+end)
+
+ui.show("history")
+```
+
+## Text fields
+
+`ui.input` is a button with a text in it that the player can edit. It takes all the properties of a
+button, and is `selected` while the player types.
+
+| Property | Meaning |
+|---|---|
+| `id` | A name for the field. Needed. |
+| `value` | A [signal](../screens/#signals) that always holds the text. Needed. |
+| `placeholder` | Shown while it is empty. |
+| `max_length` | The most characters it takes. |
+| `password` | `true` shows stars. |
+| `edit` | `true`: the player can type as soon as the field appears, without pressing it first. |
+| `on_change` | Gets the text after every change. |
+| `on_submit` | Gets the text when the player presses Enter. |
+| `size`, `font`, `align`, `color`, `placeholder_color` | How the text looks. |
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+local ui = kulisa.ui
+
+local name = ui.signal("")
+local message = ui.signal("What is your name?")
+
+ui.screen("ask", function()
+    return ui.box({
+        ui.column({
+            anchor = "center", align = "center", gap = 32,
+            ui.text({ text = message, size = 56 }),
+            ui.input({
+                id = "name", value = name, placeholder = "Type here", max_length = 20, edit = true,
+                width = 700, padding = { 20, 28 }, size = 44,
+                background = "#24324a", selected_background = "#33415f",
+                on_submit = function(text)
+                    -- A { would start a tag. {{ shows a real one.
+                    message:set("Hello, " .. string.gsub(text, "{", "{{") .. "!")
+                end,
+            }),
+        }),
+    })
+end)
+
+ui.show("ask")
+```
+
+Pressing the field starts typing; so do Enter and A when it has the focus. Enter and Escape end it, and so
+does hiding the screen. The letters an input method has not finished yet show dimmed. The field stops
+editing only after all handlers of that frame have run, so your own `enter` handler can ask
+`kulisa.input.text_active()` whether Enter was meant for the field.
+
+A story can ask for text without any of this, with the
+[`input` statement](../../story/variables/).
+
+## Your own nodes
+
+`ui.node({ node = n })` puts a node you made into the layout: an animated character on a settings page, a
+[particle](../particles/) effect behind a title. When the widget goes away, your node is hidden, not
+removed.
+
+```luau title="main.luau"
+kulisa.load_font("fonts/Inter-Regular.ttf")
+local ui = kulisa.ui
+
+local cat = kulisa.sprite({ image = "images/kitty happy.png", width = 560, height = 410 })
+kulisa.on("update", function()
+    cat.opacity = 0.75 + 0.25 * math.sin(kulisa.now() * 3)
+end)
+
+ui.screen("card", function()
+    return ui.box({
+        ui.column({
+            anchor = "center", align = "center", gap = 24, padding = 48, background = "#24324a",
+            ui.node({ node = cat }),
+            ui.text({ text = "Kitty", size = 56 }),
+        }),
+    })
+end)
+
+ui.show("card")
+```
+
+## Finding, pressing and dragging
+
+These work on every widget too:
+
+| Property | Meaning |
+|---|---|
+| `id` | A name for [`ui.find`](../screens/#functions), `ui.bounds` and `ui.focus`. |
+| `key` | Tells the engine which widget is which when a list changes its order. Use something of the item's own, such as its name. |
+| `block` | `true` takes the presses inside it, so they reach nothing behind. For the body of a window. |
+| `on_press` | Gets `x, y` when a press lands anywhere in it, even on a button inside. Brings a window to the front. It also blocks. |
+| `on_drag` | Makes it draggable, see below. |
+
+`on_drag` gets a table with `phase` (`"start"`, `"move"` or `"end"`), `x`, `y` (the pointer), `start_x`,
+`start_y` (where it was pressed) and `dx`, `dy` (how far it moved since). A drag begins after a few units
+of movement, so a widget can have both `on_click` and `on_drag`.
+[Windows that move](../screens/#windows-that-move) has an example.
+
+<Aside type="caution" title="Check the spelling">
+A widget ignores properties it does not know. When something has no effect, look for a typing mistake
+first.
+</Aside>

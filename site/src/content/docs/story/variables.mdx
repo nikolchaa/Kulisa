@@ -108,7 +108,7 @@ to the prompt asks again. `input "Prompt"` without a variable asks and keeps not
 
 The game draws the prompt, as it draws menus: `classic-vn` shows a field above the text box.
 In a game of your own, handle the `input` event and call `kulisa.story.answer(text)` (see
-the Luau API); until something answers, the story waits.
+[Running the story](../../api/story/)); until something answers, the story waits.
 
 An empty answer is the empty string `""`, which Luau counts as true. Check `player_name == ""`
 rather than `not player_name`.
@@ -160,7 +160,7 @@ if roll("might", 11):
     "The bar splits with a crack."
 ```
 
-Story code can also use the whole [Luau API](https://github.com/nikolchaa/Kulisa/blob/main/docs/API.md):
+Story code can also use the whole [Luau API](../../api/):
 
 ```kulisa
 $ kulisa.audio.play("sound", "audio/door.ogg", { volume = 0.6 })
