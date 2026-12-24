@@ -51,7 +51,8 @@ kulisa.on("menu", function(items, caption)
 end)
 
 kulisa.on("stage", function(e)
-    if e.kind == "scene" then
+    -- `show mill burning` changes the illustration of `scene mill`.
+    if e.kind == "scene" or e.background and e.kind ~= "animate" then
         play.scene:set(e.image and table.concat(e.image, " ") or nil)
     end
 end)
