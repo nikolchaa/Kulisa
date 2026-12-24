@@ -690,22 +690,24 @@ ui.screen("signin", function()
     for i, b in shell.signin_buttons do
         table.insert(buttons, theme.button(b[1], b[2], { primary = b[3], width = S(300), key = tostring(i), id = `signin{i}`, autofocus = i == 1 }))
     end
+    -- Phones draw everything larger, so three buttons need the room of the margins.
+    local phone = theme.phone
     return ui.box({
         background = "#06070dc0",
         block = true,
         ui.column({
             anchor = "top",
-            margin = { S(120), 0, 0, 0 },
+            margin = { S(if phone then 20 else 120), 0, 0, 0 },
             align = "center",
-            theme.label(clock_tick(), { size = S(150), color = "#ffffffee" }),
-            theme.label(os.date("%A, %d %B"), { size = S(28), color = "#ffffffb0" }),
+            theme.label(clock_tick(), { size = S(if phone then 90 else 150), color = "#ffffffee" }),
+            theme.label(os.date("%A, %d %B"), { id = "date", size = S(28), color = "#ffffffb0" }),
         }),
         ui.column({
             anchor = "bottom",
-            margin = { 0, 0, S(110), 0 },
+            margin = { 0, 0, S(if phone then 40 else 110), 0 },
             align = "center",
             gap = S(14),
-            ui.image({ image = config.user.avatar, width = S(132), height = S(132) }),
+            ui.image({ id = "avatar", image = config.user.avatar, width = S(132), height = S(132) }),
             theme.bold(config.user.name, { size = S(30) }),
             ui.spacer({ height = S(6), width = 1 }),
             buttons,

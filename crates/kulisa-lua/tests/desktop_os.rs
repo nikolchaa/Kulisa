@@ -2,15 +2,15 @@
 //! (typing an address, searching, following links), drag a window, save and load, to the end.
 
 use kulisa_core::Vec2;
-use kulisa_lua::Game;
+use kulisa_lua::{Device, FormFactor, Game};
 use kulisa_platform::Assets;
 use kulisa_render::Renderer;
 
-fn game() -> Option<Game> {
+fn game(w: u32, h: u32, device: Device) -> Option<Game> {
     let data = std::env::temp_dir().join(format!("kulisa-desktop-os-test-{}", std::process::id()));
     // SAFETY: this binary has one test, so nothing else reads the environment meanwhile.
     unsafe { std::env::set_var("KULISA_DATA_DIR", &data) };
-    let r = match pollster::block_on(Renderer::headless(1280, 720)) {
+    let r = match pollster::block_on(Renderer::headless(w, h)) {
         Ok(r) => r,
         Err(e) if std::env::var_os("KULISA_REQUIRE_GPU").is_some() => panic!("no GPU adapter: {e}"),
         Err(e) => {
@@ -19,8 +19,9 @@ fn game() -> Option<Game> {
         }
     };
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../templates/desktop-os");
-    let mut g = Game::new(Assets::dir(dir), r).unwrap_or_else(|e| panic!("{e}"));
-    g.resize(1280, 720);
+    let mut g = Game::with_device(Assets::dir(dir), r, device).unwrap_or_else(|e| panic!("{e}"));
+    g.resize(w, h);
+    g.eval::<()>("t", "errors = {}; kulisa.on('error', function(m) table.insert(errors, m) end)").unwrap();
     Some(g)
 }
 
@@ -124,8 +125,7 @@ fn reply(g: &mut Game) {
 
 #[test]
 fn desktop_os_plays() {
-    let Some(mut g) = game() else { return };
-    g.eval::<()>("t", "errors = {}; kulisa.on('error', function(m) table.insert(errors, m) end)").unwrap();
+    let Some(mut g) = game(1280, 720, Device::default()) else { return };
     frames(&mut g, 4);
     assert!(truth(&g, "kulisa.ui.shown('signin') and not kulisa.ui.shown('taskbar')"));
     shot(&mut g, "desktop-signin");
@@ -258,6 +258,24 @@ fn desktop_os_plays() {
     frames(&mut g, 20);
     assert!(errors(&g).is_empty(), "{:?}", errors(&g));
     let id: String = g.eval("t", "return kulisa.config.game.id").unwrap();
+    drop(g);
+
+    // A phone, with that save: the clock stays clear of the name and the three buttons.
+    let phone = Device { form: FormFactor::Phone, touch: true, can_lock: true, ..Default::default() };
+    let Some(mut g) = game(1600, 720, phone) else { return };
+    frames(&mut g, 4);
+    shot(&mut g, "desktop-phone-signin");
+    let edge = |id: &str, bottom: bool| {
+        num(
+            &g,
+            &format!(
+                "(function() local _, y, _, h = kulisa.ui.bounds('signin', '{id}'); return y + (if {bottom} then h else 0) end)()"
+            ),
+        )
+    };
+    assert!(edge("signin3", true) <= 1080.0);
+    assert!(edge("date", true) <= edge("avatar", false), "{} {}", edge("date", true), edge("avatar", false));
+    assert!(errors(&g).is_empty(), "{:?}", errors(&g));
     drop(g);
     let _ = std::fs::remove_dir_all(kulisa_platform::data_dir(&id).unwrap());
 }
