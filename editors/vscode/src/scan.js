@@ -73,8 +73,9 @@ function reference(line, col) {
 	const before = line.slice(0, m.index);
 	if (/^\s*#/.test(line)) return null;
 	if (/^\s*(jump|call)\s+$/.test(before) || /^label\s+$/.test(before)) return { name, kinds: ['label'] };
-	// `show mila at hop` can name a place as well, which is not in the story.
-	if (/^\s*(animate\s+\S+|(show|scene)\s.*\sat)\s+$/.test(before) || /^transform\s+$/.test(before)) {
+	// `show mila at hop` and a step like `at sofa over 1` can name a place as well, which is not in
+	// the story.
+	if (/^\s*animate\s+\S+\s+$/.test(before) || /^[^"']*[\s,]at\s+$/.test(before) || /^transform\s+$/.test(before)) {
 		return { name, kinds: ['transform'] };
 	}
 	if (name.includes('.')) return { name: name.split('.')[0], kinds: ['define', 'default'] };

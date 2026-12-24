@@ -46,6 +46,7 @@ test('reference: what the name under the cursor can refer to', () => {
 	assert.deepEqual(scan.reference('    animate mila bob', 18), { name: 'bob', kinds: ['transform'] });
 	assert.deepEqual(scan.reference('    show mila happy at hop with dissolve:', 24), { name: 'hop', kinds: ['transform'] });
 	assert.deepEqual(scan.reference('    scene bg valley at left', 24), { name: 'left', kinds: ['transform'] });
+	assert.deepEqual(scan.reference('        opacity 1, at sofa over 1', 24), { name: 'sofa', kinds: ['transform'] });
 	assert.deepEqual(scan.reference('    mila "Hi."', 5), { name: 'mila', kinds: ['define', 'default', 'label', 'transform'] });
 	assert.deepEqual(scan.reference('    $ trust.level += 1', 8), { name: 'trust', kinds: ['define', 'default'] });
 	assert.equal(scan.reference('# jump start', 8), null);
