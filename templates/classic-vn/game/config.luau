@@ -19,7 +19,6 @@ config.colors = {
     paper = "#fbf3e6",
     accent = "#f2948a",
     haze = "#a8968a",
-    panel = "#2b1d18",
     idle = "#dccbb8",
     disabled = "#6a5a52",
 }
