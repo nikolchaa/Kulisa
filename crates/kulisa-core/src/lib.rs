@@ -1,10 +1,11 @@
 //! Engine core without GPU, audio or scripting: scene graph, camera, viewport, the
-//! extraction of a scene into a renderer-agnostic [`Frame`], plain-data [`Value`]s and the
-//! versioned save format.
+//! extraction of a scene into a renderer-agnostic [`Frame`], text [`markup`], plain-data
+//! [`Value`]s and the versioned save format.
 
 mod camera;
 mod color;
 mod frame;
+pub mod markup;
 mod mesh;
 mod particles;
 mod save;

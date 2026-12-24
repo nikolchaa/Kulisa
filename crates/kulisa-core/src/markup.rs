@@ -3,7 +3,7 @@
 
 use std::ops::Range;
 
-use kulisa_core::Color;
+use crate::Color;
 
 /// Font size: relative to the text's base size, or absolute pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
